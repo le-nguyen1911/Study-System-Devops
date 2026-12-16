@@ -6,3 +6,4 @@ target/
 .vscode/
 *.log
 .env.example
+.env.example
