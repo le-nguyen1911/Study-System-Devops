@@ -1,0 +1,439 @@
+{
+  "dayNumber": 2,
+  "moduleCode": "M01",
+  "title": "Build Automation, CI/CD, IaC, Ảo hóa & Cài đặt môi trường Lab",
+  "type": "learn",
+  "week": 1,
+  "durationMinutes": 270,
+  "objectives": [
+    "Giải thích và phân biệt được Build Automation, CI, Continuous Delivery, Continuous Deployment, IaC, Configuration Management, Orchestration và Microservices.",
+    "Phân loại được các công cụ DevOps phổ biến trong tài liệu (Build, CI, CM, Container, Monitoring, Orchestration).",
+    "Phân biệt được Hypervisor Type 1 vs Type 2, 3 dòng Linux Distro chính (Red Hat, Debian, SUSE) và 4 phương pháp cài Linux.",
+    "Cài đặt và kiểm tra thành công bộ công cụ Lab đa nền tảng (Windows/macOS/Linux) và xử lý các lỗi VirtualBox thường gặp."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 1: Văn hóa DevOps & Traditional Silos.",
+    "Thời lượng phân bổ hôm nay (~270 phút): Lý thuyết + Demo (90p) · Lab chính (60p) · 12 Bài tập (90p) · Mindset + Trắc nghiệm + Flashcards (30p)."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Các trụ cột kỹ thuật của DevOps (`Buoi 02`, `Buoi 03`, `Devops Component.gif`)\n\n1. **Build Automation (Tự động hóa Build):**\n   - Tự động chuẩn bị code sẵn sàng cho triển khai: biên dịch (compile), kiểm tra cú pháp (lint), nén (minify), chuyển đổi (transform), chạy unit test.\n   - **Nguyên tắc vàng:** Phải chạy qua **CLI và độc lập với IDE** để máy dev và build server cho kết quả giống hệt nhau.\n   - Công cụ tiêu biểu: Java (`Ant`, `Maven`, `Gradle`), Unix (`Make`), JS (`npm`, `Grunt`, `Gulp`), Machine Image (`Packer`).\n2. **Continuous Integration (CI):**\n   - Lập trình viên merge code thường xuyên trong ngày vào nhánh chung; CI server (`Jenkins`, `TravisCI`, `Bamboo`, `Azure Pipeline`) tự động build & test ngay khi có commit và báo lỗi tức thì.\n3. **Continuous Delivery vs Continuous Deployment (CD):**\n   - **Continuous Delivery:** Giữ codebase *luôn ở trạng thái sẵn sàng deploy* bất cứ lúc nào (có thể qua bước duyệt thủ công trước khi lên production).\n   - **Continuous Deployment:** Tự động hóa hoàn toàn việc *đẩy các thay đổi nhỏ lên production* nhiều lần trong ngày.\n4. **Infrastructure as Code (IaC) & Configuration Management (CM):**\n   - **IaC (`Terraform`):** Cấp phát server, mạng, VM, container bằng code lưu trong Git.\n   - **CM (`Ansible`, `Puppet`, `Chef`, `Salt`):** Duy trì cấu hình đồng nhất trên nhiều server, chống **Configuration Drift** (sai lệch cấu hình do sửa tay).\n5. **Orchestration & Containerization:**\n   - **Containerization (`Docker`):** Đóng gói app + thư viện gọn nhẹ, chia sẻ OS kernel.\n   - **Orchestration (`Kubernetes`, `Docker Swarm`, `Zookeeper`):** Như nhạc trưởng điều phối dàn nhạc — tự động scale up/down theo tải và self-healing thay thế node lỗi.\n6. **Monitoring & Microservices:**\n   - **Monitoring:** Theo dõi hạ tầng (CPU, RAM, Disk I/O, Network) và APM (thời gian phản hồi, log) qua `Sensu`, `NewRelic`, `Prometheus`, `Grafana`, `Elastic Stack (ELK)`.\n   - **Microservices vs Monolith:** Chia ứng dụng thành các dịch vụ nhỏ liên kết lỏng qua API ổn định (dễ mở rộng từng phần, đa ngôn ngữ), trái với Monolith nguyên khối.\n\n```mermaid\nflowchart LR\n  Git[\"Git Commit\"] --> CI[\"CI Server (Jenkins)<br/>Build + Unit Test\"]\n  CI --> CD[\"CD Pipeline<br/>Artifact / Docker Image\"]\n  CD --> Infra[\"IaC & CM<br/>(Terraform / Ansible)\"]\n  Infra --> Orch[\"Orchestration<br/>(Docker / Kubernetes)\"]\n  Orch --> Mon[\"Monitoring & Feedback<br/>(Prometheus / ELK)\"]\n```\n\n---\n\n## 2. Ảo hóa (Virtualization) & Các dòng Linux Distro\nTheo `VmSetup/Virtualization.pdf` và `t1qe564vr1vm-PreparingYourComputerforLinuxTraining.pdf`:\n- **Ảo hóa:** Chạy nhiều Guest OS độc lập trên 1 Host OS vật lý thông qua **Hypervisor**.\n  - **Type 1 (Bare Metal):** Cài trực tiếp lên phần cứng, dùng cho Production (`VMware ESXi`, `Microsoft Hyper-V`, `Citrix XenServer`).\n  - **Type 2 (Hosted):** Chạy như phần mềm trên Host OS, dùng để học/test (`Oracle VirtualBox`, `VMware Workstation/Player/Fusion`, `UTM`).\n- **3 dòng Linux Distribution chính:**\n  1. **Red Hat:** `RHEL`, `Fedora`, `CentOS`, `AlmaLinux`, `Rocky Linux` (gói `.rpm`).\n  2. **Debian:** `Debian`, `Ubuntu`, `Linux Mint` (gói `.deb`).\n  3. **SUSE:** `SLES`, `openSUSE`.\n- **4 cách cài Linux:** Live Media (USB/DVD), Hypervisor & VM (khuyên dùng cho lab, >= 20GB disk), Native Install (lưu ý giới hạn 4 primary partition của MBR), Cloud VM.\n\n---\n\n## 3. Troubleshooting lỗi VirtualBox & Môi trường Windows/macOS\nTheo `VirtualBox_Troubleshooting_Tips.pdf` và `VMPrerequisite.pdf`:\n| Lỗi / Tình huống | Nguyên nhân | Cách khắc phục |\n|---|---|---|\n| `Kernel Driver Not Installed (rc=-19008)` (Mac) | macOS chặn kext của Oracle | System Preferences → Security & Privacy → Allow \"Oracle America, Inc.\" |\n| `E_FAIL (0x80004005)` / `VBoxDrvStub` (Win) | Xung đột phần mềm Antivirus | Tắt/gỡ xung đột Antivirus, kiểm tra `sc.exe query vboxdrv`, reboot |\n| `requires x86-64 CPU, detected i686` | Chưa bật VT-x/AMD-v hoặc chọn nhầm VM 32-bit | Bật Virtualization trong BIOS; chọn `64-bit` ở VM Settings → General |\n| `features not present on cpu: pae` | Thiếu cờ PAE/NX | VM Settings → System → Processor → tick **Enable PAE/NX** |\n| VirtualBox xung đột trên Windows 10/11 | Hyper-V / WSL / Docker Desktop đang bật | Tắt Hyper-V / Virtual Machine Platform khi chạy VirtualBox, hoặc dùng Docker/WSL riêng |\n| macOS Apple Silicon (M1/M2/M3) | VirtualBox truyền thống không hỗ trợ ARM64 tốt | Dùng **UTM** (`Fedora 34.utm`) hoặc **VMware Fusion + Vagrant** (`vmOnMacOS.rtf`) |",
+  "walkthroughMd": "### Walkthrough: Cài đặt & Kiểm tra bộ công cụ Lab theo `0 - Tools Installation.pdf` và `Prereqs_doc.pdf`\n\n#### 1. Trên Windows (PowerShell với quyền Administrator — dùng Chocolatey)\n```powershell\n# Kiểm tra Chocolatey (nếu chưa có, cài từ chocolatey.org/install)\nchoco --version\n\n# Cài các công cụ nền tảng theo Prereqs_doc.pdf\nchoco install git corretto11jdk maven vscode -y\nchoco install virtualbox --version=7.0.8 -y\nchoco install vagrant --version=2.3.4 -y\n```\n*Kết quả mong đợi:* Các gói tải và cài đặt thành công; mở terminal mới gõ `git --version`, `java -version`, `mvn -version` đều hiện phiên bản.\n\n#### 2. Trên macOS (Homebrew) hoặc Ubuntu/Debian (`apt`)\n```bash\n# macOS (Apple Silicon xem thêm vmOnMacOS.rtf / UTM)\nbrew install git openjdk@11 maven vagrant\n\n# Ubuntu / Debian (theo UbuntuPrereqs.pdf)\nsudo apt update && sudo apt install -y git openjdk-11-jdk maven virtualbox\n```",
+  "summaryMd": "### Điểm cần nhớ hôm nay\n1. Build Automation chạy qua **CLI, độc lập với IDE**.\n2. **Continuous Delivery** (luôn sẵn sàng deploy) khác **Continuous Deployment** (tự động đẩy thẳng lên production).\n3. **IaC** (Terraform) cấp phát hạ tầng; **Configuration Management** (Ansible/Puppet/Chef) cấu hình server và chống **Configuration Drift**.\n4. **Hypervisor Type 1** (ESXi, Hyper-V) chạy bare-metal cho production; **Type 2** (VirtualBox, VMware Workstation, UTM) chạy trên Host OS cho lab.\n5. Hiểu rõ 3 dòng distro (Red Hat `.rpm`, Debian `.deb`, SUSE) và cách xử lý 4 lỗi VirtualBox kinh điển.\n\n### Checklist tự đánh giá \"Tôi đã nắm được gì\"\n- [ ] Phân biệt được CI, Continuous Delivery và Continuous Deployment.\n- [ ] Giải thích được Configuration Drift và vì sao cần IaC/CM.\n- [ ] Chọn đúng Hypervisor và phương án cài VM Linux phù hợp máy cá nhân.\n- [ ] Cài đặt và verify xong Git, JDK, Maven/Gradle, Editor, và môi trường ảo hóa/Docker.",
+  "nextDayNoteMd": "Ngày mai (**Ngày 3**), bạn chính thức bước vào **Module 2: Linux Server Administration & Shell Scripting** — khám phá kiến trúc Linux Kernel vs User Space, quá trình Boot (`systemd`), cấu trúc thư mục chuẩn FHS và các lệnh điều hướng CLI đầu tiên.",
+  "lab": {
+    "title": "Lab 02: Thiết lập hoàn chỉnh môi trường Lab DevOps & Kiểm chứng công cụ (Project cuối M01)",
+    "objectiveMd": "Hoàn thành Project cuối Module 1: chuẩn bị máy tính cá nhân sẵn sàng cho 68 ngày thực hành tiếp theo (Linux VM, Git, Java/Maven, Docker/Vagrant, Editor) theo `0 - Tools Installation.pdf`, `Prereqs_doc.pdf`, `UbuntuPrereqs.pdf` và `SignUpsLinks.txt`.",
+    "requirementsMd": "1. Cài đặt **Git CLI**, **VS Code** (hoặc IntelliJ IDEA), **OpenJDK 11/21**, **Maven**.\n2. Cài đặt nền tảng ảo hóa phù hợp với máy bạn: **VirtualBox + Vagrant** (Windows/Mac Intel/Linux) hoặc **UTM / VMware Fusion** (Apple Silicon).\n3. Tạo tài khoản miễn phí trên các nền tảng được liệt kê trong `SignUpsLinks.txt`: GitHub (`github.com`), DockerHub (`hub.docker.com`), SonarCloud (`sonarcloud.io`).\n4. Chạy lệnh kiểm tra phiên bản toàn bộ công cụ đã cài.",
+    "verifyMd": "Tất cả các lệnh kiểm tra phiên bản (`git --version`, `java -version`, `mvn -version`, `docker --version` hoặc `vagrant --version`) đều trả về thông tin phiên bản hợp lệ không báo lỗi.",
+    "solutionMd": "### Lời giải mẫu Lab 02\n```bash\n# 1. Kiểm tra Git\ngit --version\n# Output mong đợi: git version 2.4x.x\n\n# 2. Kiểm tra Java & Maven\njava -version\nmvn -version\n# Output mong đợi: openjdk version \"21...\" / Apache Maven 3.9.x\n\n# 3. Kiểm tra Docker hoặc Vagrant\ndocker --version\nvagrant --version\n```\n**Lưu ý nếu dùng Windows + VirtualBox:** Nếu VirtualBox báo lỗi `VT-x` hoặc `E_FAIL`, kiểm tra BIOS đã bật Virtualization và tắt tính năng Windows Hyper-V / Virtual Machine Platform theo `VMPrerequisite.pdf`."
+  },
+  "exercises": [
+    {
+      "level": "basic",
+      "title": "Phân biệt Continuous Delivery và Continuous Deployment",
+      "promptMd": "Dựa vào `Buoi 02_Lesson 1. DevOps Fundamentals_DevOps_Build_Automation.pdf` (Slides 10–16), nêu định nghĩa và điểm khác biệt duy nhất nhưng quan trọng nhất giữa Continuous Delivery và Continuous Deployment.",
+      "criteria": ["Nêu đúng định nghĩa Continuous Delivery", "Nêu đúng định nghĩa Continuous Deployment", "Chỉ ra điểm khác biệt về bước phê duyệt thủ công lên Production"],
+      "hint1": "Cả hai đều có viết tắt là CD.",
+      "hint2": "Một bên luôn sẵn sàng để bấm nút deploy, bên kia tự động đẩy thẳng lên production.",
+      "solutionMd": "- **Continuous Delivery:** Duy trì mã nguồn luôn ở trạng thái có thể triển khai (deployable state) sau khi qua build và automated test; việc đẩy lên Production có thể cần bước phê duyệt thủ công (manual approval).\n- **Continuous Deployment:** Tự động triển khai mọi thay đổi vượt qua kiểm thử tự động thẳng lên môi trường Production mà không cần can thiệp thủ công.",
+      "explanationMd": "Nhiều đội ngũ áp dụng Continuous Delivery trước khi đủ tự tin với bộ test tự động để chuyển sang Continuous Deployment.",
+      "verifyMd": "Đối chiếu Slide 10–14 của `Buoi 02`.",
+      "pitfallsMd": "Đánh đồng CD chỉ có nghĩa là Continuous Deployment.",
+      "alternativeMd": "Vẽ pipeline 2 nhánh: nhánh Delivery dừng trước Production để đợi nút Approve; nhánh Deployment đi thẳng.",
+      "extensionMd": "Tìm hiểu thêm về Progressive Delivery (Canary/Blue-Green) trong `DevOps Essential concepts.pdf`.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "level": "basic",
+      "title": "Phân loại công cụ DevOps theo 5 nhóm chức năng",
+      "promptMd": "Dựa vào `Buoi 03_Lesson 2. Do Lab Everything _DevOps_Introduction_Tools.pdf`, xếp các công cụ sau vào đúng 5 nhóm (Build Automation, CI, Configuration Management, Virtualization/Container, Orchestration): `Maven`, `Gradle`, `Jenkins`, `TravisCI`, `Ansible`, `Puppet`, `Chef`, `Docker`, `VMware ESXi`, `Kubernetes`, `Terraform`.",
+      "criteria": ["Xếp đúng cả 11 công cụ vào 5 nhóm theo tài liệu Buổi 03"],
+      "hint1": "Terraform và Kubernetes nằm trong nhóm Orchestration trong Buổi 03.",
+      "hint2": "Ansible, Puppet, Chef thuộc Configuration Management.",
+      "solutionMd": "- **Build Automation:** `Maven`, `Gradle`\n- **Continuous Integration (CI):** `Jenkins`, `TravisCI`\n- **Configuration Management:** `Ansible`, `Puppet`, `Chef`\n- **Virtualization & Containerization:** `VMware ESXi`, `Docker`\n- **Orchestration:** `Kubernetes`, `Terraform`",
+      "explanationMd": "Phân biệt rõ vai trò từng nhóm giúp chọn đúng công cụ cho đúng bài toán.",
+      "verifyMd": "Đối chiếu Slides 4–25 của `Buoi 03_Lesson 2. Do Lab Everything _DevOps_Introduction_Tools.pdf`.",
+      "pitfallsMd": "Nhầm `Terraform` (cấp phát hạ tầng) với `Ansible` (cấu hình bên trong server).",
+      "alternativeMd": "Tham khảo thêm Periodic Table of DevOps Tools được nhắc ở Slide 3.",
+      "extensionMd": "Tìm hiểu thêm về `Salt` và `Packer` trong cùng slide.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "level": "basic",
+      "title": "Phân loại 3 dòng Linux Distribution chính",
+      "promptMd": "Theo `t1qe564vr1vm-PreparingYourComputerforLinuxTraining.pdf` (Ch 2) và `linux-distros.pdf`, liệt kê 3 dòng họ Linux Distribution chính và các distro đại diện thuộc mỗi dòng.",
+      "criteria": ["Đủ 3 dòng: Red Hat, Debian, SUSE", "Đúng distro đại diện mỗi dòng"],
+      "hint1": "CentOS/Fedora thuộc dòng nào? Ubuntu/Mint thuộc dòng nào?",
+      "hint2": "Dòng thứ ba là SUSE.",
+      "solutionMd": "1. **Dòng Red Hat:** Fedora, RHEL (Red Hat Enterprise Linux), CentOS, AlmaLinux, Rocky Linux (dùng gói `.rpm`).\n2. **Dòng Debian:** Debian, Ubuntu, Linux Mint (dùng gói `.deb`).\n3. **Dòng SUSE:** SUSE Linux Enterprise (SLES), openSUSE.",
+      "explanationMd": "Biết dòng họ distro giúp xác định ngay dùng `yum`/`dnf` hay `apt` để cài gói phần mềm.",
+      "verifyMd": "Đối chiếu Chương 2 `t1qe564vr1vm-PreparingYourComputerforLinuxTraining.pdf`.",
+      "pitfallsMd": "Nghĩ rằng Ubuntu và CentOS dùng chung lệnh cài phần mềm.",
+      "alternativeMd": "Ghi nhớ: AlmaLinux = RHEL bỏ logo/thương hiệu.",
+      "extensionMd": "Tìm hiểu vòng đời CentOS Stream vs Rocky/AlmaLinux.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "level": "medium",
+      "title": "Giải thích Configuration Drift và cách Configuration Management khắc phục",
+      "promptMd": "Configuration Drift là gì? Cho một ví dụ thực tế gây ra lỗi trên Production và giải thích cách `Ansible` giải quyết vấn đề này (Slide 23–25 Buổi 02 & Slide 10–11 Buổi 03).",
+      "criteria": ["Định nghĩa đúng Configuration Drift", "Có ví dụ thực tế", "Giải thích được cơ chế declarative/agentless của Ansible"],
+      "hint1": "Chuyện gì xảy ra khi có 20 server nhưng admin chỉ SSH vào sửa tay 18 server?",
+      "hint2": "Ansible dùng YAML mô tả trạng thái mong muốn và chạy đồng loạt qua SSH.",
+      "solutionMd": "- **Configuration Drift:** Là hiện tượng cấu hình giữa các server (hoặc giữa Staging và Production) bị sai lệch dần theo thời gian do admin SSH vào từng máy chỉnh sửa, vá lỗi hoặc nâng cấp phần mềm thủ công.\n- **Ví dụ:** Có 10 web server, admin nâng cấp thư viện OpenSSL trên 8 máy nhưng quên 2 máy → khi traffic rơi vào 2 máy cũ sẽ gặp lỗi hoặc lỗ hổng bảo mật.\n- **Cách Ansible khắc phục:** Khai báo cấu hình mong muốn bằng YAML (declarative), lưu trong Git và chạy tự động qua SSH đồng loạt trên cả 10 server với tính chất idempotent (chỉ thay đổi những máy chưa đúng chuẩn).",
+      "explanationMd": "Configuration Management giúp hạ tầng có thể tái lập (repeatable) và kiểm soát được sự thay đổi.",
+      "verifyMd": "Đối chiếu Slides 23–25 `Buoi 02` và Slide 11 `Buoi 03`.",
+      "pitfallsMd": "Vẫn giữ thói quen SSH vào server production sửa tay sau khi đã triển khai Ansible.",
+      "alternativeMd": "Có thể dùng Docker immutable image để không cần sửa cấu hình trên host nhiều.",
+      "extensionMd": "So sánh Ansible (agentless, YAML) với Puppet/Chef (agent-based, DSL/Ruby).",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "level": "medium",
+      "title": "So sánh Hypervisor Type 1 và Type 2 & Chọn phương án cài Linux Lab",
+      "promptMd": "So sánh Hypervisor Type 1 (Bare Metal) và Type 2 (Hosted). Khi học DevOps trên laptop cá nhân (Windows/macOS), nên chọn phương pháp nào trong 4 phương pháp cài Linux (`Live Media`, `VM`, `Native Install`, `Cloud VM`) và vì sao?",
+      "criteria": ["Nêu đúng kiến trúc & ví dụ của Type 1 và Type 2", "Giải thích lý do chọn VM cho môi trường học tập"],
+      "hint1": "Xem lại `Virtualization.pdf` Slide 5 và `PreparingYourComputerforLinuxTraining.pdf` Mục 4.2.",
+      "hint2": "VM chạy như ứng dụng bình thường, dễ snapshot, không làm mất mạng/dữ liệu máy chính.",
+      "solutionMd": "- **Type 1 (Bare Metal):** Chạy trực tiếp trên phần cứng server (VMware ESXi, Hyper-V, XenServer) → hiệu năng cao, dùng cho Production.\n- **Type 2 (Hosted):** Chạy trên Host OS có sẵn (VirtualBox, VMware Workstation/Fusion, UTM) → tiện lợi cho học tập/test.\n- **Phương pháp khuyên dùng cho học tập:** **VM trên Hypervisor Type 2** (tối thiểu 20GB ổ cứng ảo) vì an toàn cho dữ liệu máy chính, hỗ trợ **Snapshot** để rollback khi lab hỏng, và có thể chạy nhiều VM cùng lúc (ví dụ cụm Ansible).",
+      "explanationMd": "Live Media chậm và mất dữ liệu khi tắt máy; Native Install có rủi ro chia nhầm phân vùng ổ cứng.",
+      "verifyMd": "Đối chiếu `VmSetup/Virtualization.pdf` và Mục 4 `t1qe564vr1vm-PreparingYourComputerforLinuxTraining.pdf`.",
+      "pitfallsMd": "Cấp quá ít ổ cứng (< 20GB) khiến VM hết dung lượng khi cài Docker/Jenkins.",
+      "alternativeMd": "Nếu máy RAM yếu (< 8GB), có thể dùng Cloud VM (DigitalOcean/AWS Free Tier) hoặc Docker containers.",
+      "extensionMd": "Đọc thêm Mục 4.4 về giới hạn 4 Primary Partition của MBR.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "level": "medium",
+      "title": "Kiểm tra môi trường cài đặt công cụ trên máy học viên",
+      "promptMd": "Thực hiện cài đặt (hoặc kiểm tra nếu đã có) các công cụ bắt buộc trong `0 - Tools Installation.pdf` và `Prereqs_doc.pdf`: `Git`, `JDK`, `Maven`, `VS Code` trên máy cá nhân của bạn và ghi lại output kiểm tra phiên bản.",
+      "criteria": ["Chạy được lệnh kiểm tra phiên bản Git, Java, Maven", "Ghi nhận đúng đường dẫn/cách cài cho hệ điều hành đang dùng"],
+      "hint1": "Dùng Chocolatey trên Windows, Homebrew trên macOS, apt/yum trên Linux.",
+      "hint2": "Các lệnh kiểm tra: `git --version`, `java -version`, `mvn -version`.",
+      "solutionMd": "```bash\n# Trên Windows (PowerShell Admin):\nchoco install git corretto11jdk maven vscode -y\n\n# Trên macOS:\nbrew install git openjdk@11 maven\n\n# Kiểm tra kết quả:\ngit --version\njava -version\nmvn -version\n```",
+      "explanationMd": "Dùng trình quản lý gói (Chocolatey/Homebrew/APT) giúp cài đặt nhanh, đồng bộ và dễ nâng cấp hơn tải file exe thủ công.",
+      "verifyMd": "Cả 3 lệnh `git --version`, `java -version`, `mvn -version` đều in ra phiên bản mà không báo `command not found`.",
+      "pitfallsMd": "Chưa mở lại terminal mới sau khi cài nên biến môi trường `PATH` chưa được cập nhật.",
+      "alternativeMd": "Trên Windows có thể dùng `winget` thay cho `choco`.",
+      "extensionMd": "Kiểm tra thêm `docker --version` và `vagrant --version`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "advanced",
+      "title": "Phân tích kiến trúc Monolith vs Microservices cho bài toán thực tế",
+      "promptMd": "Dựa vào Slides 34–36 `Buoi 02`, phân tích khi nào một startup 3 lập trình viên nên dùng **Monolith** và khi nào một hệ thống thương mại điện tử lớn nên chuyển sang **Microservices**. Nêu 3 thách thức vận hành phát sinh khi chuyển sang Microservices.",
+      "criteria": ["Nêu được ưu/nhược điểm của Monolith và Microservices theo Slide 34–36", "Chỉ ra ít nhất 3 thách thức vận hành của Microservices"],
+      "hint1": "Slide 36 lưu ý: 'If you have a very simple application, microservices might be overkill'.",
+      "hint2": "Khi chia thành 20 service nhỏ, việc deploy thủ công và theo dõi log từng service sẽ ra sao?",
+      "solutionMd": "- **Startup 3 người → Chọn Monolith:** Ứng dụng đơn giản, ít người, chi phí vận hành/triển khai thấp, không bị quá tải bởi network latency và distributed tracing.\n- **Hệ thống lớn → Chọn Microservices:** Cho phép chia nhỏ team độc lập, dùng công nghệ phù hợp từng service (polyglot: Python cho AI, Java/Go cho API), và **scale riêng** từng service chịu tải cao (ví dụ chỉ scale service thanh toán).\n- **3 Thách thức vận hành của Microservices:**\n  1. Cần tự động hóa CI/CD cho hàng chục repo/service.\n  2. Cần Container & Orchestration (Docker/Kubernetes) để quản lý vòng đời.\n  3. Cần Monitoring & Distributed Logging tập trung (Prometheus/ELK) vì lỗi có thể nhảy qua nhiều service.",
+      "explanationMd": "Như `Devops Online-Class_Minh_buoi02.pdf` Slide 25 kết luận: *'Microservice will have to adopt DevOps'*.",
+      "verifyMd": "Đối chiếu Slides 34–36 `Buoi 02` và Slide 25 `Devops Online-Class_Minh_buoi02.pdf`.",
+      "pitfallsMd": "Chạy theo trào lưu tách Microservices khi đội ngũ chưa có CI/CD và monitoring tự động.",
+      "alternativeMd": "Bắt đầu bằng Modular Monolith rồi tách dần các service có nút cổ chai.",
+      "extensionMd": "Tìm hiểu Service Mesh (Istio) trong `DevOps Essential concepts.pdf`.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "level": "advanced",
+      "title": "Thiết kế bài toán Orchestration tự động co giãn theo tải",
+      "promptMd": "Dựa vào ví dụ 'Cool example' ở Slide 28 `Buoi 02`, hãy thiết kế luồng phối hợp giữa **Monitoring** và **Orchestration** cho một website bán vé xem ca nhạc có lượng truy cập tăng gấp 10 lần vào lúc 9h00 sáng và giảm về bình thường lúc 11h00.",
+      "criteria": ["Mô tả được cả vòng lặp Scale Up và Scale Down", "Giải thích lợi ích chi phí và độ ổn định"],
+      "hint1": "Xem lại Slides 26–29 `Buoi 02`: Orchestration như nhạc trưởng kết hợp dữ liệu từ Monitoring.",
+      "hint2": "Khi tải tăng → spin up nodes; khi tải giảm → spin down nodes.",
+      "solutionMd": "1. **8h55 (Chuẩn bị/Scale theo lịch hoặc tải):** Monitoring phát hiện CPU/Request tăng vượt ngưỡng (ví dụ CPU > 70%).\n2. **9h00 (Auto Scale-Out):** Orchestrator (Kubernetes/AWS Auto Scaling) tự động khởi tạo thêm các node/container mới để chia tải, giữ thời gian phản hồi ổn định.\n3. **11h00 (Auto Scale-In):** Khi lượng truy cập giảm xuống mức thấp, Monitoring báo về và Orchestrator tự động thu hồi (spin down) các node dư thừa.\n- **Lợi ích:** Đảm bảo không sập hệ thống giờ cao điểm (Stability) và không lãng phí tiền thuê server giờ thấp điểm (Cost Optimization).",
+      "explanationMd": "Đây là sự kết hợp giữa Monitoring (tai mắt) và Orchestration (tay chân tự động).",
+      "verifyMd": "Đối chiếu Slide 28–29 `Buoi 02_Lesson 1. DevOps Fundamentals_DevOps_Build_Automation.pdf`.",
+      "pitfallsMd": "Chỉ cấu hình scale up mà quên scale down gây lãng phí chi phí cloud.",
+      "alternativeMd": "Kết hợp Scheduled Scaling (hẹn giờ trước 9h) + Metric-based Autoscaling.",
+      "extensionMd": "Tìm hiểu HPA và Cluster Autoscaler ở Module 12.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "level": "debug",
+      "title": "Debug 2 lỗi VirtualBox kinh điển khi dựng VM Linux",
+      "promptMd": "Học viên cài VirtualBox trên Windows 11 và gặp 2 lỗi liên tiếp:\n- Lỗi A: `This kernel requires an x86-64 CPU, but only detected an i686 CPU`.\n- Lỗi B: `VERR_OPEN_FAILED` / `E_FAIL (0x80004005)`.\nHãy xác định nguyên nhân và các bước xử lý chính xác dựa theo `VirtualBox_Troubleshooting_Tips.pdf` và `VMPrerequisite.pdf`.",
+      "criteria": ["Xử lý đúng cả Lỗi A (BIOS VT-x + chọn 64-bit) và Lỗi B (Antivirus / Hyper-V / vboxdrv)"],
+      "hint1": "Lỗi A liên quan đến cài đặt phần cứng ảo hóa trong BIOS và cấu hình VM.",
+      "hint2": "Lỗi B thường do xung đột driver bảo mật hoặc Hyper-V trên Windows.",
+      "solutionMd": "- **Xử lý Lỗi A (`x86-64 CPU / i686`):**\n  1. Khởi động lại máy vào **BIOS/UEFI**, bật **Intel VT-x** hoặc **AMD-v** (Virtualization Technology).\n  2. Trong VirtualBox → VM Settings → General → Basic → Version: chọn đúng bản **64-bit** (ví dụ `Ubuntu (64-bit)` hoặc `Red Hat (64-bit)`).\n  3. Tắt các tính năng xung đột Windows: **Hyper-V, Windows Hypervisor Platform, Virtual Machine Platform** (theo `VMPrerequisite.pdf`).\n- **Xử lý Lỗi B (`E_FAIL 0x80004005 / VERR_OPEN_FAILED`):**\n  1. Kiểm tra phần mềm Antivirus (Avira, AVG...) đang chặn `VBoxDrvStub` → tạm tắt hoặc thêm ngoại lệ.\n  2. Kiểm tra dịch vụ driver bằng `sc.exe query vboxdrv` và khởi động lại Windows.\n  3. Nếu vẫn lỗi, kiểm tra file log tại `$HOME/VirtualBox VMs/{machinename}/Logs/VBox.log`.",
+      "explanationMd": "Đây là 2 lỗi phổ biến nhất khi mới dựng môi trường lab VirtualBox trên Windows.",
+      "verifyMd": "Đối chiếu `Lesson 2. Do Lab Everything/Linux_Training/01_Install/VirtualBox_Troubleshooting_Tips.pdf` và `VmSetup/VMPrerequisite.pdf`.",
+      "pitfallsMd": "Cài lại VirtualBox nhiều lần mà không kiểm tra BIOS VT-x hoặc Hyper-V đang bật.",
+      "alternativeMd": "Nếu máy Windows bắt buộc bật WSL2/Docker Desktop (dùng Hyper-V), có thể dùng **Docker** hoặc **WSL2 Ubuntu** cho các lab Linux thay cho VirtualBox.",
+      "extensionMd": "Tìm hiểu cách kiểm tra log `VBox.log`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "debug",
+      "title": "Debug lỗi 'Build chạy trên IntelliJ nhưng fail trên Jenkins'",
+      "promptMd": "Một lập trình viên báo: 'Bấm nút Run/Build xanh trong IntelliJ trên laptop thì chạy ngon, nhưng đưa lên Jenkins server chạy lệnh terminal thì báo lỗi thiếu thư viện và sai đường dẫn file cấu hình'. Hãy chỉ ra lỗi sai trong tư duy Build Automation (Slides 2–5 Buổi 02) và cách sửa.",
+      "criteria": ["Chỉ ra lỗi phụ thuộc IDE", "Đưa ra giải pháp chuẩn hóa file cấu hình build CLI (`pom.xml`/`build.gradle`)"],
+      "hint1": "Slide 3 Buổi 02: 'Build automation must be independent of an IDE'.",
+      "hint2": "Kiểm tra file cấu hình build (`pom.xml` / `build.gradle`) và đường dẫn tương đối trong Git repo.",
+      "solutionMd": "- **Nguyên nhân:** Quá trình build đang phụ thuộc vào cấu hình riêng của IDE (ví dụ thư viện thêm tay trong Project Structure của IntelliJ hoặc đường dẫn tuyệt đối `C:\\Users\\...`), không khai báo trong file cấu hình build chuẩn (`pom.xml` / `build.gradle`).\n- **Cách sửa:**\n  1. Đưa toàn bộ dependencies và plugin build vào `pom.xml` hoặc `build.gradle` và commit lên Git.\n  2. Dùng đường dẫn tương đối trong repo.\n  3. Luôn kiểm thử build bằng CLI (`mvn clean test` hoặc `./gradlew build`) trên máy trước khi push lên Jenkins.",
+      "explanationMd": "Build Automation thực thụ phải cho kết quả giống hệt nhau trên mọi máy khi chạy từ dòng lệnh.",
+      "verifyMd": "Chạy `mvn package` hoặc `./gradlew build` trên terminal độc lập ngoài IDE và thành công.",
+      "pitfallsMd": "Commit cả thư mục cấu hình cá nhân `.idea/` hoặc đường dẫn cứng của máy dev lên Git.",
+      "alternativeMd": "Dùng Gradle Wrapper (`./gradlew`) hoặc Docker build container để khóa cả phiên bản build tool.",
+      "extensionMd": "Thực hành Maven & Gradle chi tiết ở Module 9 (Ngày 32).",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "level": "scenario",
+      "title": "Tình huống thực tế: Chọn phương án môi trường Lab cho team có máy cấu hình khác nhau",
+      "promptMd": "Bạn làm mentor cho 3 học viên mới: Học viên A dùng Windows 11 đang chạy Docker Desktop (WSL2); Học viên B dùng MacBook M2 (Apple Silicon); Học viên C dùng laptop Ubuntu 20.04 RAM 16GB. Hãy đề xuất phương án cài Linux Lab tối ưu cho từng người dựa trên tài liệu `VmSetup/` và `01_Install/`.",
+      "criteria": ["Đưa ra phương án đúng cho cả 3 máy (Windows WSL2/Docker, Apple Silicon UTM/VMware Fusion, Ubuntu VirtualBox/Vagrant)"],
+      "hint1": "Nhớ `VMPrerequisite.pdf`: VirtualBox xung đột với Hyper-V/WSL2 trên Windows.",
+      "hint2": "Apple Silicon dùng `Exercise-01-Apple-Silicon-Supplement-UTM.pdf` hoặc `vmOnMacOS.rtf`.",
+      "solutionMd": "- **Học viên A (Windows 11 + Docker Desktop/WSL2):** Vì WSL2 và Docker Desktop dùng Hyper-V (xung đột VirtualBox theo `VMPrerequisite.pdf`), nên dùng trực tiếp **WSL2 Ubuntu** kết hợp **Docker** cho lab Linux/Container, hoặc tắt Hyper-V nếu muốn dùng VirtualBox + Vagrant.\n- **Học viên B (MacBook M2 Apple Silicon):** Không dùng VirtualBox x86; cài **UTM** với image `Fedora 34.utm` (`Exercise-01-Apple-Silicon-Supplement-UTM.pdf`) hoặc **VMware Fusion Tech Preview + Vagrant** (`vmOnMacOS.rtf` với box `spox/ubuntu-arm` / `jacobw/fedora35-arm64`).\n- **Học viên C (Ubuntu 20.04 16GB RAM):** Cài trực tiếp **VirtualBox + Vagrant** (`UbuntuPrereqs.pdf`) chạy mượt cả cụm Multi-VM.",
+      "explanationMd": "Chọn đúng công cụ ảo hóa theo phần cứng tránh mất hàng ngày trời gỡ lỗi không tương thích.",
+      "verifyMd": "Đối chiếu `VMPrerequisite.pdf`, `Exercise-01-Apple-Silicon-Supplement-UTM.pdf`, `vmOnMacOS.rtf`, `UbuntuPrereqs.pdf`.",
+      "pitfallsMd": "Ép người dùng Mac M1/M2 cài VirtualBox bản Intel hoặc bật đồng thời Hyper-V và VirtualBox trên Windows.",
+      "alternativeMd": "Cả 3 người đều có thể dùng chung Cloud VM (DigitalOcean Droplet / AWS EC2) nếu cần môi trường giống hệt nhau 100%.",
+      "extensionMd": "Đọc trước `Lesson 4. Vagrant/Vagrant.pdf` để hiểu cách tự động hóa tạo VM.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "project",
+      "title": "Mini-Project cuối Module M01: Bảng kiểm tra & Sơ đồ kiến trúc Lab cá nhân",
+      "promptMd": "Hoàn thành Module 1: (1) Tổng hợp trạng thái cài đặt toàn bộ công cụ trên máy bạn theo `0 - Tools Installation.pdf`, (2) Vẽ sơ đồ Mermaid kiến trúc kết nối giữa máy Host của bạn, GitHub/GitLab, DockerHub và VM Linux/Container lab, và (3) Viết 1 script kiểm tra nhanh (`check-tools.sh` hoặc PowerShell) in ra phiên bản các công cụ đã cài.",
+      "criteria": ["Có bảng trạng thái công cụ", "Có sơ đồ Mermaid kiến trúc lab", "Script chạy kiểm tra được các công cụ đang có"],
+      "hint1": "Dùng `command -v` trong Bash hoặc `Get-Command` trong PowerShell.",
+      "hint2": "Kiểm tra `git`, `java`, `mvn`, `docker`, `python`.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nfor cmd in git java mvn docker python3 vagrant ansible terraform kubectl; do\n  if command -v \"$cmd\" >/dev/null 2>&1; then\n    echo \"[OK] $cmd -> $(command -v \"$cmd\")\"\n  else\n    echo \"[MISSING] $cmd (sẽ cài ở module tương ứng)\"\n  fi\ndone\n```\n```mermaid\nflowchart LR\n  Host[\"Máy Host (VS Code + Git + CLI)\"] --> VM[\"Linux VM / Container Lab\"]\n  Host --> GH[\"GitHub / GitLab\"]\n  Host --> DH[\"Docker Hub\"]\n```",
+      "explanationMd": "Script này giúp bạn kiểm kê nhanh những gì đã sẵn sàng và những gì sẽ cài thêm ở các module sau.",
+      "verifyMd": "Chạy script trên Git Bash / WSL / Linux terminal và quan sát danh sách `[OK]` / `[MISSING]`.",
+      "pitfallsMd": "Cố cài hết mọi công cụ nâng cao (K8s, Terraform, Ansible) ngay ngày đầu làm rối môi trường khi chưa học đến.",
+      "alternativeMd": "Trên Windows PowerShell dùng: `foreach ($c in 'git','java','mvn','docker') { Get-Command $c -ErrorAction SilentlyContinue }`.",
+      "extensionMd": "Lưu script này lại để dùng làm bài kiểm tra đầu vào cho Ngày 3 (Linux).",
+      "isSupplement": true,
+      "isVerified": false
+    }
+  ],
+  "mindsetItems": [
+    {
+      "category": "Tool Independence & Reproducibility",
+      "questionMd": "Một đồng nghiệp nói: 'Cần gì viết file cấu hình Maven/Gradle, cứ bấm nút Build trong IDE cho nhanh'. Bạn phản biện thế nào?",
+      "reflectionMd": "Nghĩ đến môi trường CI/CD server không có màn hình GUI.",
+      "suggestedAnswerMd": "IDE chỉ chạy trên máy cá nhân. Build Automation chuẩn phải chạy bằng CLI độc lập với IDE để CI server (Jenkins) có thể build tự động, nhất quán và lặp lại mọi lúc."
+    },
+    {
+      "category": "Immutable & Drift Prevention",
+      "questionMd": "Khi phát hiện 1 trong 5 server Production bị thiếu thư viện so với 4 server còn lại, bạn nên SSH vào cài tay cho nhanh hay sửa qua IaC/Configuration Management?",
+      "reflectionMd": "Cân nhắc giữa tốc độ tức thời và rủi ro Configuration Drift về lâu dài.",
+      "suggestedAnswerMd": "Trong trường hợp khẩn cấp cần cứu hệ thống ngay có thể xử lý tạm, nhưng **bắt buộc** phải cập nhật ngay vào code Ansible/Terraform để đồng bộ toàn cụm và tránh lỗi lặp lại khi tạo server mới."
+    },
+    {
+      "category": "Right-Sizing Architecture",
+      "questionMd": "Chọn Monolith hay Microservices cho một dự án nội bộ chỉ có 50 người dùng và 2 lập trình viên?",
+      "reflectionMd": "Tránh 'over-engineering' — công nghệ phục vụ bài toán kinh doanh.",
+      "suggestedAnswerMd": "Chọn **Monolith**. Slide 36 Buổi 02 nêu rõ: với ứng dụng đơn giản, Microservices là quá phức tạp (overkill), tốn chi phí hạ tầng và vận hành không cần thiết."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Đặc điểm bắt buộc của Build Automation theo Slide 3 Buổi 02 là gì?",
+      "payload": { "options": ["Phải chạy bên trong Eclipse hoặc IntelliJ", "Phải hoạt động độc lập với IDE (independent of an IDE) qua CLI", "Chỉ dùng cho ngôn ngữ Java", "Chỉ chạy được trên Windows"], "correctIndex": 1 },
+      "explanationMd": "Slide 3 Buổi 02: Build tool chạy qua command line và hoạt động độc lập với IDE để đảm bảo tính di động (portable) trên build server."
+    },
+    {
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Lợi ích cốt lõi của Continuous Integration (CI) so với cách làm truyền thống (tách riêng nhiều tuần rồi mới merge) là gì?",
+      "payload": { "options": ["Không cần viết unit test nữa", "Phát hiện lỗi sớm ngay sau mỗi thay đổi nhỏ, tránh ác mộng tích hợp sát ngày release", "Loại bỏ hoàn toàn Git", "Chỉ cần 1 người viết toàn bộ code"], "correctIndex": 1 },
+      "explanationMd": "CI merge code liên tục hàng ngày kèm test tự động giúp phát hiện bug sớm và cho phản hồi tức thì."
+    },
+    {
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Continuous Delivery nghĩa là mọi commit vượt qua test tự động bắt buộc phải tự động đẩy thẳng lên Production mà không được phép có bước duyệt thủ công.",
+      "payload": { "answer": false },
+      "explanationMd": "Sai. Đó là định nghĩa của Continuous Deployment. Continuous Delivery giữ code ở trạng thái *luôn sẵn sàng* deploy."
+    },
+    {
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Hiện tượng cấu hình các server bị lệch nhau dần theo thời gian do sửa tay không đồng bộ được gọi là gì?",
+      "payload": { "options": ["Configuration Drift", "Build Failure", "Kernel Panic", "Merge Conflict"], "correctIndex": 0 },
+      "explanationMd": "Configuration Drift (Slides 23–25 Buổi 02) được khắc phục bằng Configuration Management (Ansible/Puppet/Chef)."
+    },
+    {
+      "type": "multi",
+      "level": "remember",
+      "questionMd": "Những công cụ nào sau đây thuộc nhóm Configuration Management trong Buổi 03? (Chọn tất cả đáp án đúng)",
+      "payload": { "options": ["Ansible", "Puppet", "Chef", "Salt", "Gradle"], "correctIndices": [0, 1, 2, 3] },
+      "explanationMd": "Buổi 03 Slides 10–14 liệt kê 4 công cụ Configuration Management: Ansible, Puppet, Chef, Salt. Gradle là Build Automation Tool."
+    },
+    {
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Điểm khác biệt nổi bật của Ansible so với Puppet và Chef (theo Buổi 03 Slide 11) là gì?",
+      "payload": { "options": ["Ansible bắt buộc phải cài agent trên mọi server", "Ansible dùng YAML, không cần control server riêng và agentless (dùng SSH + Python)", "Ansible viết bằng Ruby DSL", "Ansible chỉ chạy trên Windows"], "correctIndex": 1 },
+      "explanationMd": "Ansible dùng YAML khai báo, agentless qua SSH + Python, không cần cài agent trên target node."
+    },
+    {
+      "type": "match",
+      "level": "understand",
+      "questionMd": "Ghép loại Hypervisor với công cụ đại diện đúng theo `VmSetup/Virtualization.pdf`:",
+      "payload": {
+        "pairs": {
+          "Type 1 (Bare Metal)": "VMware ESXi / Hyper-V / XenServer",
+          "Type 2 (Hosted)": "Oracle VirtualBox / VMware Workstation"
+        }
+      },
+      "explanationMd": "Type 1 chạy trực tiếp trên phần cứng (production); Type 2 chạy trên Host OS (học tập/test)."
+    },
+    {
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi cài VirtualBox trên Windows gặp lỗi `This kernel requires an x86-64 CPU, but only detected an i686 CPU`, cần kiểm tra điều gì đầu tiên?",
+      "payload": {
+        "options": [
+          "Cài lại Windows 32-bit",
+          "Bật VT-x/AMD-v trong BIOS và chọn đúng phiên bản 64-bit trong cài đặt VM",
+          "Tăng RAM lên 64GB",
+          "Đổi ổ cứng sang SSD"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Theo `VirtualBox_Troubleshooting_Tips.pdf`, lỗi này do chưa bật ảo hóa phần cứng (VT-x/AMD-v) hoặc chọn nhầm OS 32-bit."
+    },
+    {
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Học viên dùng Windows muốn chạy VirtualBox ổn định cần tắt các tính năng nào theo `VMPrerequisite.pdf`?",
+      "payload": {
+        "options": [
+          "Windows Defender và Notepad",
+          "Hyper-V, Windows Hypervisor Platform, WSL, Virtual Machine Platform",
+          "Windows Update",
+          "Bluetooth và Wi-Fi"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Các tính năng ảo hóa của Microsoft (Hyper-V, WSL2, Virtual Machine Platform) chiếm quyền VT-x gây xung đột VirtualBox."
+    },
+    {
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trên macOS Apple Silicon (M1/M2), tài liệu `Exercise-01-Apple-Silicon-Supplement-UTM.pdf` hướng dẫn dùng công cụ nào để chạy máy ảo Fedora?",
+      "payload": { "options": ["VirtualBox", "UTM", "Hyper-V", "Wubi"], "correctIndex": 1 },
+      "explanationMd": "Tài liệu hướng dẫn dùng UTM (hoặc VMware Fusion Tech Preview + Vagrant trong `vmOnMacOS.rtf`)."
+    },
+    {
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Dung lượng ổ cứng ảo tối thiểu được khuyến nghị khi tạo máy ảo Linux để học tập theo `PreparingYourComputerforLinuxTraining.pdf` là bao nhiêu?",
+      "payload": { "options": ["2 GB", "5 GB", "Từ 20 GB trở lên", "500 GB"], "correctIndex": 2 },
+      "explanationMd": "Mục 4.2 & 4.4 khuyến nghị tối thiểu 20–30 GB cho máy ảo Linux."
+    },
+    {
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Điền tên trình quản lý gói dòng lệnh được khuyến nghị dùng trên Windows trong `Prereqs_doc.pdf` và `0 - Tools Installation.pdf`:",
+      "payload": { "acceptedAnswers": ["chocolatey", "choco"] },
+      "explanationMd": "`Prereqs_doc.pdf` và `ChocolateyLinks.txt` sử dụng Chocolatey (`choco install ...`)."
+    },
+    {
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những phát biểu nào đúng về Microservices so với Monolith (Slides 34–36 Buổi 02)? (Chọn tất cả đáp án đúng)",
+      "payload": {
+        "options": [
+          "Cho phép các service dùng ngôn ngữ/công nghệ khác nhau",
+          "Có thể scale riêng từng service chịu tải cao",
+          "Luôn luôn tốt hơn Monolith kể cả với ứng dụng cực kỳ đơn giản",
+          "Các service giao tiếp qua API ổn định"
+        ],
+        "correctIndices": [0, 1, 3]
+      },
+      "explanationMd": "Microservices linh hoạt và tối ưu scale, nhưng Slide 36 lưu ý với ứng dụng quá đơn giản thì Monolith hợp lý hơn."
+    },
+    {
+      "type": "truefalse",
+      "level": "remember",
+      "questionMd": "Theo `PreparingYourComputerforLinuxTraining.pdf` (Mục 4.3), hướng dẫn chính thức khuyến khích dùng công cụ Wubi để cài Ubuntu bên trong Windows.",
+      "payload": { "answer": false },
+      "explanationMd": "Sai. Mục 4.3 ghi rõ tài liệu KHÔNG hỗ trợ (does NOT support) Wubi."
+    },
+    {
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp các bước trong ví dụ kết hợp Monitoring + Orchestration khi tải tăng rồi giảm (Slide 28 Buổi 02):",
+      "payload": {
+        "items": ["Orchestrator xóa bớt node dư", "Monitoring phát hiện tải giảm", "Orchestrator tạo thêm node mới", "Monitoring phát hiện tải tăng"],
+        "correctOrder": ["Monitoring phát hiện tải tăng", "Orchestrator tạo thêm node mới", "Monitoring phát hiện tải giảm", "Orchestrator xóa bớt node dư"]
+      },
+      "explanationMd": "Monitoring theo dõi tải theo thời gian thực để Orchestrator tự động scale up khi cần và scale down để tiết kiệm."
+    },
+    {
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Nếu một nhóm đã có Terraform để tạo 50 máy ảo AWS EC2, họ vẫn cần Ansible (hoặc công cụ tương đương) để làm gì?",
+      "payload": {
+        "options": [
+          "Để thay thế hoàn toàn Git",
+          "Để cấu hình phần mềm, file config và service bên trong 50 máy ảo đó một cách đồng nhất",
+          "Để biên dịch mã nguồn Java sang file JAR",
+          "Để thay thế VirtualBox trên laptop"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Terraform thiên về Infrastructure Provisioning (tạo hạ tầng), còn Ansible thiên về Configuration Management (cấu hình bên trong OS)."
+    }
+  ],
+  "flashcards": [
+    { "frontMd": "Build Automation phải đáp ứng nguyên tắc quan trọng nào?", "backMd": "Chạy qua CLI và hoàn toàn độc lập với IDE (IDE-independent) để build server và dev cho kết quả giống nhau.", "tags": ["M01", "Build"] },
+    { "frontMd": "Continuous Delivery vs Continuous Deployment?", "backMd": "Delivery: luôn sẵn sàng deploy (có thể đợi duyệt thủ công). Deployment: tự động deploy thẳng lên production.", "tags": ["M01", "CICD"] },
+    { "frontMd": "Configuration Drift là gì?", "backMd": "Sự sai lệch cấu hình giữa các server theo thời gian do sửa tay thủ công không đồng bộ.", "tags": ["M01", "CM"] },
+    { "frontMd": "Hypervisor Type 1 vs Type 2?", "backMd": "Type 1 (Bare Metal): ESXi, Hyper-V, XenServer. Type 2 (Hosted): VirtualBox, VMware Workstation, UTM.", "tags": ["M01", "VM"] },
+    { "frontMd": "3 dòng họ Linux Distro chính?", "backMd": "Red Hat (RHEL/CentOS/Fedora/AlmaLinux - .rpm), Debian (Debian/Ubuntu/Mint - .deb), SUSE (SLES/openSUSE).", "tags": ["M01", "Linux"] },
+    { "frontMd": "Lỗi VirtualBox 'x86-64 CPU, detected i686' sửa thế nào?", "backMd": "Bật VT-x/AMD-v trong BIOS và chọn phiên bản OS 64-bit trong cài đặt VirtualBox VM.", "tags": ["M01", "Troubleshooting"] },
+    { "frontMd": "Orchestration giải quyết bài toán gì?", "backMd": "Tự động điều phối workflow: scale up/down theo tải và self-healing thay thế node hỏng.", "tags": ["M01", "Orchestration"] }
+  ],
+  "interviewQuestions": [
+    {
+      "questionMd": "Phân biệt Continuous Integration, Continuous Delivery và Continuous Deployment?",
+      "answerMd": "CI là việc merge code thường xuyên kèm build và test tự động. Continuous Delivery mở rộng CI để đảm bảo phần mềm luôn sẵn sàng phát hành lên production bất cứ lúc nào (có thể có bước duyệt). Continuous Deployment tự động hóa hoàn toàn bước đưa thay đổi đó lên production.",
+      "difficulty": "easy",
+      "tags": ["M01", "CICD"]
+    },
+    {
+      "questionMd": "Infrastructure as Code (IaC) và Configuration Management khác nhau thế nào?",
+      "answerMd": "IaC (như Terraform) tập trung vào việc cấp phát/khởi tạo tài nguyên hạ tầng (VM, mạng, VPC, cluster). Configuration Management (như Ansible) tập trung cài đặt, cấu hình phần mềm bên trong các server đã có và chống Configuration Drift.",
+      "difficulty": "medium",
+      "tags": ["M01", "IaC"]
+    },
+    {
+      "questionMd": "Tại sao Container (Docker) lại được ưa chuộng hơn Virtual Machine truyền thống khi triển khai ứng dụng?",
+      "answerMd": "VM phải chạy cả một Guest OS đầy đủ trên Hypervisor nên nặng (GB) và khởi động chậm (phút). Container chia sẻ OS kernel của máy host, chỉ đóng gói app và thư viện nên rất nhẹ (MB) và khởi động trong vài giây.",
+      "difficulty": "easy",
+      "tags": ["M01", "Docker"]
+    }
+  ],
+  "resources": [
+    { "title": "Buổi 02: Build Automation & Core Concepts", "sourcePath": "Lesson 2. Do Lab Everything/Buoi 02_Lesson 1. DevOps Fundamentals_DevOps_Build_Automation.pdf", "resourceType": "slides", "note": "37 slides" },
+    { "title": "Buổi 03: Introduction to DevOps Tools", "sourcePath": "Lesson 2. Do Lab Everything/Buoi 03_Lesson 2. Do Lab Everything _DevOps_Introduction_Tools.pdf", "resourceType": "slides", "note": "25 slides" },
+    { "title": "DevOps Essential Concepts", "sourcePath": "Lesson 2. Do Lab Everything/DevOps Essential concepts.pdf", "resourceType": "handout", "note": "15 trang (~70+ khái niệm)" },
+    { "title": "DevOps Component Infographic", "sourcePath": "Lesson 2. Do Lab Everything/Devops Component.gif", "resourceType": "diagram", "note": "Sơ đồ 6 thành phần" },
+    { "title": "Preparing Your Computer for Linux Training", "sourcePath": "Lesson 2. Do Lab Everything/t1qe564vr1vm-PreparingYourComputerforLinuxTraining.pdf", "resourceType": "guide", "note": "16 trang" },
+    { "title": "VirtualBox Troubleshooting Tips", "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/01_Install/VirtualBox_Troubleshooting_Tips.pdf", "resourceType": "guide", "note": "5 trang" },
+    { "title": "0 - Tools Installation", "sourcePath": "NEW handouts + checklists/0 - Tools Installation.pdf", "resourceType": "checklist", "note": "5 trang" },
+    { "title": "Windows & macOS Prereqs", "sourcePath": "Lesson 3. Linux Server Administration/Prereqs_doc.pdf", "resourceType": "guide", "note": "Chocolatey & Homebrew" },
+    { "title": "Ubuntu Prereqs", "sourcePath": "Lesson 3. Linux Server Administration/UbuntuPrereqs.pdf", "resourceType": "guide", "note": "Cài công cụ trên Ubuntu" },
+    { "title": "Apple Silicon UTM & VMware Setup", "sourcePath": "Lesson 2. Do Lab Everything/VmSetup/vmOnMacOS.rtf", "resourceType": "guide", "note": "Kết hợp Exercise-01-Apple-Silicon-Supplement-UTM.pdf" }
+  ]
+}

@@ -1,0 +1,580 @@
+{
+  "dayNumber": 27,
+  "moduleCode": "M08",
+  "title": "Containerization, Kiến trúc Docker, Namespaces/cgroups & Core CLI",
+  "type": "learn",
+  "week": 4,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hiểu vấn đề 'Matrix from Hell', sự khác biệt cốt lõi giữa Container và Virtual Machine (chia sẻ OS Kernel, nhẹ, khởi động tính bằng giây).",
+    "Nắm vững kiến trúc Docker (Docker CLI ↔ Docker Daemon REST API ↔ containerd/runc ↔ Registry) và cơ chế cô lập bằng Linux Namespaces (PID, NET, MNT, IPC, UTS) + giới hạn tài nguyên bằng cgroups.",
+    "Sử dụng thành thạo bộ lệnh Docker CLI cốt lõi: `pull`, `run` (`-d`, `-it`, `-p`, `-e`, `--name`, `--rm`), `ps`, `logs`, `exec`, `inspect`, `stop`, `rm`, `images`, `rmi`."
+  ],
+  "prerequisites": [
+    "Hoàn thành Module 2-7: hiểu Linux process, networking, filesystem và đã cài đặt Docker Desktop / Docker Engine."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Tại sao cần Container? ('Matrix from Hell' & VM vs Container)\nTrước khi có Container, việc cài đặt nhiều ứng dụng (Node 14 vs Node 20, Python 3.8 vs 3.12, thư viện hệ thống xung đột) trên cùng 1 server hoặc chạy lệch môi trường giữa Dev/Test/Prod gọi là **Matrix from Hell**.\n\n### Virtual Machine vs Container\n```mermaid\nflowchart TB\n    subgraph VM[\"Virtual Machine (Nặng GB, boot phút)\"]\n        A1[\"App A + Bins\"] --> G1[\"Guest OS (Kernel riêng)\"]\n        G1 --> H[\"Hypervisor (VirtualBox / KVM)\"]\n    end\n    subgraph CT[\"Docker Container (Nhẹ MB, boot giây)\"]\n        A2[\"App A + Bins\"] --> DE[\"Container Runtime (Docker / containerd)\"]\n        A3[\"App B + Bins\"] --> DE\n        DE --> HK[\"Host Linux Kernel (Dùng chung)\"]\n    end\n```\n- **Image vs Container:** **Image** là gói đóng gói bất biến (read-only template gồm code + runtime + thư viện); **Container** là một tiến trình đang chạy được tạo ra từ Image (có thêm 1 lớp Read-Write mỏng ở trên).\n\n---\n\n## 2. Kiến trúc Docker & Linux Kernel Isolation\n- **Docker CLI (`docker`):** Công cụ dòng lệnh gửi yêu cầu tới REST API của Docker Daemon.\n- **Docker Daemon (`dockerd`):** Quản lý images, containers, networks, volumes (giao tiếp qua `/var/run/docker.sock` hoặc TCP).\n- **2 cơ chế nhân Linux tạo nên Container:**\n  1. **Namespaces (Cô lập tầm nhìn):** `pid` (tiến trình riêng), `net` (card mạng/IP/port riêng), `mnt` (filesystem riêng), `ipc`, `uts` (hostname riêng).\n  2. **cgroups (Control Groups - Giới hạn tài nguyên):** Chống 1 container chiếm hết RAM (`--memory`) hoặc CPU (`--cpus`) của cả máy chủ.\n\n---\n\n## 3. Bộ lệnh Docker CLI cốt lõi & Debug\n| Lệnh | Công dụng | Ví dụ |\n| --- | --- | --- |\n| `docker pull <image>:<tag>` | Tải image từ Registry (mặc định Docker Hub) | `docker pull nginx:1.27-alpine` |\n| `docker run -d --name web -p 8080:80 nginx` | Tạo và chạy container nền (`-d`), map cổng `host:container` | Truy cập `http://localhost:8080` |\n| `docker run -it --rm ubuntu:22.04 bash` | Chạy tương tác (`-it`), tự xóa sau khi thoát (`--rm`) | Test nhanh môi trường Ubuntu |\n| `docker run -d -e APP_COLOR=blue ...` | Truyền biến môi trường (`-e`) vào container | Externalize config |\n| `docker ps` / `docker ps -a` | Liệt kê container đang chạy / tất cả (kể cả đã dừng) | Kiểm tra trạng thái & port |\n| `docker logs -f --tail 50 <name>` | Xem log stdout/stderr của container theo thời gian thực | Debug lỗi app khi khởi động |\n| `docker exec -it <name> sh` | Mở shell vào bên trong container đang chạy | Kiểm tra file, biến môi trường, mạng |\n| `docker inspect <name>` | Xem toàn bộ metadata JSON (IP, Mounts, Env, State) | Kiểm tra OOMKilled, IP |\n| `docker stop` / `docker rm -f` | Dừng êm (`SIGTERM` rồi `SIGKILL`) / Xóa container | `docker rm -f web` |\n| `docker images` / `docker rmi` | Liệt kê / xóa Docker image | `docker image prune` dọn rác |",
+  "walkthroughMd": "## Walkthrough: Vòng đời Docker Container & Debug thực tế\n\n### Bước 1: Chạy Nginx container ở chế độ nền và map cổng\n```bash\ndocker run -d --name demo-nginx -p 8091:80 nginx:alpine\ndocker ps\ncurl -I http://localhost:8091\n```\nOutput mong đợi: `HTTP/1.1 200 OK`.\n\n### Bước 2: Xem logs, exec vào trong sửa thử file và inspect\n```bash\ndocker logs --tail 10 demo-nginx\ndocker exec demo-nginx sh -c \"echo '<h1>Hello from Exec</h1>' > /usr/share/nginx/html/index.html\"\ncurl -s http://localhost:8091\ndocker inspect -f '{{.State.Status}} | IP={{.NetworkSettings.IPAddress}}' demo-nginx\n```\n\n### Bước 3: Dừng và dọn dẹp container\n```bash\ndocker stop demo-nginx\ndocker rm demo-nginx\n```",
+  "summaryMd": "## Tóm tắt Ngày 27\n- **Container vs VM:** Container chia sẻ Host Linux Kernel nên nhẹ (MB) và khởi động trong tích tắc; cô lập bằng **Namespaces** và giới hạn tài nguyên bằng **cgroups**.\n- **Image vs Container:** Image là template read-only nhiều layer; Container là instance đang chạy từ Image.\n- **CLI cốt lõi:** `run` (`-d`, `-it`, `-p`, `-e`, `--name`, `--rm`, `--memory`, `--cpus`), `ps -a`, `logs`, `exec -it`, `inspect`, `stop`, `rm`, `rmi`.",
+  "nextDayNoteMd": "Ngày mai (Ngày 28) là ngày **Ôn tập & Kiểm tra tổng hợp Tuần 4** (Python/Boto3, Databases và Docker Core). Ngày 29 chúng ta sẽ tự viết `Dockerfile` và tối ưu Image Multi-stage.",
+  "lab": {
+    "title": "Lab Chính: Chạy, Giới hạn tài nguyên (cgroups) & Debug Container Multi-Env",
+    "requirementsMd": "- Đã cài Docker Engine / Docker Desktop.",
+    "problemMd": "1. Chạy container `nginx:alpine` tên `lab27-web` ở chế độ nền (`-d`), map cổng `8092:80`, truyền biến môi trường `-e ENV_NAME=staging`, giới hạn RAM `128m` và CPU `0.5`.\n2. Kiểm tra thông số giới hạn cgroups bằng `docker inspect` và xem mức sử dụng tức thời bằng `docker stats --no-stream`.\n3. Vào bên trong `lab27-web` bằng `docker exec` để kiểm tra biến `ENV_NAME` và tiến trình đang chạy (`ps`).\n4. Gửi request tới `http://localhost:8092`, xem log bằng `docker logs`, sau đó dừng và xóa sạch container.",
+    "solutionMd": "```bash\ndocker run -d --name lab27-web \\\n  -p 8092:80 \\\n  -e ENV_NAME=staging \\\n  --memory=128m \\\n  --cpus=0.5 \\\n  nginx:alpine\n\ndocker stats --no-stream lab27-web\ndocker exec lab27-web printenv ENV_NAME\ndocker exec lab27-web ps\ncurl -I http://localhost:8092\ndocker logs --tail 5 lab27-web\ndocker rm -f lab27-web\n```",
+    "isVerified": true,
+    "objectiveMd": "Thực hành chạy container có giới hạn RAM/CPU (`--memory`, `--cpus`), truyền biến môi trường (`-e`), kiểm tra `docker stats`, xem log và debug bên trong container bằng `docker exec`.",
+    "verifyMd": "- `curl -s -o /dev/null -w '%{http_code}' http://localhost:8092` trả về `200`.\n- `docker stats --no-stream lab27-web` hiển thị giới hạn `MEM LIMIT` là `128MiB`.\n- `docker exec lab27-web printenv ENV_NAME` trả về `staging`."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Chạy Container tương tác tạm thời (--rm) để kiểm tra môi trường",
+      "promptMd": "Chạy một container tạm thời từ image `alpine:3.20` (tự động xóa sau khi thoát nhờ `--rm`) để in ra phiên bản OS (`/etc/os-release`) rồi thoát ngay.",
+      "hint1": "Cờ `--rm` tự động xóa container ngay khi tiến trình chính kết thúc.",
+      "hint2": "Có thể truyền lệnh trực tiếp sau tên image: `cat /etc/os-release`.",
+      "solutionMd": "```bash\ndocker run --rm alpine:3.20 cat /etc/os-release\ndocker ps -a\n```",
+      "explanationMd": "Dùng `--rm` cho các lệnh chạy thử một lần giúp tránh tích tụ hàng chục container trạng thái `Exited` trên máy.",
+      "alternativeMd": "Chạy `docker run -it --rm alpine:3.20 sh` để mở shell tương tác.",
+      "extensionMd": "Dọn các container cũ đã thoát bằng `docker container prune -f`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `docker run --rm alpine:3.20 ...`.",
+        "Kiểm tra `docker ps -a` không còn rác container cũ."
+      ],
+      "verifyMd": "In ra `NAME=\"Alpine Linux\"` và `docker ps -a` không có container `alpine` nào sót lại.",
+      "pitfallsMd": "Quên `--rm` khiến mỗi lần test lại tạo thêm 1 container `Exited` tốn ổ đĩa."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Quản lý vòng đời Container: start, stop, restart, pause, rm",
+      "promptMd": "Tạo container nền tên `life-test` từ `nginx:alpine`, dừng container bằng `docker stop`, kiểm tra trong `docker ps` và `docker ps -a`, khởi động lại bằng `docker start`, rồi xóa cưỡng bức bằng `docker rm -f`.",
+      "hint1": "`docker stop` gửi `SIGTERM` trước rồi đợi 10s mới gửi `SIGKILL`.",
+      "hint2": "`docker rm` không xóa được container đang chạy nếu thiếu `-f`.",
+      "solutionMd": "```bash\ndocker run -d --name life-test nginx:alpine\ndocker stop life-test\ndocker ps\ndocker ps -a --filter name=life-test\ndocker start life-test\ndocker rm -f life-test\n```",
+      "explanationMd": "Sau khi `stop`, container chuyển sang trạng thái `Exited` (vẫn giữ lớp Read-Write trên đĩa) và có thể `start` lại; chỉ `rm` mới xóa hẳn container.",
+      "alternativeMd": "Dùng `docker kill life-test` nếu cần gửi `SIGKILL` ngay lập tức.",
+      "extensionMd": "Thử `docker stop -t 2 life-test` để giảm thời gian chờ graceful shutdown xuống 2 giây.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Phân biệt `docker ps` (chỉ running) và `docker ps -a` (tất cả).",
+        "Dùng `stop`, `start`, `rm -f`."
+      ],
+      "verifyMd": "`docker ps -a --filter name=life-test` không còn dòng nào sau `rm -f`.",
+      "pitfallsMd": "Chạy `docker run` lại cùng `--name life-test` khi container cũ vẫn đang `Exited` gây lỗi `Conflict. The container name \"/life-test\" is already in use`."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Ánh xạ cổng (Port Mapping) và đọc biến môi trường (-e)",
+      "promptMd": "Chạy container `httpd:alpine` tên `apache-ex3` ở chế độ nền, ánh xạ cổng `8093` trên host vào cổng `80` của container, truyền 2 biến môi trường `APP_ENV=prod` và `APP_PORT=80`, rồi kiểm tra bằng `docker port`, `docker exec ... printenv` và `curl`.",
+      "hint1": "Cú pháp map cổng luôn là `-p <HOST_PORT>:<CONTAINER_PORT>`.",
+      "hint2": "Xóa container sau khi kiểm chứng xong.",
+      "solutionMd": "```bash\ndocker run -d --name apache-ex3 -p 8093:80 -e APP_ENV=prod -e APP_PORT=80 httpd:alpine\ndocker port apache-ex3\ndocker exec apache-ex3 printenv APP_ENV\ncurl -s http://localhost:8093\ndocker rm -f apache-ex3\n```",
+      "explanationMd": "Port mapping mở cổng trên host chuyển tiếp lưu lượng vào cổng ứng dụng đang lắng nghe bên trong Network Namespace của container.",
+      "alternativeMd": "Dùng `--env-file .env` khi cần truyền hàng loạt biến môi trường.",
+      "extensionMd": "Map chỉ trên loopback bằng `-p 127.0.0.1:8093:80` để máy khác trong LAN không truy cập vào được.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Đúng `-p 8093:80` và `-e`.",
+        "Kiểm chứng bằng `docker port` và `curl`."
+      ],
+      "verifyMd": "`curl -s http://localhost:8093` trả về `<html><body><h1>It works!</h1></body></html>` và `printenv APP_ENV` trả về `prod`.",
+      "pitfallsMd": "Viết ngược thứ tự `-p 80:8093` (cố gắng mở cổng 80 trên host trỏ vào cổng 8093 không có gì lắng nghe trong container)."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Dùng docker inspect với Go Template để trích xuất thông tin nhanh",
+      "promptMd": "Chạy một container `nginx:alpine` tên `insp-demo`, dùng `docker inspect` kèm cờ `-f` (Go template) để in ra đúng 3 thông tin gọn gàng: (1) Image ID, (2) Trạng thái chạy (`State.Running`), (3) Địa chỉ IP trong mạng bridge mặc định (`NetworkSettings.IPAddress`).",
+      "hint1": "Cú pháp Go template: `'{{.Image}} | {{.State.Running}} | {{.NetworkSettings.IPAddress}}'`.",
+      "hint2": "Có thể xem cấu trúc JSON đầy đủ trước bằng `docker inspect insp-demo`.",
+      "solutionMd": "```bash\ndocker run -d --name insp-demo nginx:alpine\ndocker inspect -f 'Running={{.State.Running}} | IP={{.NetworkSettings.IPAddress}} | Image={{.Config.Image}}' insp-demo\ndocker rm -f insp-demo\n```",
+      "explanationMd": "`docker inspect -f` cực kỳ hữu ích trong script Bash/CI để lấy IP, Pid, Mounts hoặc RestartCount của container mà không cần `jq`.",
+      "alternativeMd": "Pipe `docker inspect insp-demo | jq '.[0].State'` nếu thích dùng `jq`.",
+      "extensionMd": "Lấy ExitCode của container vừa tắt: `docker inspect -f '{{.State.ExitCode}}' <name>`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Sử dụng `docker inspect -f '{{...}}' insp-demo`.",
+        "Dọn container sau khi test."
+      ],
+      "verifyMd": "Output in trên 1 dòng dạng `Running=true | IP=172.17.0.x | Image=nginx:alpine`.",
+      "pitfallsMd": "Sai tên hoa/thường trong key JSON của `docker inspect` (phân biệt chữ hoa chữ thường)."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Quan sát Linux Namespaces & Process Isolation giữa Host và Container",
+      "promptMd": "Khởi chạy một container nền `alpine:3.20` chạy `sleep 60` tên `ns-demo`. Chạy `docker exec ns-demo ps` để xem PID của `sleep 60` bên trong container, đồng thời chạy `docker top ns-demo` từ bên ngoài host để quan sát PID thực tế trên Host Kernel. Giải thích vì sao hai số PID lại khác nhau.",
+      "hint1": "Tiến trình đầu tiên trong container luôn có `PID 1` bên trong PID Namespace riêng của nó.",
+      "hint2": "Từ phía Host Linux Kernel, nó vẫn chỉ là một tiến trình bình thường có PID thật (ví dụ `14523`).",
+      "solutionMd": "```bash\ndocker run -d --name ns-demo alpine:3.20 sleep 60\ndocker exec ns-demo ps\ndocker top ns-demo\ndocker rm -f ns-demo\n```\n**Giải thích:** Nhờ **PID Namespace**, container chỉ nhìn thấy các tiến trình của riêng mình và `sleep 60` có `PID 1` bên trong container. Tuy nhiên, container vẫn chạy trực tiếp trên Host Linux Kernel nên `docker top` thấy PID thật (một con số lớn) ở không gian toàn cục của Host.",
+      "explanationMd": "Đây là bằng chứng trực quan nhất chứng minh Container thực chất là một tiến trình Linux được cô lập bởi Kernel Namespaces chứ không phải máy ảo.",
+      "alternativeMd": "Kiểm tra `ls -l /proc/1/ns` bên trong container để thấy các namespace ID (`pid`, `net`, `mnt`, `ipc`, `uts`).",
+      "extensionMd": "Thử chạy container chia sẻ PID namespace với host (`--pid=host`) để thấy nó nhìn thấy tiến trình của host.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "So sánh PID trong container (`PID 1`) với PID trên host (`docker top`).",
+        "Giải thích ngắn gọn vai trò của **PID Namespace**."
+      ],
+      "verifyMd": "`docker exec ns-demo ps` hiện `1 root ... sleep 60`, còn `docker top` hiện PID thật khác `1`.",
+      "pitfallsMd": "Tưởng container có OS kernel riêng như VM."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Giới hạn tài nguyên RAM & CPU (cgroups) và xử lý OOM",
+      "promptMd": "Chạy một container Python giới hạn RAM cứng `--memory=64m --memory-swap=64m` thử cấp phát mảng byte vượt quá 64MB (ví dụ `bytearray(100 * 1024 * 1024)`). Sau đó dùng `docker inspect` kiểm tra trường `State.OOMKilled` và `State.ExitCode` để nhận diện container chết do hết RAM.",
+      "hint1": "Exit code `137` = `128 + 9` (`SIGKILL` từ Kernel OOM Killer).",
+      "hint2": "Dùng `docker inspect -f 'OOM={{.State.OOMKilled}} Exit={{.State.ExitCode}}' <name>`.",
+      "solutionMd": "```bash\ndocker run --name oom-demo --memory=64m --memory-swap=64m python:3.11-slim python -c \"a = bytearray(100 * 1024 * 1024)\" || true\ndocker inspect -f 'OOM={{.State.OOMKilled}} | ExitCode={{.State.ExitCode}}' oom-demo\ndocker rm oom-demo\n```",
+      "explanationMd": "Khi không giới hạn `--memory`, một container rò rỉ bộ nhớ có thể làm hết RAM toàn máy chủ. Đặt cgroups `--memory` giúp Kernel OOM Killer chỉ kết thúc đúng container vi phạm (`ExitCode=137`, `OOMKilled=true`).",
+      "alternativeMd": "Giới hạn CPU bằng `--cpus=\"0.5\"`.",
+      "extensionMd": "Kiểm tra giới hạn cgroup bên trong container tại `/sys/fs/cgroup/memory.max` (cgroup v2).",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Giới hạn `--memory=64m --memory-swap=64m`.",
+        "Quan sát `OOMKilled=true` và `ExitCode=137`."
+      ],
+      "verifyMd": "`docker inspect` in `OOM=true | ExitCode=137` (lưu ý một số môi trường cgroup v1/v2 có thể trả về `137`).",
+      "pitfallsMd": "Đặt `--memory=64m` mà quên `--memory-swap=64m`, khiến container vẫn dùng thêm 64m swap trên đĩa nên chưa bị OOM ngay."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Quản lý Image Layers & Dọn dẹp tài nguyên Docker (System DF & Prune)",
+      "promptMd": "Viết bộ lệnh để: (1) xem lịch sử các layer tạo nên image `nginx:alpine` (`docker history`); (2) kiểm tra tổng dung lượng ổ cứng Docker đang chiếm (Images, Containers, Volumes, Build Cache) bằng `docker system df`; (3) dọn dẹp các container đã dừng và dangling images (`<none>`) mà không xóa các image đang được gắn tag.",
+      "hint1": "`docker image prune` (không có `-a`) chỉ xóa dangling images (`<none>:<none>`).",
+      "hint2": "Cẩn thận với `docker system prune -a --volumes` trên server Production vì sẽ xóa mọi image chưa chạy và mọi volume chưa gắn container!",
+      "solutionMd": "```bash\ndocker history nginx:alpine\ndocker system df\ndocker container prune -f\ndocker image prune -f\n```",
+      "explanationMd": "Trên CI/CD runner (như Jenkins), build Docker hàng ngày sẽ nhanh chóng làm đầy ổ đĩa nếu không kiểm soát bằng `docker system df` và `prune` định kỳ.",
+      "alternativeMd": "Dùng bộ lọc thời gian an toàn: `docker image prune -a --filter \"until=168h\" -f` (chỉ xóa image cũ hơn 7 ngày không dùng).",
+      "extensionMd": "Tìm hiểu `docker builder prune` để dọn riêng BuildKit cache.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `docker history`.",
+        "Dùng `docker system df`.",
+        "Dùng `docker container prune -f` và `docker image prune -f`."
+      ],
+      "verifyMd": "`docker system df` hiển thị bảng `TYPE | TOTAL | ACTIVE | SIZE | RECLAIMABLE`.",
+      "pitfallsMd": "Chạy `docker system prune -a --volumes -f` nhầm trên server có DB đang tắt tạm, làm mất sạch volume dữ liệu!"
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Chính sách tự khởi động lại Container (Restart Policies) & Healthcheck CLI",
+      "promptMd": "Khởi chạy một container `alpine:3.20` tên `auto-heal` chạy lệnh thất bại sau 2 giây (`sh -c \"sleep 2; exit 1\"`) nhưng có gắn chính sách `--restart=on-failure:3`. Theo dõi `RestartCount` bằng `docker inspect` để thấy Docker tự bật lại tối đa 3 lần rồi dừng hẳn. Giải thích sự khác nhau giữa `no`, `always`, `unless-stopped`, và `on-failure`.",
+      "hint1": "`always`: luôn restart kể cả khi bạn vừa `docker stop` rồi Docker daemon khởi động lại! `unless-stopped`: không tự bật lại nếu bạn đã chủ động `docker stop`.",
+      "hint2": "Dùng `docker inspect -f '{{.RestartCount}} {{.State.Status}}' auto-heal`.",
+      "solutionMd": "```bash\ndocker run -d --name auto-heal --restart=on-failure:3 alpine:3.20 sh -c \"sleep 1; exit 1\"\nsleep 8\ndocker inspect -f 'RestartCount={{.RestartCount}} Status={{.State.Status}}' auto-heal\ndocker rm -f auto-heal\n```\n**Phân biệt 4 Restart Policies:**\n- `no` (mặc định): không tự restart.\n- `on-failure[:max]`: chỉ restart khi exit code khác `0` (tối đa `max` lần).\n- `always`: luôn restart bất kể exit code nào, và luôn bật lại khi Docker daemon reboot.\n- `unless-stopped`: giống `always`, nhưng nếu bạn đã chạy `docker stop` thủ công thì không tự bật lại khi daemon reboot (khuyên dùng cho Production single-host).",
+      "explanationMd": "`unless-stopped` là lựa chọn an toàn nhất cho dịch vụ Production chạy Docker thuần hoặc Docker Compose trên VM.",
+      "alternativeMd": "Kết hợp thêm `--health-cmd` ngay trong `docker run` hoặc `Dockerfile`.",
+      "extensionMd": "Thử chạy với `exit 0` và `--restart=on-failure:3` để thấy Docker không restart khi tiến trình thoát bình thường.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Phân biệt 4 restart policy.",
+        "Kiểm chứng `RestartCount` đạt `3` rồi dừng."
+      ],
+      "verifyMd": "`RestartCount=3` và `Status=exited`.",
+      "pitfallsMd": "Dùng `--restart=always` khi đang bảo trì tắt tạm container, rồi sáng hôm sau server reboot container tự bật lại gây xung đột."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Container vừa docker run -d đã thoát ngay lập tức (Exited (0) hoặc Exited (1))",
+      "promptMd": "Một học viên chạy `docker run -d --name my-ubuntu ubuntu:22.04` rồi gõ `docker ps` thì không thấy container đâu, gõ `docker ps -a` thấy `Exited (0) 2 seconds ago`. Tương tự với một app web chạy `service nginx start` trong `docker run -d` cũng thoát ngay! Hãy giải thích nguyên nhân cốt lõi và cách khắc phục.",
+      "hint1": "Container KHÔNG phải máy ảo chạy systemd nền; khi PID 1 kết thúc thì container lập tức dừng.",
+      "hint2": "`service nginx start` chạy ngầm (fork daemon) rồi thoát tiến trình gọi, làm PID 1 kết thúc ngay!",
+      "solutionMd": "**Nguyên nhân:** Docker container gắn liền vòng đời với **tiến trình chính (PID 1)**. Khi PID 1 kết thúc (hoặc đẩy xuống chạy nền rồi shell cha thoát), container lập tức chuyển sang `Exited`.\n- `ubuntu:22.04` có lệnh mặc định là `bash` — khi chạy với `-d` (không có terminal `-it`), `bash` thấy không có input nên thoát ngay với mã `0`.\n- `service nginx start` đẩy Nginx xuống background rồi thoát nên PID 1 cũng kết thúc ngay.\n\n**Cách khắc phục:**\n- Nếu cần container Ubuntu đứng chờ để `exec` vào: `docker run -d --name my-ubuntu ubuntu:22.04 sleep infinity` (hoặc `docker run -it ubuntu:22.04 bash`).\n- Với Nginx/Apache trong container, luôn chạy ở **foreground**: `nginx -g \"daemon off;\"` (image `nginx` chính thức đã cấu hình sẵn lệnh này).",
+      "explanationMd": "Nguyên tắc số 1 của Container: **1 tiến trình chính chạy ở foreground (PID 1)** và xuất log ra `stdout`/`stderr`.",
+      "alternativeMd": "Kiểm tra lý do container exit lỗi (`Exited (1)`) bằng `docker logs <container>`.",
+      "extensionMd": "Thử chạy `docker run -d nginx:alpine nginx -g 'daemon off;'` và xem `docker ps`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Giải thích container chỉ sống khi **tiến trình chính (PID 1)** còn chạy ở **foreground**.",
+        "Chỉ ra cách giữ chạy cho Ubuntu (`sleep infinity` hoặc `-it`) và cho Nginx (`nginx -g 'daemon off;'`)."
+      ],
+      "verifyMd": "`docker run -d --name my-ubuntu ubuntu:22.04 sleep infinity` giữ trạng thái `Up` trong `docker ps`.",
+      "pitfallsMd": "Cố cài `systemd` vào container Ubuntu thông thường chỉ để chạy Nginx."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Lỗi 'Bind for 0.0.0.0:8080 failed: port is already allocated' và xung đột tên",
+      "promptMd": "Khi khởi chạy container mới, bạn liên tục gặp 2 lỗi:\n1. `docker: Error response from daemon: driver failed programming external connectivity on endpoint web: Bind for 0.0.0.0:8080 failed: port is already allocated.`\n2. `docker: Error response from daemon: Conflict. The container name \"/web\" is already in use by container \"a1b2c3d4...\"`\nHãy viết lệnh kiểm tra và xử lý từng lỗi nhanh gọn.",
+      "hint1": "Dùng `docker ps -a --filter publish=8080` hoặc `ss -tulpn | grep 8080`.",
+      "hint2": "Có thể dừng + xóa container trùng tên bằng `docker rm -f web`.",
+      "solutionMd": "**Xử lý Lỗi 1 (Trùng cổng trên Host):**\n```bash\n# Tìm container nào đang chiếm cổng 8080\ndocker ps --filter publish=8080\n# (Hoặc kiểm tra tiến trình trên host: ss -tulpn | grep 8080)\n# Giải pháp: dừng container cũ hoặc map sang cổng host khác, VD -p 8095:80\n```\n**Xử lý Lỗi 2 (Trùng tên container):**\n```bash\n# Kiểm tra container (kể cả đã Exited) đang giữ tên 'web'\ndocker ps -a --filter name=^/web$\n# Xóa container cũ trước khi tạo mới\ndocker rm -f web\n```",
+      "explanationMd": "Dùng `--filter publish=` và `--filter name=` tìm chính xác thủ phạm trên server có hàng chục container.",
+      "alternativeMd": "Dùng `-p 80` (không ghi host port) để Docker tự gán một cổng ngẫu nhiên chưa dùng.",
+      "extensionMd": "Kiểm tra cổng được gán ngẫu nhiên bằng `docker port <name>`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Lỗi 1: Tìm container/tiến trình đang chiếm cổng `8080` và đổi cổng host hoặc dừng container cũ.",
+        "Lỗi 2: Xóa container cũ đang `Exited` (`docker rm`) hoặc đổi `--name`."
+      ],
+      "verifyMd": "Sau khi xử lý, lệnh `docker run` khởi chạy container mới thành công.",
+      "pitfallsMd": "Chỉ chạy `docker ps` (không có `-a`) nên không thấy container đang `Exited` vẫn đang giữ tên `/web`."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Container Production bị treo hoặc phản hồi chậm — Quy trình Debug 5 bước",
+      "promptMd": "Một container backend API (`orders-api`) đang chạy trên server Production bỗng trả về lỗi 500 hoặc phản hồi rất chậm. Bạn không được phép xóa container ngay vì cần giữ lại bằng chứng tìm nguyên nhân gốc. Hãy trình bày quy trình 5 lệnh Docker CLI giúp bạn chẩn đoán từ ngoài vào trong.",
+      "hint1": "Luôn xem `docker logs` và `docker stats` trước khi nghĩ tới restart.",
+      "hint2": "Nếu `RestartCount` tăng liên tục và `OOMKilled` = true → do thiếu RAM.",
+      "solutionMd": "**Quy trình Debug 5 bước:**\n1. **Kiểm tra trạng thái & uptime:** `docker ps -a --filter name=orders-api` (xem có bị restart liên tục `Restarting` hay vừa mới lên `Up 10 seconds` không).\n2. **Kiểm tra tài nguyên tức thời:** `docker stats --no-stream orders-api` (xem CPU% có chạm ngưỡng hay RAM% có sát `MEM LIMIT` 99% không).\n3. **Đọc log ứng dụng:** `docker logs --tail 100 --timestamps orders-api` (tìm stack trace, lỗi kết nối DB, timeout).\n4. **Kiểm tra lịch sử OOM / Exit Code:** `docker inspect -f 'Restarts={{.RestartCount}} OOM={{.State.OOMKilled}} Exit={{.State.ExitCode}}' orders-api`.\n5. **Kiểm tra từ bên trong container:** `docker exec -it orders-api sh` để kiểm tra DNS/kết nối tới DB (`nc -zv db 5432`), biến môi trường (`env`) hoặc dung lượng ổ đĩa (`df -h`).",
+      "explanationMd": "Chuỗi 5 lệnh này giúp khoanh vùng nhanh sự cố thuộc về ứng dụng (logs), tài nguyên (stats/OOM), cấu hình (env) hay mạng (exec + nc).",
+      "alternativeMd": "Lưu log sự cố ra file trước khi restart: `docker logs orders-api > /tmp/orders-incident.log 2>&1`.",
+      "extensionMd": "Tìm hiểu `docker events --since 10m` để xem dòng thời gian các sự kiện kill/oom/die của Docker daemon.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đủ 5 bước: `docker ps`, `docker stats --no-stream`, `docker logs`, `docker inspect` (RestartCount/OOMKilled), `docker exec`."
+      ],
+      "verifyMd": "Tìm được bằng chứng cụ thể từ log/stats/inspect trước khi thực hiện restart hay scale.",
+      "pitfallsMd": "Chạy ngay `docker rm -f` rồi dựng lại khiến toàn bộ log và bằng chứng OOM của container cũ biến mất."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Triển khai & Kiểm thử Web App đa biến môi trường với Docker CLI",
+      "promptMd": "Sử dụng Docker CLI thuần (chưa dùng Dockerfile hay Compose), hãy viết một kịch bản shell chạy 2 container `nginx:alpine` độc lập (`app-blue` ở cổng `8094` và `app-green` ở cổng `8095`) mô phỏng Blue/Green local:\n- Mỗi container có giới hạn `--memory=64m --cpus=0.5`, chính sách `--restart=unless-stopped`.\n- Dùng `docker exec` tùy biến nội dung trang `/usr/share/nginx/html/index.html` của `app-blue` thành `<h1>BLUE v1</h1>` và `app-green` thành `<h1>GREEN v2</h1>`.\n- Kiểm tra cả 2 bằng `curl`, xem `docker stats --no-stream`, xuất log và cuối cùng dọn sạch cả 2 container.",
+      "hint1": "Dùng `docker stats --no-stream app-blue app-green` để xem đồng thời 2 container.",
+      "hint2": "Xóa cả 2 bằng `docker rm -f app-blue app-green`.",
+      "solutionMd": "```bash\ndocker run -d --name app-blue -p 8094:80 --memory=64m --cpus=0.5 --restart=unless-stopped nginx:alpine\ndocker run -d --name app-green -p 8095:80 --memory=64m --cpus=0.5 --restart=unless-stopped nginx:alpine\n\ndocker exec app-blue sh -c \"echo '<h1>BLUE v1</h1>' > /usr/share/nginx/html/index.html\"\ndocker exec app-green sh -c \"echo '<h1>GREEN v2</h1>' > /usr/share/nginx/html/index.html\"\n\ncurl -s http://localhost:8094\ncurl -s http://localhost:8095\ndocker stats --no-stream app-blue app-green\ndocker rm -f app-blue app-green\n```",
+      "explanationMd": "Bài tập minh họa khả năng chạy nhiều phiên bản độc lập cô lập trên cùng 1 máy host nhờ Docker Namespaces và cgroups.",
+      "alternativeMd": "Dùng biến môi trường + template thay vì `docker exec` sửa tay (sẽ học ở Ngày 29).",
+      "extensionMd": "Thử chạy thêm `docker logs app-blue` và `docker inspect -f '{{.HostConfig.Memory}}' app-blue`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Cả 2 container chạy đồng thời với giới hạn cgroups.",
+        "`curl` trả về đúng nội dung BLUE và GREEN trên 2 cổng.",
+        "Dọn dẹp sạch sau khi xong."
+      ],
+      "verifyMd": "`curl http://localhost:8094` in `<h1>BLUE v1</h1>`; `curl http://localhost:8095` in `<h1>GREEN v2</h1>`.",
+      "pitfallsMd": "Quên dọn container có `--restart=unless-stopped` khiến chúng tự bật lại mỗi khi mở Docker Desktop."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Pets vs Cattle ở cấp độ Container (Ephemeral Containers)",
+      "scenarioMd": "Một đồng nghiệp chạy `docker exec -it web bash` rồi cài thêm gói, sửa file cấu hình trực tiếp bên trong container đang chạy trên Production.",
+      "reflectionMd": "Vì sao tuyệt đối không nên cấu hình thủ công bên trong một Container đang chạy?",
+      "suggestedAnswerMd": "Mọi thay đổi bên trong lớp Read-Write của container sẽ biến mất ngay khi container bị xóa hoặc redeploy phiên bản mới. Container phải mang tính bất biến (immutable): mọi thay đổi cấu hình phải được đưa vào `Dockerfile`, biến môi trường (`-e`) hoặc Volume/ConfigMap."
+    },
+    {
+      "orderIndex": 2,
+      "title": "1 Process = 1 Container",
+      "scenarioMd": "Thay vì tách Database và Web ra 2 container, có bạn gộp cả Nginx + Python API + PostgreSQL + Cron vào chung 1 container Ubuntu và cài thêm `supervisord` để quản lý.",
+      "reflectionMd": "Lợi ích của nguyên tắc '1 mối quan tâm chính trên mỗi Container' (Single Concern Principle) là gì?",
+      "suggestedAnswerMd": "Tách riêng giúp từng thành phần có vòng đời độc lập (upgrade app không làm tắt DB), dễ scale ngang (nhân bản 5 container Web nhưng giữ 1 DB), log `stdout/stderr` rõ ràng theo từng dịch vụ và dễ kiểm soát bảo mật."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Luôn đặt giới hạn tài nguyên (Resource Limits) trên Production",
+      "scenarioMd": "Một container phụ (ví dụ tool export PDF) bị lỗi memory leak, không có `--memory`, đã ăn hết 16GB RAM của host khiến Linux OOM Killer giết nhầm container Database chính.",
+      "reflectionMd": "cgroups (`--memory`, `--cpus`) bảo vệ toàn bộ máy chủ như thế nào?",
+      "suggestedAnswerMd": "Đặt `--memory` và `--cpus` thiết lập trần tài nguyên (blast radius) cho từng container. Nếu container phụ bị leak RAM, chỉ một mình nó bị OOM Kill (`ExitCode=137`), bảo vệ an toàn cho các container quan trọng khác trên cùng máy."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Điểm khác biệt kiến trúc lớn nhất giữa **Docker Container** và **Virtual Machine (VM)** là gì?",
+      "payload": {
+        "options": [
+          "Container cài một Guest OS hoàn chỉnh có kernel riêng; VM dùng chung kernel của Host",
+          "Container chia sẻ chung OS Kernel của máy Host (chỉ cô lập không gian người dùng), còn VM chạy Guest OS + Kernel riêng qua Hypervisor",
+          "Container chỉ chạy được Java; VM chạy được mọi ngôn ngữ",
+          "Container luôn nặng hơn VM"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Nhờ chia sẻ Host Kernel nên Container nhẹ (MB) và khởi động trong vài giây thay vì vài phút như VM.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Hai cơ chế nào của nhân Linux là nền tảng giúp Docker cô lập tầm nhìn (PID, Network, Filesystem) và giới hạn tài nguyên (RAM, CPU) cho mỗi Container?",
+      "payload": {
+        "options": [
+          "systemd và cron",
+          "Namespaces và cgroups (Control Groups)",
+          "iptables và SELinux",
+          "LVM và ext4"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "**Namespaces** cô lập tầm nhìn; **cgroups** giới hạn tài nguyên phần cứng (CPU, RAM, I/O).",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Để chạy container `nginx:alpine` ở chế độ nền, đặt tên `web`, và ánh xạ cổng `8080` của máy Host vào cổng `80` bên trong container, lệnh nào đúng?",
+      "payload": {
+        "options": [
+          "docker run -d --name web -p 80:8080 nginx:alpine",
+          "docker run -d --name web -p 8080:80 nginx:alpine",
+          "docker start -d --name web -p 8080:80 nginx:alpine",
+          "docker exec -d --name web -p 8080:80 nginx:alpine"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Cú pháp luôn là `-p <HOST_PORT>:<CONTAINER_PORT>` (`8080:80`).",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Đúng hay Sai: Khi bạn chạy `docker run -d ubuntu:22.04` (không truyền lệnh gì thêm), container sẽ chạy ngầm liên tục ở trạng thái `Up`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Lệnh mặc định của `ubuntu` là `bash`; khi chạy nền `-d` không có TTY tương tác, `bash` thoát ngay khiến container lập tức chuyển sang `Exited (0)`.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Để tự động xóa container ngay sau khi nó chạy xong và thoát (tránh rác `Exited`), ta thêm cờ `______` vào lệnh `docker run`.",
+      "payload": {
+        "acceptedAnswers": [
+          "--rm"
+        ]
+      },
+      "explanationMd": "`docker run --rm ...` tự động xóa container khi tiến trình chính kết thúc.",
+      "type": "fill",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Container `api` đang chạy nhưng không rõ lỗi gì. Lệnh nào giúp bạn mở một phiên shell `sh` bên trong container `api` đang chạy đó để kiểm tra?",
+      "payload": {
+        "options": [
+          "docker run -it api sh",
+          "docker exec -it api sh",
+          "docker attach -it api sh",
+          "docker inspect api sh"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`docker exec -it <container> sh` chạy một tiến trình mới bên trong container đang sống (`run` tạo container mới).",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Chọn TẤT CẢ các phát biểu ĐÚNG về **Docker Image** và **Docker Container**:",
+      "payload": {
+        "options": [
+          "Image là template chỉ đọc (read-only) gồm nhiều layer xếp chồng lên nhau",
+          "Container là một thực thể đang chạy của Image, có thêm một lớp Read-Write ở trên cùng",
+          "Mọi file bạn tạo trong lớp Read-Write của Container đều còn nguyên mãi mãi sau khi chạy `docker rm`",
+          "Nhiều Container có thể cùng chia sẻ các layer read-only của chung một Image"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
+      },
+      "explanationMd": "Lớp Read-Write của container bị xóa vĩnh viễn khi `docker rm`; muốn giữ dữ liệu phải dùng Docker Volume.",
+      "type": "multi",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Ghép mỗi lệnh Docker CLI với đúng mục đích:",
+      "payload": {
+        "pairs": {
+          "docker logs -f <name>": "Theo dõi log stdout/stderr theo thời gian thực",
+          "docker stats --no-stream": "Xem mức sử dụng CPU, RAM, Network hiện tại của container",
+          "docker inspect <name>": "Xem toàn bộ cấu hình và trạng thái JSON chi tiết",
+          "docker ps -a": "Liệt kê tất cả container (cả đang chạy lẫn đã dừng)"
+        }
+      },
+      "explanationMd": "Bốn lệnh quan trọng nhất để quan sát và debug container.",
+      "type": "match",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Khi kiểm tra bằng `docker inspect`, bạn thấy `ExitCode: 137` và `OOMKilled: true`. Điều này có nghĩa là gì?",
+      "payload": {
+        "options": [
+          "Container bị người dùng gõ `exit 137` trong script",
+          "Container đã sử dụng vượt quá giới hạn RAM (`--memory`) nên bị Linux Kernel OOM Killer chấm dứt bằng SIGKILL",
+          "Container không kết nối được Internet",
+          "Port của container bị trùng"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Exit code `137` (`128 + 9`) kèm `OOMKilled: true` là dấu hiệu điển hình của Out-Of-Memory.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Sự khác nhau giữa `--restart=always` và `--restart=unless-stopped` là gì?",
+      "payload": {
+        "options": [
+          "`unless-stopped` không tự động bật lại container khi Docker daemon khởi động lại nếu trước đó bạn đã chủ động chạy `docker stop`",
+          "`always` chỉ restart tối đa 3 lần",
+          "`unless-stopped` không restart khi container bị crash",
+          "Hai chế độ giống hệt nhau"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`unless-stopped` tôn trọng hành động `docker stop` thủ công của admin khi bảo trì.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Sắp xếp đúng thứ tự các bước debug khi một container `app` vừa khởi động bị lỗi hoặc không truy cập được:",
+      "payload": {
+        "items": [
+          "Xem log ứng dụng bằng docker logs app",
+          "Kiểm tra trạng thái thực tế bằng docker ps -a --filter name=app",
+          "Kiểm tra ExitCode/OOM/IP bằng docker inspect app",
+          "Vào bên trong kiểm tra mạng/env bằng docker exec -it app sh (nếu vẫn đang Up)"
+        ],
+        "correctOrder": [
+          "Kiểm tra trạng thái thực tế bằng docker ps -a --filter name=app",
+          "Xem log ứng dụng bằng docker logs app",
+          "Kiểm tra ExitCode/OOM/IP bằng docker inspect app",
+          "Vào bên trong kiểm tra mạng/env bằng docker exec -it app sh (nếu vẫn đang Up)"
+        ]
+      },
+      "explanationMd": "Xem trạng thái → đọc log → kiểm tra metadata/OOM → exec vào trong nếu container đang chạy.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Đúng hay Sai: Khi bạn chạy `docker top <container>` trên máy Host, số PID của tiến trình ứng dụng hiển thị ra luôn giống hệt số PID bên trong container (`PID 1`).",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Bên trong container (PID Namespace riêng) tiến trình chính là `PID 1`, nhưng trên Host Kernel nó có PID thật khác.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Để xem tổng dung lượng ổ đĩa đang được sử dụng bởi Docker Images, Containers, Volumes và Build Cache, ta dùng lệnh nào?",
+      "payload": {
+        "options": [
+          "docker df",
+          "docker system df",
+          "docker disk usage",
+          "docker inspect --size"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`docker system df` thống kê đầy đủ dung lượng và phần có thể thu hồi (`RECLAIMABLE`).",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Unix socket mặc định mà Docker CLI kết nối tới Docker Daemon (`dockerd`) trên Linux là gì?",
+      "payload": {
+        "options": [
+          "/tmp/docker.pid",
+          "/var/run/docker.sock",
+          "/etc/docker/daemon.sock",
+          "/dev/docker0"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`/var/run/docker.sock` là Unix domain socket mặc định của `dockerd`.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Để truyền biến môi trường `DB_HOST=db01` vào container khi chạy `docker run`, ta dùng cờ `______ DB_HOST=db01`.",
+      "payload": {
+        "acceptedAnswers": [
+          "-e",
+          "--env"
+        ]
+      },
+      "explanationMd": "Cờ `-e` hoặc `--env` truyền từng biến môi trường (hoặc `--env-file` để truyền cả file).",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "Container vs Virtual Machine",
+      "back": "Container chia sẻ Host OS Kernel (nhẹ MB, boot giây); VM có Guest OS + Kernel riêng qua Hypervisor (nặng GB, boot phút)."
+    },
+    {
+      "front": "2 cơ chế Linux Kernel của Docker",
+      "back": "Namespaces (cô lập PID, NET, MNT, IPC, UTS) và cgroups (giới hạn RAM, CPU)."
+    },
+    {
+      "front": "Tại sao container thoát ngay khi docker run -d?",
+      "back": "Vì tiến trình chính (PID 1) không chạy ở foreground (ví dụ bash không có -it, hoặc chạy service dạng daemon nền)."
+    },
+    {
+      "front": "Exit Code 137 & OOMKilled=true",
+      "back": "Container vượt quá giới hạn RAM (--memory) và bị Linux Kernel OOM Killer kết thúc bằng SIGKILL."
+    },
+    {
+      "front": "docker exec vs docker attach",
+      "back": "exec mở một tiến trình mới (như sh) vào container đang chạy; attach gắn terminal vào tiến trình PID 1 sẵn có."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Docker Container hoạt động thế nào bên dưới hệ điều hành Linux? Nó khác gì Virtual Machine?",
+      "sampleAnswer": "Container bản chất là một hoặc nhóm tiến trình Linux bình thường chạy trên cùng Host Kernel, được cô lập bằng **Linux Namespaces** (PID, Network, Mount, IPC, UTS) và giới hạn tài nguyên bằng **cgroups**. Khác với VM phải ảo hóa phần cứng và chạy nguyên một Guest OS + Kernel riêng, Container nhẹ hơn nhiều và khởi động gần như tức thì."
+    },
+    {
+      "question": "Nếu một container chạy `nginx` vừa `docker run -d` xong lập tức chuyển sang `Exited (0)`, nguyên nhân có thể là gì?",
+      "sampleAnswer": "Do tiến trình chính (PID 1) đã chạy dưới dạng background daemon (hoặc thoát ngay) nên container tưởng công việc đã xong và dừng lại. Khi đóng gói cho Docker, cần cấu hình chạy foreground như `nginx -g \"daemon off;\"`."
+    },
+    {
+      "question": "Khi thấy container chết với mã lỗi `137`, bạn kiểm tra và xử lý thế nào?",
+      "sampleAnswer": "Mã `137` (`128 + 9`) là `SIGKILL`, thường gặp nhất do **OOM Killer**. Kiểm tra bằng `docker inspect -f '{{.State.OOMKilled}}' <name>` và `docker stats`. Nếu đúng OOM, cần kiểm tra rò rỉ bộ nhớ trong app hoặc điều chỉnh giới hạn `--memory` hợp lý trên host/orchestrator."
+    }
+  ],
+  "resources": [
+    {
+      "title": "Lesson 6: Docker for Beginners (Mumshad slides 1-49)",
+      "sourcePath": "Lesson 6. Docker/Docker+for+Beginners-Mumshad+Mannambeth.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "NEW Handouts: 07 - Docker Handout (s1-18)",
+      "sourcePath": "NEW handouts + checklists/07 - Docker Handout.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "Lesson 6: Docker Architecture Diagrams (01..11)",
+      "sourcePath": "Lesson 6. Docker/diagrams",
+      "resourceType": "diagram"
+    }
+  ]
+}

@@ -1,0 +1,512 @@
+{
+  "dayNumber": 35,
+  "moduleCode": "M09",
+  "title": "Ôn tập & Kiểm tra tổng hợp Tuần 5 (Docker Nâng cao, Build Tools & Sonatype Nexus)",
+  "type": "review",
+  "week": 5,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hệ thống hóa toàn bộ kiến thức Tuần 5: Dockerfile/Multi-stage/Networking/Volumes/Compose/Registries (Ngày 29-31) và Build Tools (Maven, Gradle, npm, Dockerized Artifacts) + Sonatype Nexus (Ngày 32-34).",
+    "Vận dụng tổng hợp Build → Test → Multi-stage Docker → Private Registry / Nexus trong các bài tập thực hành và debug.",
+    "Hoàn thành bài kiểm tra tổng hợp Tuần 5 gồm 18 câu hỏi nhiều dạng."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 29 đến Ngày 34."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## Tổng hợp kiến thức Tuần 5\n\n```mermaid\nflowchart LR\n    BT[\"Build Tools (N32-33)\\nMaven / Gradle / npm\"] --> NX[\"Nexus / Registry (N31, N34)\\nHosted / Proxy / Group / ECR\"]\n    BT --> DF[\"Multi-stage Dockerfile (N29)\\nCache, Non-root, Healthcheck\"]\n    DF --> DC[\"Docker Compose (N30)\\nDNS, Named Volumes, Healthcheck\"]\n```\n\n### Bảng rà soát nhanh Tuần 5\n| Chủ đề | Khái niệm & Lệnh trọng tâm |\n| --- | --- |\n| **Dockerfile & Security (N29)** | Build Cache (dependencies trước, code sau), `.dockerignore`, Exec form `[\"app\"]` vs Shell form, `CMD` vs `ENTRYPOINT`, Multi-stage `--from=builder`, `USER` non-root, `--mount=type=secret`, `hadolint` |\n| **Networking, Volumes & Compose (N30)** | User-defined bridge + Embedded DNS (`127.0.0.11`), Named Volume vs Bind Mount (`:ro`), `compose.yaml`, `depends_on` + `condition: service_healthy`, `down` vs `down -v`, `external: true` |\n| **Private Registries & Swarm (N31)** | `registry:2`, Nexus Docker (`8083` + Bearer Token Realm + `insecure-registries`), AWS ECR (`get-login-password`), Immutable tags (cấm `:latest`), `save/load` vs `export/import`, `docker context ssh://` |\n| **Build Tools (N32-33)** | Maven (`pom.xml`, `target/`, `mvn package/deploy`), Gradle (`build.gradle`, `./gradlew`, `dependsOn`), `npm ci` vs `npm install`, Webpack/Vite `dist/`, Go static binary (`CGO_ENABLED=0`), Dockerized Artifacts |\n| **Sonatype Nexus (N34)** | Port `8081`, `run_as_user=\"nexus\"`, Hosted vs Proxy vs Group, `settings.xml` `<server><id>` khớp `pom.xml`, `allowInsecureProtocol`, Cleanup Policy + `Compact blob store`, REST API |",
+  "walkthroughMd": "## Walkthrough Ôn tập: Chuỗi lệnh Build → Dockerize → Push Registry hoàn chỉnh\n1. Chạy kiểm thử mã nguồn (`mvn test` / `npm ci && npm test`).\n2. Đóng gói bằng Multi-stage `Dockerfile` (non-root user + `HEALTHCHECK` + `.dockerignore`).\n3. Gắn tag bất biến (`<registry>/<app>:<version>`) và `docker push` lên Private Registry.\n4. Chạy `docker compose up -d` kéo image từ Private Registry kèm Named Volume và `condition: service_healthy`.",
+  "summaryMd": "## Tóm tắt Ôn tập Tuần 5\n- Bạn đã nắm vững toàn bộ chuỗi đóng gói phần mềm: từ mã nguồn (Maven/Gradle/npm/Python/Go) → kho lưu trữ (Nexus/ECR/Registry) → Container & Compose.\n- Tuần 6 (từ Ngày 36) chúng ta sẽ bước vào **Module 10: Jenkins CI/CD** để tự động hóa 100% chuỗi quy trình này mỗi khi có commit Git mới!",
+  "nextDayNoteMd": "Ngày mai (Ngày 36) chúng ta bắt đầu **Module 10: CI/CD với Jenkins** — cài đặt Jenkins (Docker + Docker-in-Jenkins `docker.sock`), cấu hình Build Tools và tạo Freestyle Job đầu tiên.",
+  "lab": {
+    "title": "Lab Tổng hợp Tuần 5: Node.js Build + Test + Multi-stage Nginx/API + Private Registry Push",
+    "requirementsMd": "- Docker Engine (`node:20-alpine`, `registry:2`).",
+    "problemMd": "1. Bật `registry:2` ở cổng `5055`.\n2. Tạo app Node.js nhỏ (`package.json`, `package-lock.json`, `test.js`, `server.js`) và `Dockerfile` chạy `npm ci --omit=dev`, `npm test`, `USER node`.\n3. Build và push image `localhost:5055/w5/node-svc:1.0.0` lên registry.\n4. Xóa image local, viết `compose.yaml` chạy `localhost:5055/w5/node-svc:1.0.0` ở cổng `8099:3000` với `mem_limit: 128m` và kiểm chứng `curl http://localhost:8099`.",
+    "solutionMd": "```bash\nmkdir -p w5-lab/app && cd w5-lab\ndocker run -d --name w5-reg -p 5055:5000 registry:2\n\ncat <<'EOF' > app/package.json\n{\"name\":\"w5-svc\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node test.js\"}}\nEOF\ncat <<'EOF' > app/test.js\nconst assert = require('assert'); assert.strictEqual(2+2, 4); console.log('PASS');\nEOF\ncat <<'EOF' > app/server.js\nconst http = require('http');\nhttp.createServer((req, res) => { res.writeHead(200); res.end('W5 Review OK\\n'); }).listen(3000, '0.0.0.0');\nEOF\ndocker run --rm -v \"$(pwd)/app:/app\" -w /app node:20-alpine npm install --package-lock-only\n\ncat <<'EOF' > app/Dockerfile\nFROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY server.js test.js ./\nRUN npm test\nUSER node\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\nEOF\n\ndocker build -t localhost:5055/w5/node-svc:1.0.0 ./app\ndocker push localhost:5055/w5/node-svc:1.0.0\ndocker rmi localhost:5055/w5/node-svc:1.0.0\n\ncat <<'EOF' > compose.yaml\nservices:\n  svc:\n    image: localhost:5055/w5/node-svc:1.0.0\n    ports: [\"8099:3000\"]\n    mem_limit: 128m\nEOF\n\ndocker compose up -d\ncurl -s http://localhost:8099\ndocker compose down && docker rmi localhost:5055/w5/node-svc:1.0.0 && docker rm -f w5-reg\n```",
+    "isVerified": true,
+    "objectiveMd": "Thực hành trọn vẹn luồng Tuần 5 trên Docker local: chạy `npm ci` + `npm test`, đóng gói image non-root, đẩy lên `registry:2`, và triển khai qua `compose.yaml`.",
+    "verifyMd": "- `curl -s http://localhost:8099` trả về HTTP 200.\n- `curl -s http://localhost:5055/v2/_catalog` có `w5/node-svc`."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "weekly",
+      "title": "[Tổng hợp N29] Tối ưu Dockerfile Python/Node kém hiệu quả sang Multi-stage Non-root",
+      "promptMd": "Cho một `Dockerfile` xấu:\n```dockerfile\nFROM python:3.11\nCOPY . /app\nWORKDIR /app\nRUN pip install -r requirements.txt\nCMD python app.py\n```\nHãy viết lại `Dockerfile` trên khắc phục tất cả 5 vấn đề: (1) Base image quá nặng (~1GB) → đổi sang `python:3.11-alpine` Multi-stage; (2) Sai thứ tự Build Cache → tách `requirements.txt`; (3) Thiếu `--no-cache-dir`; (4) Chạy bằng `root` → thêm `USER appuser`; (5) Shell Form `CMD` → đổi sang Exec Form `CMD [\"python\", \"app.py\"]`.",
+      "hint1": "Dùng `pip install --no-cache-dir --prefix=/install -r requirements.txt` ở Stage 1 và `COPY --from=builder /install /usr/local` ở Stage 2.",
+      "hint2": "Kèm thêm `.dockerignore` loại `.git`, `.venv`, `__pycache__`.",
+      "solutionMd": "```dockerfile\nFROM python:3.11-alpine AS builder\nWORKDIR /build\nCOPY requirements.txt .\nRUN pip install --no-cache-dir --prefix=/install -r requirements.txt\n\nFROM python:3.11-alpine\nRUN adduser -D -H appuser\nWORKDIR /app\nCOPY --from=builder /install /usr/local\nCOPY app.py .\nUSER appuser\nEXPOSE 8000\nCMD [\"python\", \"app.py\"]\n```",
+      "explanationMd": "Sửa 5 điểm này giúp image giảm từ ~1GB xuống ~60MB, build cache cực nhanh, bảo mật non-root và dừng êm khi nhận `SIGTERM`.",
+      "alternativeMd": "Dùng `python:3.11-slim` nếu có thư viện C phức tạp.",
+      "extensionMd": "Thêm chỉ thị `HEALTHCHECK`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Khắc phục đủ cả 5 điểm trong 1 `Dockerfile` sạch đẹp."
+      ],
+      "verifyMd": "`docker build` thành công và `whoami` trả về `appuser`.",
+      "pitfallsMd": "Quên copy `/install` sang `/usr/local` ở Stage 2 hoặc vẫn giữ `CMD python app.py`."
+    },
+    {
+      "orderIndex": 2,
+      "level": "weekly",
+      "title": "[Tổng hợp N30] Kết nối Multi-Container + Volume Backup trong Docker Compose",
+      "promptMd": "Viết `compose.yaml` cho 2 service `db` (`postgres:16-alpine` với `healthcheck` `pg_isready` và Named Volume `w5_pg`) và `web` (`nginx:alpine` chỉ chạy khi `db` `healthy`), kèm lệnh sao lưu dữ liệu trong Named Volume `w5_pg` ra file `w5-vol.tar.gz` trên host.",
+      "hint1": "Dùng `docker run --rm -v w5_pg:/src:ro -v $(pwd):/out alpine tar -czf /out/w5-vol.tar.gz -C /src .`.",
+      "hint2": "Chú ý tên volume khi Compose tự thêm tiền tố tên thư mục (hoặc đặt `name: w5_pg` tường minh).",
+      "solutionMd": "```yaml\nservices:\n  db:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_PASSWORD: pass\n    volumes:\n      - w5_pg:/var/lib/postgresql/data\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U postgres\"]\n      interval: 5s\n      retries: 5\n  web:\n    image: nginx:1.27-alpine\n    ports: [\"8091:80\"]\n    depends_on:\n      db:\n        condition: service_healthy\nvolumes:\n  w5_pg:\n    name: w5_pg\n```\n```bash\ndocker compose up -d\ndocker run --rm -v w5_pg:/src:ro -v \"$(pwd):/out\" alpine:3.20 tar -czf /out/w5-vol.tar.gz -C /src .\ndocker compose down -v && rm -f w5-vol.tar.gz\n```",
+      "explanationMd": "Đặt `name: w5_pg` giúp tên volume không bị gắn tiền tố tên thư mục dự án, dễ tham chiếu khi chạy lệnh backup.",
+      "alternativeMd": "Dùng `pg_dump` để backup logical sạch hơn khi DB đang chạy.",
+      "extensionMd": "Thêm `external: true` nếu muốn bảo vệ volume khỏi `down -v`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Đúng `healthcheck` + `condition: service_healthy`.",
+        "Có lệnh container `alpine` tạm backup Named Volume."
+      ],
+      "verifyMd": "File `w5-vol.tar.gz` tạo ra có kích thước > 0 và `tar -tzf w5-vol.tar.gz` liệt kê được file dữ liệu Postgres.",
+      "pitfallsMd": "Quên `name: w5_pg` khiến volume thực tế tên là `<dir>_w5_pg`, dẫn tới `docker run -v w5_pg:...` tạo nhầm một volume rỗng mới!"
+    },
+    {
+      "orderIndex": 3,
+      "level": "weekly",
+      "title": "[Tổng hợp N31] Đẩy Image lên Nexus Docker Repo & AWS ECR",
+      "promptMd": "Viết song song 2 bộ lệnh chuẩn để đăng nhập, tag và đẩy image `billing-api:2.1.0` lên: (1) Nexus Docker Hosted tại `10.0.0.50:8083` (chạy HTTP nội bộ); (2) AWS ECR tại `ap-southeast-1`, account `123456789012`.",
+      "hint1": "Nhớ restart Docker sau khi sửa `/etc/docker/daemon.json`.",
+      "hint2": "Cả 2 đều dùng `docker tag` với tiền tố `<registry-url>/...` trước khi `docker push`.",
+      "solutionMd": "```bash\n# 1. Sonatype Nexus Docker Hosted (HTTP nội bộ 10.0.0.50:8083)\n# Trong /etc/docker/daemon.json: { \"insecure-registries\": [\"10.0.0.50:8083\"] } -> systemctl restart docker\necho \"$NEXUS_PASS\" | docker login 10.0.0.50:8083 -u ci-user --password-stdin\ndocker tag billing-api:2.1.0 10.0.0.50:8083/billing-api:2.1.0\ndocker push 10.0.0.50:8083/billing-api:2.1.0\n\n# 2. AWS ECR\nECR=\"123456789012.dkr.ecr.ap-southeast-1.amazonaws.com\"\naws ecr get-login-password --region ap-southeast-1 | docker login --username AWS --password-stdin \"$ECR\"\ndocker tag billing-api:2.1.0 \"${ECR}/billing-api:2.1.0\"\ndocker push \"${ECR}/billing-api:2.1.0\"\n```",
+      "explanationMd": "Cả hai quy trình đều tuân thủ nguyên tắc: xác thực bằng `--password-stdin` → tag theo URI registry với tag bất biến → push.",
+      "alternativeMd": "Dùng Docker Credential Helper (`amazon-ecr-credential-helper`) để tự động login ECR.",
+      "extensionMd": "Kiểm tra lại danh sách tags trên ECR bằng `aws ecr list-images --repository-name billing-api`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Nêu `daemon.json` (`insecure-registries`) cho Nexus HTTP + `docker login` + `tag` + `push`.",
+        "Nêu `aws ecr get-login-password` + `docker login --password-stdin` + `tag` + `push`."
+      ],
+      "verifyMd": "Các lệnh khớp chuẩn cú pháp Docker CLI và AWS CLI v2.",
+      "pitfallsMd": "Quên tạo repo `billing-api` trên AWS ECR trước khi push, hoặc quên bật `Docker Bearer Token Realm` trên Nexus."
+    },
+    {
+      "orderIndex": 4,
+      "level": "weekly",
+      "title": "[Tổng hợp N32] Cấu hình Maven Mirror & Gradle Publish lên Nexus",
+      "promptMd": "Viết đoạn XML `<mirror>` trong `~/.m2/settings.xml` để Maven tải mọi thư viện qua Nexus Group `maven-public`, và viết đoạn Groovy `maven-publish` trong `build.gradle` để Gradle publish artifact lên Nexus Hosted `maven-releases`.",
+      "hint1": "Credentials của Gradle đọc từ `System.getenv(...)`.",
+      "hint2": "Group URL dùng để tải về (`maven-public`); Hosted URL dùng để đẩy lên (`maven-releases`).",
+      "solutionMd": "```xml\n<!-- ~/.m2/settings.xml -->\n<settings>\n  <mirrors>\n    <mirror>\n      <id>nexus-public</id>\n      <mirrorOf>*</mirrorOf>\n      <url>http://nexus.local:8081/repository/maven-public/</url>\n    </mirror>\n  </mirrors>\n</settings>\n```\n```groovy\n// build.gradle\nplugins { id 'java'; id 'maven-publish' }\npublishing {\n    publications { mavenJava(MavenPublication) { from components.java } }\n    repositories {\n        maven {\n            url = 'http://nexus.local:8081/repository/maven-releases/'\n            allowInsecureProtocol = true\n            credentials {\n                username = System.getenv('NEXUS_USER')\n                password = System.getenv('NEXUS_PASS')\n            }\n        }\n    }\n}\n```",
+      "explanationMd": "Phân tách rõ chiều tải về (qua `Group` repo) và chiều đẩy lên (vào `Hosted` repo).",
+      "alternativeMd": "Khai báo `<distributionManagement>` trong `pom.xml` khi publish bằng Maven.",
+      "extensionMd": "Thêm điều kiện kiểm tra `-SNAPSHOT` để tự chọn giữa `maven-snapshots` và `maven-releases`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đúng `<mirrorOf>*</mirrorOf>` trong `settings.xml`.",
+        "Đúng `publishing { repositories { maven { ... } } }` trong `build.gradle` (có `allowInsecureProtocol = true`)."
+      ],
+      "verifyMd": "Maven tải thư viện từ `nexus.local` và Gradle publish lên `maven-releases`.",
+      "pitfallsMd": "Trỏ `publishing` vào `maven-public` (Group repo không cho phép publish)."
+    },
+    {
+      "orderIndex": 5,
+      "level": "weekly",
+      "title": "[Tổng hợp N33] Multi-stage React/SPA Build với npm ci và Nginx Unprivileged",
+      "promptMd": "Viết `Dockerfile` Multi-stage chuẩn Production cho ứng dụng React/Vite: Stage 1 cài đầy đủ dependencies bằng `npm ci`, chạy `npm test` và `npm run build` ra `/app/dist`; Stage 2 dùng `nginxinc/nginx-unprivileged:1.27-alpine` (chạy non-root port `8080`) phục vụ `/app/dist` kèm cấu hình `try_files` cho SPA.",
+      "hint1": "File config của `nginx-unprivileged` nằm ở `/etc/nginx/conf.d/default.conf` với `listen 8080;`.",
+      "hint2": "Chạy `npm test` trước `npm run build` để fail-fast.",
+      "solutionMd": "```dockerfile\nFROM node:20-alpine AS builder\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm test && npm run build\n\nFROM nginxinc/nginx-unprivileged:1.27-alpine\nCOPY --from=builder /app/dist /usr/share/nginx/html\nCOPY nginx.conf /etc/nginx/conf.d/default.conf\nEXPOSE 8080\nCMD [\"nginx\", \"-g\", \"daemon off;\"]\n```\n```nginx\n# nginx.conf\nserver {\n    listen 8080;\n    root /usr/share/nginx/html;\n    location / { try_files $uri $uri/ /index.html; }\n}\n```",
+      "explanationMd": "Đáp ứng đủ các tiêu chí Production: Build Cache, Test Gate, kích thước siêu nhẹ (~45MB), Non-root user (`UID 101`) và SPA routing.",
+      "alternativeMd": "Thêm `npm audit --audit-level=high` vào Stage 1.",
+      "extensionMd": "Bật `gzip on;` trong `nginx.conf`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `npm ci` (không `--omit=dev`) ở Stage 1.",
+        "Stage 2 non-root cổng `8080` + `nginx.conf` có `try_files`."
+      ],
+      "verifyMd": "Image không chứa `node`/`npm`, chỉ chứa Nginx và static files `dist/`.",
+      "pitfallsMd": "Quên đổi `listen 80;` thành `listen 8080;` trong `nginx.conf` khi dùng `nginx-unprivileged` (vốn không có quyền mở port 80!)."
+    },
+    {
+      "orderIndex": 6,
+      "level": "weekly",
+      "title": "[Tổng hợp N34] Quản trị & Tự động hóa Nexus bằng REST API + Compact Blob Store",
+      "promptMd": "Viết đoạn lệnh/script ngắn sử dụng `curl` gọi Nexus REST API kiểm tra danh sách component trong `maven-releases`, sau đó giải thích quy trình 2 bước cần thiết để giải phóng dung lượng đĩa khi chạy chính sách dọn dẹp trên Nexus.",
+      "hint1": "Đọc user/pass từ biến môi trường `$NEXUS_USER:$NEXUS_PASS`.",
+      "hint2": "Nếu có Docker repo trong Nexus, cần chạy thêm task `Docker - Delete unused manifests and images`.",
+      "solutionMd": "```bash\ncurl -sf -u \"$NEXUS_USER:$NEXUS_PASS\" \\\n  \"http://localhost:8081/service/rest/v1/components?repository=maven-releases\" | jq '.items[] | {name, version}'\n```\n**Quy trình thu hồi dung lượng đĩa:**\n1. Gắn **Cleanup Policy** cho repository và chạy task Cleanup (thực hiện **Soft Delete** trên metadata).\n2. Chạy Scheduled Task **`Admin - Compact blob store`** để xóa vật lý các file nhị phân không còn tham chiếu khỏi ổ cứng.",
+      "explanationMd": "Kết hợp giám sát API và dọn dẹp đúng quy trình giúp Nexus vận hành ổn định lâu dài không bị tràn đĩa.",
+      "alternativeMd": "Dùng Python `requests` xử lý `continuationToken` khi số lượng component lớn hơn 1 trang.",
+      "extensionMd": "Tích hợp script tải artifact vào Ansible Role deploy.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đúng lệnh `curl` gọi `/service/rest/v1/components`.",
+        "Giải thích rõ Cleanup Policy (Soft Delete) + `Admin - Compact blob store` (Hard Delete)."
+      ],
+      "verifyMd": "`curl` trả về danh sách JSON các component trong `maven-releases`.",
+      "pitfallsMd": "Xóa file trực tiếp bằng `rm` trong thư mục `blobs/` của Nexus."
+    },
+    {
+      "orderIndex": 7,
+      "level": "weekly",
+      "title": "[Tổng hợp Debug] Chẩn đoán 4 lỗi kinh điển Tuần 5",
+      "promptMd": "Giải thích ngắn nguyên nhân và cách sửa cho 4 lỗi sau:\n(A) `docker stop my-py` luôn chờ đúng 10 giây mới tắt.\n(B) `docker push 10.0.0.5:8083/app:1.0` báo `http: server gave HTTP response to HTTPS client`.\n(C) `./gradlew build` trên Jenkins Linux báo `Permission denied`.\n(D) `mvn deploy` báo `400 Repository does not allow updating assets: maven-releases`.",
+      "hint1": "A: Shell form `CMD`; B: `insecure-registries`; C: `git update-index --chmod=+x`; D: `Disable redeploy` trên releases.",
+      "hint2": "Nêu rõ lệnh sửa cho từng lỗi.",
+      "solutionMd": "- **Lỗi A:** `Dockerfile` dùng Shell form (`CMD python app.py`) khiến `/bin/sh` giữ PID 1 và không chuyển tiếp `SIGTERM`. **Sửa:** Dùng Exec form `CMD [\"python\", \"app.py\"]`.\n- **Lỗi B:** Docker ép HTTPS cho registry ngoài `localhost`. **Sửa:** Thêm `\"insecure-registries\": [\"10.0.0.5:8083\"]` vào `/etc/docker/daemon.json` rồi restart Docker (hoặc bọc TLS bằng Nginx).\n- **Lỗi C:** File `gradlew` commit từ Windows thiếu quyền `+x` (`100644`). **Sửa:** `git update-index --chmod=+x gradlew` và commit lại.\n- **Lỗi D:** Đang đẩy đè lại cùng số version Release đã tồn tại trên `maven-releases`. **Sửa:** Tăng version mới trong `pom.xml` (hoặc dùng `-SNAPSHOT` lên `maven-snapshots`).",
+      "explanationMd": "Đây là 4 lỗi thực tế xuất hiện liên tục trong giai đoạn tích hợp Docker + Build Tools + Nexus.",
+      "alternativeMd": "Với lỗi C, gọi tạm `bash ./gradlew` trong Jenkinsfile.",
+      "extensionMd": "Tổng hợp 4 lỗi này vào checklist review PR của team.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đủ nguyên nhân + cách sửa cho cả A, B, C, D."
+      ],
+      "verifyMd": "Áp dụng từng cách sửa đều xử lý dứt điểm lỗi tương ứng.",
+      "pitfallsMd": "Chạy `docker compose restart` hoặc tắt firewall bừa bãi khi gặp lỗi B hoặc C."
+    },
+    {
+      "orderIndex": 8,
+      "level": "weekly",
+      "title": "[Tổng hợp Tư duy] Thiết kế Blueprint CI/CD trước khi cài Jenkins",
+      "promptMd": "Ngày mai chúng ta sẽ học Jenkins (Module 10). Dựa trên toàn bộ kiến thức Tuần 5, hãy vẽ sơ đồ luồng (Mermaid hoặc liệt kê từng bước) cho một Pipeline CI hoàn chỉnh khi Developer `git push` code Java Spring Boot hoặc Node.js: từ Checkout → Build/Test → Audit/Lint → Docker Multi-stage Build → Tag & Push Registry/Nexus → Cleanup.",
+      "hint1": "Sắp xếp các bước nhẹ & nhanh (Unit Test, Lint) lên trước bước nặng (Docker Build/Push) theo tư duy Fail-Fast.",
+      "hint2": "Luôn có bước `post { always { ... } }` dọn tài nguyên tạm.",
+      "solutionMd": "```mermaid\nflowchart LR\n    G[\"1. Git Push / PR\"] --> T[\"2. Unit Test & Lint\\n(mvn test / npm ci && npm test)\"]\n    T --> A[\"3. Dependency Audit\\n(npm audit / trivy fs)\"]\n    A --> B[\"4. Docker Multi-stage Build\\n(Non-root + Healthcheck)\"]\n    B --> S[\"5. Image Scan (Trivy)\"]\n    S --> P[\"6. Push Immutable Tag\\n(Nexus / ECR)\"]\n```\n**Quy tắc thiết kế:**\n- Các bước kiểm thử nhanh chạy trước để phản hồi lỗi sớm (Fail-Fast).\n- Không dùng tag `:latest` mà dùng `${VERSION}-${BUILD_NUMBER}`.\n- Luôn gắn bước dọn dẹp dangling images trên CI runner sau khi push.",
+      "explanationMd": "Có bản thiết kế Pipeline rõ ràng giúp việc viết `Jenkinsfile` ở Module 10 trở nên mạch lạc và chuẩn xác ngay từ đầu.",
+      "alternativeMd": "Tách riêng pipeline PR (chỉ chạy step 1–3) và pipeline merge vào `main` (chạy step 1–6).",
+      "extensionMd": "Chuẩn bị sẵn sàng tinh thần cho Ngày 36: cài đặt Jenkins và Docker-in-Jenkins!",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Luồng đủ các bước kiểm soát chất lượng (Unit test, Audit, Dockerfile lint/scan, Immutable tag, Push Registry)."
+      ],
+      "verifyMd": "Bản thiết kế bao phủ đầy đủ Build Tools, Security Check, Docker và Artifact Registry.",
+      "pitfallsMd": "Push Docker image lên Registry TRƯỚC khi chạy unit test hoặc scan lỗ hổng."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Artifact Pipeline như một dây chuyền kiểm định chất lượng",
+      "scenarioMd": "Code vừa sửa xong được đóng gói thẳng vào Docker image rồi chạy `docker push` mà không qua `npm test`/`mvn test` hay `trivy` scan.",
+      "reflectionMd": "Nếu không đặt các cổng kiểm soát (Quality Gates) ở bước Build & Packaging, điều gì sẽ xảy ra ở Production?",
+      "suggestedAnswerMd": "Bug và lỗ hổng bảo mật sẽ trôi thẳng vào Private Registry và lan ra toàn bộ server Production. Mọi bước Build Tool (`test`, `audit`) và Docker (`hadolint`, `trivy`) chính là màng lọc chất lượng trước khi artifact được phép lưu kho."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Reproducibility — Chìa khóa tin cậy của DevOps",
+      "scenarioMd": "Cùng một commit Git nhưng build hôm nay chạy được, tuần sau build lại lỗi.",
+      "reflectionMd": "Những yếu tố nào trong Tuần 5 kết hợp với nhau để đảm bảo bản build 100% lặp lại được?",
+      "suggestedAnswerMd": "Ghim phiên bản trong `package-lock.json` (`npm ci`) / `pom.xml` / `./gradlew`; ghim tag base image (`node:20-alpine`, tránh `:latest`); cache thư viện qua Nexus Proxy; và đóng gói runtime vào Docker Image với Immutable Tag."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Để giảm thời gian build khi chỉ sửa code ứng dụng (không sửa `package.json` hay `requirements.txt`), trong `Dockerfile` bạn cần đặt bước nào lên TRƯỚC `COPY . .`?",
+      "payload": {
+        "options": [
+          "COPY package*.json ./ và RUN npm ci",
+          "CMD [\"node\", \"server.js\"]",
+          "EXPOSE 3000",
+          "USER node"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Đặt bước cài dependencies trước `COPY . .` giúp Docker tái sử dụng cache layer thư viện.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Đúng hay Sai: Dùng Exec form `CMD [\"node\", \"server.js\"]` giúp ứng dụng giữ PID 1 và nhận trực tiếp `SIGTERM` khi chạy `docker stop`.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Shell form chạy qua `/bin/sh -c` nên dễ bị delay 10s rồi `SIGKILL`.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Trong `compose.yaml`, để service `api` chỉ được khởi động sau khi `db` đã vượt qua kiểm tra `pg_isready` (không chỉ mới start container), bạn dùng cấu hình nào?",
+      "payload": {
+        "options": [
+          "depends_on: [db]",
+          "depends_on: db: condition: service_healthy (kết hợp healthcheck trên db)",
+          "links: [db]",
+          "wait_for: db"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`condition: service_healthy` buộc Compose chờ `healthcheck` của `db` chuyển sang `healthy`.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Chế độ mount nào của Docker được khuyến nghị để lưu trữ dữ liệu Database bền vững trên Production?",
+      "payload": {
+        "options": [
+          "Anonymous Volume",
+          "Named Volume",
+          "tmpfs",
+          "Container Read-Write layer"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Named Volume do Docker quản lý độc lập với vòng đời container và dễ backup/migrate.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Khi đẩy image lên Nexus Docker Hosted chạy HTTP tại `10.0.0.10:8083`, bạn phải cấu hình gì trong `/etc/docker/daemon.json` của máy client?",
+      "payload": {
+        "options": [
+          "\"insecure-registries\": [\"10.0.0.10:8083\"]",
+          "\"allow-http\": true",
+          "\"nexus-host\": \"10.0.0.10:8083\"",
+          "\"tls\": false"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Cần khai báo `insecure-registries` và restart Docker Daemon (hoặc dùng HTTPS Reverse Proxy).",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Trong quy trình CI cho Node.js, lệnh `npm ______` cài đặt chính xác theo `package-lock.json` và báo lỗi ngay nếu lockfile lệch với `package.json`.",
+      "payload": {
+        "acceptedAnswers": [
+          "ci"
+        ]
+      },
+      "explanationMd": "`npm ci` (Clean Install) là chuẩn mực cho CI/CD và Dockerfile.",
+      "type": "fill",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Tại sao nên dùng **Gradle Wrapper (`./gradlew`)** thay vì phụ thuộc vào lệnh `gradle` cài sẵn trên máy CI?",
+      "payload": {
+        "options": [
+          "Để mọi thành viên và CI server luôn build trên cùng một phiên bản Gradle quy định trong dự án",
+          "Để bỏ qua JDK",
+          "Để tự động tạo Docker image",
+          "Để không cần viết `build.gradle`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Wrapper ghim phiên bản Gradle ngay trong Git repo.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Chọn TẤT CẢ các hành động đúng khi tối ưu bảo mật cho `Dockerfile`:",
+      "payload": {
+        "options": [
+          "Chạy tiến trình bằng USER non-root",
+          "Sử dụng Multi-stage build để loại bỏ compiler/SDK khỏi image cuối",
+          "Dùng BuildKit --mount=type=secret nếu cần token lúc build",
+          "Lưu AWS_SECRET_ACCESS_KEY vào ENV trong Dockerfile"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Tuyệt đối không lưu secret trong `ENV` hoặc `ARG` của `Dockerfile`.",
+      "type": "multi",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Ghép mỗi khái niệm Build/Artifact với đúng ý nghĩa:",
+      "payload": {
+        "pairs": {
+          "pom.xml": "File cấu hình dự án Maven (tọa độ GAV, dependencies)",
+          "settings.xml": "File cấu hình môi trường Maven (mirrors, server credentials)",
+          "Nexus Hosted": "Kho lưu trữ artifact nội bộ do team publish lên",
+          "Nexus Proxy": "Kho cache trung gian trỏ ra Internet (Maven Central / npmjs)"
+        }
+      },
+      "explanationMd": "Phân biệt rõ cấu hình dự án (`pom.xml`) vs cấu hình môi trường (`settings.xml`), và Hosted vs Proxy.",
+      "type": "match",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Bạn chạy `Cleanup Policy` xóa các snapshot cũ trong Nexus, nhưng dung lượng ổ đĩa trống không tăng. Bước tiếp theo bạn phải chạy là gì?",
+      "payload": {
+        "options": [
+          "Chạy Scheduled Task `Admin - Compact blob store`",
+          "Xóa thủ công thư mục `/nexus-data/blobs/` bằng `rm -rf`",
+          "Chạy `mvn clean`",
+          "Cài lại Nexus"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`Admin - Compact blob store` thực hiện xóa vật lý các blob đã được Cleanup Policy đánh dấu (Soft Delete).",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Sắp xếp đúng thứ tự khi xây dựng và xuất bản một Java Dockerized Artifact:",
+      "payload": {
+        "items": [
+          "Đẩy image với tag bất biến lên Private Registry / ECR",
+          "Chạy Unit Test & đóng gói .jar bằng Maven/Gradle",
+          "Build Docker Multi-stage image (JRE Alpine + non-root user)",
+          "Quét lỗ hổng CVE bằng Trivy"
+        ],
+        "correctOrder": [
+          "Chạy Unit Test & đóng gói .jar bằng Maven/Gradle",
+          "Build Docker Multi-stage image (JRE Alpine + non-root user)",
+          "Quét lỗ hổng CVE bằng Trivy",
+          "Đẩy image với tag bất biến lên Private Registry / ECR"
+        ]
+      },
+      "explanationMd": "Test & Package → Docker Build → Security Scan → Push Registry.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Đúng hay Sai: Lệnh `docker save` dùng để xuất một Container đang chạy ra file `.tar`, còn `docker export` dùng để xuất Image.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai (ngược lại!). `docker save` / `docker load` dùng cho **Image** (giữ nguyên layers, ENV, CMD); `docker export` / `docker import` dùng cho **Container**.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Trong `Dockerfile` Multi-stage cho React app, vì sao KHÔNG được dùng `npm ci --omit=dev` ở Stage 1 (`builder`)?",
+      "payload": {
+        "options": [
+          "Vì các công cụ build như `vite`, `webpack`, `typescript` nằm trong `devDependencies`",
+          "Vì `npm ci` không hỗ trợ Alpine",
+          "Vì Nginx cần `devDependencies` để chạy",
+          "Vì làm tăng tốc độ build quá nhanh"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Stage 1 cần `devDependencies` để biên dịch ra `dist/`; Stage 2 dùng `nginx` không hề chứa `node_modules`.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Lỗi `Return code is: 400, ReasonPhrase: Repository does not allow updating assets: maven-releases` khi chạy `mvn deploy` xảy ra khi nào?",
+      "payload": {
+        "options": [
+          "Khi cố gắng đẩy đè cùng một phiên bản Release đã tồn tại lên kho `maven-releases` (vốn chặn redeploy)",
+          "Khi thiếu file `settings.xml`",
+          "Khi Nexus đang tắt",
+          "Khi version có chữ `-SNAPSHOT`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phải tăng số version mới khi phát hành lên `maven-releases`.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Trong Docker Compose, để bảo vệ một Named Volume quan trọng không bị xóa nhầm kể cả khi chạy `docker compose down -v`, ta khai báo thuộc tính nào?",
+      "payload": {
+        "options": [
+          "immutable: true",
+          "external: true",
+          "keep: true",
+          "readonly: true"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`external: true` đánh dấu volume nằm ngoài vòng đời quản lý xóa của `docker compose down -v`.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 16,
+      "questionMd": "Để đăng nhập Docker vào AWS ECR bằng AWS CLI v2, lệnh chuẩn là gì?",
+      "payload": {
+        "options": [
+          "aws ecr login",
+          "aws ecr get-login-password --region <r> | docker login --username AWS --password-stdin <ecr-uri>",
+          "docker login ecr.amazonaws.com",
+          "aws ecr push-token"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Dùng `aws ecr get-login-password` pipe sang `docker login --password-stdin`.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 17,
+      "questionMd": "Đúng hay Sai: Khi chạy `mvn deploy`, thẻ `<id>` trong `<distributionManagement>` của `pom.xml` phải trùng khớp chính xác với thẻ `<id>` trong `<server>` của `settings.xml`.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Đây là cơ chế ánh xạ credentials của Maven.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 18,
+      "questionMd": "Trong `Dockerfile`, để loại bỏ thư viện C compiler `gcc` khỏi image Python cuối cùng, ta có thể biên dịch sẵn thành file `.whl` ở Stage 1 bằng lệnh `pip ______` rồi cài ở Stage 2.",
+      "payload": {
+        "acceptedAnswers": [
+          "wheel"
+        ]
+      },
+      "explanationMd": "`pip wheel` đóng gói trước thành `.whl` ở Stage builder.",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "Dockerfile Multi-stage + Non-root",
+      "back": "Tách builder (SDK/compiler) khỏi runtime (alpine/jre/nginx-unprivileged), COPY --from=builder, chạy bằng USER non-root."
+    },
+    {
+      "front": "Docker Compose Production Patterns",
+      "back": "User-defined networks (backend internal: true), Named Volumes (external: true cho DB), healthcheck + condition: service_healthy."
+    },
+    {
+      "front": "Immutable Tags vs :latest",
+      "back": "Luôn gắn tag duy nhất (SemVer + Git SHA) khi push lên Nexus/ECR để truy xuất nguồn gốc và rollback nhanh."
+    },
+    {
+      "front": "Nexus: Hosted vs Proxy vs Group & Compact",
+      "back": "Hosted lưu nội bộ; Proxy cache kho ngoài; Group gom thành 1 URL. Sau Cleanup Policy phải chạy Admin - Compact blob store."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Hãy mô tả trọn vẹn quy trình tối ưu đóng gói và lưu trữ một ứng dụng Spring Boot (hoặc Node.js) từ mã nguồn tới Private Registry.",
+      "sampleAnswer": "Bắt đầu bằng kiểm thử và build chuẩn qua CLI (`mvn clean verify` hoặc `npm ci && npm test && npm run build`) sử dụng Nexus Proxy để cache dependencies. Sau đó dùng Multi-stage `Dockerfile` (có `.dockerignore`, tối ưu cache layer, non-root `USER`, `HEALTHCHECK`) để tạo Dockerized Artifact gọn nhẹ, quét lỗ hổng bằng Trivy, gắn Immutable Tag (`<version>-<git_sha>`) và push lên Private Registry (Nexus Docker Hosted hoặc AWS ECR)."
+    },
+    {
+      "question": "Làm sao vừa giữ được dữ liệu bền vững trong Docker Compose vừa bảo vệ không bị xóa nhầm khi chạy `down -v`?",
+      "sampleAnswer": "Sử dụng **Named Volume** tạo sẵn bên ngoài (`docker volume create prod_db`) và khai báo `external: true` trong `compose.yaml`, kết hợp lịch backup logic (`pg_dump`/`mysqldump`) định kỳ đẩy ra ngoài host/S3."
+    }
+  ],
+  "resources": [
+    {
+      "title": "Tổng hợp Docker (Lesson 6), Build Tools (04) & Nexus (06)",
+      "sourcePath": "NEW handouts + checklists",
+      "resourceType": "pdf"
+    }
+  ]
+}

@@ -1,0 +1,572 @@
+{
+  "dayNumber": 22,
+  "moduleCode": "M06",
+  "title": "Python cho DevOps: Cú pháp, Hàm, Error Handling, Collections, OOP & PEP 8",
+  "type": "learn",
+  "week": 4,
+  "durationMinutes": 270,
+  "objectives": [
+    "Nắm vững nền tảng Python 3 cho DevOps: kiểu dữ liệu (str, int, float, bool), biến, f-string, hàm (def, return, scope), câu lệnh điều kiện (if/elif/else) và nhập xuất CLI.",
+    "Xử lý lỗi an toàn bằng try/except/else/finally và điều khiển vòng lặp (while, for) kết hợp các cấu trúc dữ liệu List, Set, Dictionary.",
+    "Hiểu lập trình hướng đối tượng (Class, Object, __init__, methods) ở mức ứng dụng thực tế và tuân thủ chuẩn viết code PEP 8."
+  ],
+  "prerequisites": [
+    "Hoàn thành Module 1-5: hiểu logic lập trình cơ bản qua Bash scripting và cấu trúc dữ liệu YAML/JSON."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Tại sao DevOps Engineer cần Python?\nBash script rất tốt cho các tác vụ hệ thống ngắn, nhưng khi cần gọi REST API, xử lý JSON/YAML phức tạp, làm việc với AWS SDK (`boto3`), hay viết công cụ CLI bảo trì lâu dài, **Python** là lựa chọn số 1 vì cú pháp rõ ràng, thư viện chuẩn phong phú (`os`, `sys`, `json`, `subprocess`, `datetime`) và hệ sinh thái PyPI.\n\n```mermaid\nflowchart LR\n    B[\"Bash Script\"] -->|\"Tốt cho lệnh OS ngắn\"| L1[\"Giới hạn khi xử lý JSON/API phức tạp\"]\n    P[\"Python 3\"] -->|\"Cú pháp sạch + OOP + PyPI\"| L2[\"REST API, Boto3 AWS, Automation, Monitoring\"]\n```\n\n---\n\n## 2. Cú pháp cốt lõi, Hàm & Conditionals\n- **Biến & f-string:** Python tự suy luận kiểu động (`dynamic typing`), không cần khai báo kiểu.\n```python\napp_name = \"payment-api\"\nport = 8080\nprint(f\"Service {app_name} listening on port {port}\")\n```\n- **Hàm (`def`) & Phạm vi biến (Scope):**\n```python\ndef days_to_units(num_of_days: int, unit: str = \"hours\") -> str:\n    if num_of_days <= 0:\n        return \"Số ngày phải lớn hơn 0\"\n    if unit == \"hours\":\n        return f\"{num_of_days} ngày = {num_of_days * 24} giờ\"\n    return f\"{num_of_days} ngày = {num_of_days * 1440} phút\"\n```\n\n---\n\n## 3. Error Handling (`try / except`) & Loops\nTrong automation, dữ liệu đầu vào từ người dùng, file config hoặc API luôn có thể sai định dạng. Dùng `try/except` giúp script không bị crash đột ngột:\n```python\nuser_input = \"abc\"\ntry:\n    days = int(user_input)\n    if days > 0:\n        print(days * 24)\n    else:\n        print(\"Nhập số dương!\")\nexcept ValueError:\n    print(\"Lỗi: Dữ liệu nhập vào không phải số nguyên hợp lệ.\")\n```\n\n---\n\n## 4. Collections: List, Set & Dictionary\n| Cấu trúc | Đặc điểm | Ví dụ DevOps |\n| --- | --- | --- |\n| **List** `[...]` | Có thứ tự, cho phép trùng lặp, thay đổi được | `servers = [\"web01\", \"web02\", \"web01\"]` |\n| **Set** `{...}` | Không trùng lặp, loại bỏ phần tử giống nhau nhanh | `unique_ips = set(ip_list)` |\n| **Dictionary** `{k: v}` | Cặp key-value, tương đương JSON object | `host = {\"ip\": \"10.0.0.5\", \"port\": 22}` |\n\n---\n\n## 5. OOP cơ bản & Chuẩn PEP 8\n- **Class & Object** (ví dụ quản lý `User` hoặc `Server` trong hệ thống tự động hóa):\n```python\nclass Server:\n    def __init__(self, hostname: str, ip: str):\n        self.hostname = hostname\n        self.ip = ip\n\n    def info(self) -> str:\n        return f\"{self.hostname} ({self.ip})\"\n```\n- **PEP 8 (Python Enhancement Proposal 8):**\n  - Thụt lề **4 spaces** (không dùng Tab).\n  - Tên biến và hàm dùng `snake_case` (`check_server_health`); tên Class dùng `PascalCase` (`ServerConfig`); hằng số dùng `UPPER_SNAKE_CASE` (`MAX_RETRIES = 3`).\n  - Độ dài dòng tối đa khuyến nghị 79–100 ký tự, có 2 dòng trống trước class/hàm cấp cao nhất.",
+  "walkthroughMd": "## Walkthrough: Xây dựng công cụ Countdown Deadline (Project 1 - Programming Handout)\n\n### Bước 1: Viết script `countdown.py` phân tích chuỗi `tên_mục_tiêu:dd.mm.yyyy`\n```python\nfrom datetime import datetime\n\ndef calculate_countdown(user_input: str) -> str:\n    try:\n        goal, deadline_str = user_input.split(\":\", 1)\n        deadline_date = datetime.strptime(deadline_str.strip(), \"%d.%m.%Y\")\n        today = datetime.now()\n        days_left = (deadline_date - today).days\n        return f\"Mục tiêu '{goal.strip()}' còn {days_left} ngày tới hạn ({deadline_str.strip()}).\"\n    except ValueError:\n        return \"Sai định dạng! Hãy nhập theo mẫu: Learn Python:31.12.2026\"\n\nif __name__ == \"__main__\":\n    sample = \"Hoàn thành Module Python:31.12.2026\"\n    print(calculate_countdown(sample))\n```\n\n### Bước 2: Chạy thử bằng Python 3\n```bash\npython3 countdown.py\n```\nOutput mong đợi: In ra số ngày còn lại tính từ ngày hiện tại đến `31.12.2026` không báo lỗi.",
+  "summaryMd": "## Tóm tắt Ngày 22\n- **Python Core:** Cú pháp sạch, `def` hàm có type hints, `f-string`, xử lý lỗi an toàn với `try/except`.\n- **Collections:** `list` (danh sách có thứ tự), `set` (tập hợp duy nhất), `dict` (cặp key-value dùng để xử lý cấu hình/JSON).\n- **OOP & PEP 8:** Đóng gói thực thể hạ tầng thành Class với `__init__` và tuân thủ `snake_case` / 4 spaces.",
+  "nextDayNoteMd": "Ngày mai (Ngày 23) chúng ta sẽ học **Python Modules, `pip`, làm việc với REST API (`requests` + GitLab API)** và khởi đầu **AWS `boto3`**.",
+  "lab": {
+    "title": "Lab Chính: Bộ phân tích & chuẩn hóa cấu hình Server bằng Python (Dict, Set, Try/Except, OOP)",
+    "requirementsMd": "- Đã cài Python 3 (`python3 --version`).\n- Không cần thư viện ngoài (chỉ dùng thư viện chuẩn).",
+    "problemMd": "1. Cho dữ liệu đầu vào mẫu dạng list chuỗi:\n   `raw_entries = [\"web01:10.0.0.1:80\", \"db01:10.0.0.2:5432\", \"web01:10.0.0.1:80\", \"bad_entry\", \"api01:10.0.0.3:abc\"]`\n2. Viết class `ServerNode` có thuộc tính `name`, `ip`, `port` và method `describe()`.\n3. Viết hàm `parse_servers(entries)`:\n   - Dùng `set` để loại bỏ các dòng trùng nhau.\n   - Dùng `try/except ValueError` để bắt lỗi khi thiếu dấu `:` hoặc `port` không phải số nguyên (và kiểm tra `1 <= port <= 65535`), ghi nhận vào danh sách lỗi thay vì làm sập chương trình.\n4. In ra danh sách `ServerNode` hợp lệ đã sắp xếp theo tên và danh sách các dòng bị lỗi.",
+    "solutionMd": "```python\nclass ServerNode:\n    def __init__(self, name: str, ip: str, port: int):\n        self.name = name\n        self.ip = ip\n        self.port = port\n\n    def describe(self) -> str:\n        return f\"{self.name} -> {self.ip}:{self.port}\"\n\n\ndef parse_servers(entries: list[str]) -> tuple[list[ServerNode], list[str]]:\n    valid_nodes = []\n    invalid_entries = []\n\n    for entry in sorted(set(entries)):\n        try:\n            parts = entry.split(\":\")\n            if len(parts) != 3:\n                raise ValueError(\"Thiếu trường name:ip:port\")\n            name, ip, port_str = parts\n            port = int(port_str)\n            if not (1 <= port <= 65535):\n                raise ValueError(f\"Port ngoài phạm vi hợp lệ: {port}\")\n            valid_nodes.append(ServerNode(name.strip(), ip.strip(), port))\n        except ValueError as err:\n            invalid_entries.append(f\"{entry} ({err})\")\n\n    return valid_nodes, invalid_entries\n\n\nif __name__ == \"__main__\":\n    raw_entries = [\n        \"web01:10.0.0.1:80\",\n        \"db01:10.0.0.2:5432\",\n        \"web01:10.0.0.1:80\",\n        \"bad_entry\",\n        \"api01:10.0.0.3:abc\",\n    ]\n    nodes, errors = parse_servers(raw_entries)\n    print(\"=== VALID SERVERS ===\")\n    for node in nodes:\n        print(\" -\", node.describe())\n    print(\"=== INVALID ENTRIES ===\")\n    for e in errors:\n        print(\" !\", e)\n```",
+    "isVerified": true,
+    "objectiveMd": "Viết một chương trình Python đọc danh sách chuỗi cấu hình server thô (có thể chứa bản ghi trùng lặp hoặc port lỗi), phân tích an toàn bằng `try/except`, loại bỏ trùng lặp bằng `set`, đóng gói thành đối tượng `ServerNode` và xuất báo cáo sạch.",
+    "verifyMd": "- Chạy `python3 lab22_parser.py` thoát với exit code `0`.\n- `web01` chỉ xuất hiện 1 lần (không bị trùng).\n- `bad_entry` và `api01:10.0.0.3:abc` được bắt lỗi an toàn và liệt kê ở mục cảnh báo."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Hàm quy đổi đơn vị thời gian và kiểm tra đầu vào",
+      "promptMd": "Viết hàm `convert_hours(days: int) -> str` nhận số ngày, nếu `days > 0` trả về chuỗi f-string `\"<days> ngày = <days*24> giờ\"`, nếu `days <= 0` trả về thông báo lỗi. Gọi thử hàm với `3`, `0`, `-2`.",
+      "hint1": "Kiểm tra `if days <= 0:` ở đầu hàm (early return).",
+      "hint2": "Tính số giờ bằng `days * 24`.",
+      "solutionMd": "```python\ndef convert_hours(days: int) -> str:\n    if days <= 0:\n        return \"Lỗi: Số ngày phải lớn hơn 0\"\n    return f\"{days} ngày = {days * 24} giờ\"\n\n\nfor d in [3, 0, -2]:\n    print(convert_hours(d))\n```",
+      "explanationMd": "Dùng early return giúp hàm nông (shallow nesting) và dễ đọc theo chuẩn PEP 8.",
+      "alternativeMd": "Ném `ValueError` khi `days <= 0` thay vì trả về chuỗi.",
+      "extensionMd": "Mở rộng hàm nhận thêm tham số `unit` (`\"hours\"` hoặc `\"minutes\"`).",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `def`, type hints, `if/else`, f-string."
+      ],
+      "verifyMd": "In ra `3 ngày = 72 giờ` và 2 dòng thông báo lỗi cho `0`, `-2`.",
+      "pitfallsMd": "Quên ép kiểu `int(...)` nếu nhận dữ liệu từ `input()`."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Xử lý ngoại lệ ValueError khi chuyển đổi chuỗi sang số",
+      "promptMd": "Cho danh sách chuỗi `ports = [\"80\", \"443\", \"http\", \"8080\", \"\"]`. Dùng vòng lặp `for` và `try/except ValueError` để lọc ra chỉ các port hợp lệ dạng số nguyên vào một `list` mới và in ra.",
+      "hint1": "Bên trong `try:`, gọi `int(p)` rồi `.append()` vào list kết quả.",
+      "hint2": "Bên trong `except ValueError:`, in cảnh báo bỏ qua giá trị lỗi.",
+      "solutionMd": "```python\nports = [\"80\", \"443\", \"http\", \"8080\", \"\"]\nvalid_ports = []\n\nfor p in ports:\n    try:\n        valid_ports.append(int(p))\n    except ValueError:\n        print(f\"Bỏ qua giá trị không hợp lệ: {p!r}\")\n\nprint(\"Ports hợp lệ:\", valid_ports)\n```",
+      "explanationMd": "Bắt đúng loại ngoại lệ `ValueError` thay vì `except:` trần giúp không che giấu các lỗi nghiêm trọng khác như `KeyboardInterrupt` hay `MemoryError`.",
+      "alternativeMd": "Kiểm tra trước bằng `p.isdigit()` nhưng `try/except` là cách chuẩn Pythonic (EAFP).",
+      "extensionMd": "Kiểm tra thêm điều kiện `1 <= port_num <= 65535`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `try/except ValueError`.",
+        "Kết quả cuối cùng là `[80, 443, 8080]`."
+      ],
+      "verifyMd": "In `Ports hợp lệ: [80, 443, 8080]`.",
+      "pitfallsMd": "Viết `except:` không chỉ rõ tên Exception."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Loại bỏ trùng lặp bằng Set và đếm tần suất bằng Dictionary",
+      "promptMd": "Cho danh sách log status code: `codes = [200, 200, 404, 500, 200, 404, 502]`. Hãy viết code Python: (1) dùng `set` để in ra các mã HTTP duy nhất đã sắp xếp tăng dần; (2) dùng `dict` để đếm số lần xuất hiện của từng mã.",
+      "hint1": "`counts[code] = counts.get(code, 0) + 1` tránh lỗi `KeyError` khi gặp mã lần đầu.",
+      "hint2": "Có thể kiểm tra bằng `print(sorted(set(codes)))`.",
+      "solutionMd": "```python\ncodes = [200, 200, 404, 500, 200, 404, 502]\n\nunique_codes = sorted(set(codes))\nprint(\"Mã duy nhất:\", unique_codes)\n\ncounts = {}\nfor c in codes:\n    counts[c] = counts.get(c, 0) + 1\n\nprint(\"Thống kê:\", counts)\n```",
+      "explanationMd": "`set` loại bỏ phần tử trùng lặp trong thời gian $O(n)$, còn `dict.get(k, 0)` là mẫu đếm tần suất cực kỳ gọn gàng trong Python.",
+      "alternativeMd": "Dùng `collections.Counter(codes)` từ thư viện chuẩn.",
+      "extensionMd": "Lọc chỉ in ra các mã lỗi `>= 400`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `sorted(set(codes))`.",
+        "Dùng `dict` với `.get(code, 0) + 1`."
+      ],
+      "verifyMd": "Mã duy nhất: `[200, 404, 500, 502]`; Thống kê: `{200: 3, 404: 2, 500: 1, 502: 1}`.",
+      "pitfallsMd": "Truy cập thẳng `counts[c] += 1` khi `c` chưa có trong dict gây `KeyError`."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Xây dựng Class UserAccount (OOP) từ bài tập Programming Handout",
+      "promptMd": "Dựa theo ví dụ OOP trong `13 - Programming Handout`, hãy viết class `User` với các thuộc tính `email`, `name`, `password`, `current_job_title`, và 2 phương thức: `change_job_title(new_job_title)` và `get_user_info()`. Khởi tạo 2 đối tượng `User`, cập nhật job title cho 1 người và in thông tin.",
+      "hint1": "Phương thức đầu tiên của mọi class luôn là `def __init__(self, ...):`.",
+      "hint2": "Tham số đầu tiên của method luôn phải là `self`.",
+      "solutionMd": "```python\nclass User:\n    def __init__(self, email: str, name: str, password: str, current_job_title: str):\n        self.email = email\n        self.name = name\n        self.password = password\n        self.current_job_title = current_job_title\n\n    def change_job_title(self, new_job_title: str) -> None:\n        self.current_job_title = new_job_title\n\n    def get_user_info(self) -> str:\n        return f\"User {self.name} ({self.email}) currently works as a {self.current_job_title}.\"\n\n\nif __name__ == \"__main__\":\n    u1 = User(\"an@devops.local\", \"Nguyen An\", \"secret1\", \"Junior DevOps\")\n    u2 = User(\"binh@devops.local\", \"Tran Binh\", \"secret2\", \"Backend Engineer\")\n    u1.change_job_title(\"Senior DevOps Engineer\")\n    print(u1.get_user_info())\n    print(u2.get_user_info())\n```",
+      "explanationMd": "OOP giúp đóng gói dữ liệu và hành vi liên quan vào một thực thể thống nhất, rất hữu ích khi mô hình hóa tài nguyên như `User`, `EC2Instance` hay `Container`.",
+      "alternativeMd": "Dùng `@dataclass` từ module `dataclasses` để giảm code boilerplate `__init__`.",
+      "extensionMd": "Thêm phương thức `check_password(candidate)` không in lộ `self.password` ra ngoài.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Đúng cú pháp `class User:`, `__init__(self, ...)`, `self.`.",
+        "Có đủ 2 methods và test với 2 instances."
+      ],
+      "verifyMd": "`u1.get_user_info()` in `Senior DevOps Engineer`.",
+      "pitfallsMd": "Quên truyền `self` trong định nghĩa method dẫn đến `TypeError: takes 1 positional argument but 2 were given`."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Đọc/Ghi file JSON cấu hình với with open và json module",
+      "promptMd": "Viết script Python tạo một dictionary cấu hình cluster (`{\"env\": \"staging\", \"nodes\": [\"10.0.1.1\", \"10.0.1.2\"], \"replicas\": 2}`), lưu ra file `cluster.json` với `indent=2`, sau đó đọc lại từ `cluster.json`, tăng `replicas` lên `3` và ghi đè lại.",
+      "hint1": "Context manager `with open(...)` đảm bảo file luôn được đóng dù có lỗi xảy ra.",
+      "hint2": "Chế độ ghi file là `\"w\"`, đọc file là `\"r\"`.",
+      "solutionMd": "```python\nimport json\nfrom pathlib import Path\n\ncfg_path = Path(\"cluster.json\")\ninitial_cfg = {\n    \"env\": \"staging\",\n    \"nodes\": [\"10.0.1.1\", \"10.0.1.2\"],\n    \"replicas\": 2,\n}\n\nwith cfg_path.open(\"w\", encoding=\"utf-8\") as f:\n    json.dump(initial_cfg, f, indent=2)\n\nwith cfg_path.open(\"r\", encoding=\"utf-8\") as f:\n    loaded_cfg = json.load(f)\n\nloaded_cfg[\"replicas\"] = 3\nwith cfg_path.open(\"w\", encoding=\"utf-8\") as f:\n    json.dump(loaded_cfg, f, indent=2)\n\nprint(cfg_path.read_text(encoding=\"utf-8\"))\n```",
+      "explanationMd": "`json.dump`/`json.load` kết hợp `pathlib.Path` là cách làm việc chuẩn xác và sạch sẽ nhất với file cấu hình JSON trên cả Linux và Windows.",
+      "alternativeMd": "Dùng `pyyaml` (`yaml.safe_load`) khi xử lý file YAML của Ansible/Kubernetes.",
+      "extensionMd": "Bọc phần đọc file trong `try/except (FileNotFoundError, json.JSONDecodeError)`.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `with open(..., encoding=\"utf-8\")` để tự đóng file.",
+        "Dùng `json.dump(..., indent=2)` và `json.load(...)`."
+      ],
+      "verifyMd": "`cluster.json` có `\"replicas\": 3` và định dạng thụt lề 2 spaces.",
+      "pitfallsMd": "Nhầm lẫn giữa `json.load` (đọc từ file object) với `json.loads` (đọc từ string)."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Xử lý ngày giờ Deadline & So sánh múi giờ/thời gian với datetime",
+      "promptMd": "Viết hàm `check_cert_expiry(expiry_str: str, warn_days: int = 30) -> str` nhận ngày hết hạn chứng chỉ TLS theo định dạng `YYYY-MM-DD`. Tính số ngày còn lại so với hôm nay: nếu `< 0` trả về `EXPIRED`, nếu `<= warn_days` trả về `WARNING`, ngược lại trả về `OK`.",
+      "hint1": "Dùng `.date()` để tránh sai lệch vài giờ trong cùng ngày.",
+      "hint2": "Bắt `ValueError` nếu chuỗi ngày sai định dạng.",
+      "solutionMd": "```python\nfrom datetime import datetime\n\ndef check_cert_expiry(expiry_str: str, warn_days: int = 30) -> str:\n    try:\n        exp_date = datetime.strptime(expiry_str, \"%Y-%m-%d\").date()\n    except ValueError:\n        return f\"INVALID_DATE: {expiry_str}\"\n\n    days_left = (exp_date - datetime.now().date()).days\n    if days_left < 0:\n        return f\"EXPIRED ({abs(days_left)} ngày trước)\"\n    if days_left <= warn_days:\n        return f\"WARNING (còn {days_left} ngày)\"\n    return f\"OK (còn {days_left} ngày)\"\n\n\nfor d in [\"2020-01-01\", \"2099-12-31\", \"invalid\"]:\n    print(d, \"->\", check_cert_expiry(d))\n```",
+      "explanationMd": "Kiểm tra hạn chứng chỉ SSL/TLS hay token là bài toán tự động hóa DevOps cực kỳ phổ biến dùng `datetime`.",
+      "alternativeMd": "Dùng `datetime.fromisoformat(expiry_str).date()` trong Python 3.11+.",
+      "extensionMd": "Đọc danh sách `{domain: expiry_date}` từ dictionary và in cảnh báo các domain sắp hết hạn.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `datetime.strptime(expiry_str, \"%Y-%m-%d\").date()`.",
+        "So sánh với `datetime.now().date()`."
+      ],
+      "verifyMd": "`2020-01-01` ra `EXPIRED`, `2099-12-31` ra `OK`, `invalid` ra `INVALID_DATE`.",
+      "pitfallsMd": "Nhầm `%m` (tháng) với `%M` (phút) trong `strptime`."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Tự động hóa phân tích File Log & Thống kê lỗi (Streaming 1M dòng không tràn RAM)",
+      "promptMd": "Viết script Python đọc một file log hệ thống (hoặc tự tạo file log mẫu 1000 dòng) theo từng dòng (không dùng `.readlines()` nạp hết vào RAM), lọc ra các dòng chứa `[ERROR]`, đếm số lượng từng loại thông điệp lỗi bằng `dict`, và in Top 3 lỗi xuất hiện nhiều nhất.",
+      "hint1": "Dùng `sorted(counts.items(), key=lambda x: x[1], reverse=True)[:3]`.",
+      "hint2": "Nếu file log rất lớn (hàng GB), `for line in f:` chỉ giữ 1 dòng trong RAM tại một thời điểm.",
+      "solutionMd": "```python\nfrom pathlib import Path\n\n# Tạo file log mẫu\nlog_path = Path(\"sample_app.log\")\nsample_lines = [\n    \"2026-12-11 [INFO] App started\\n\",\n    \"2026-12-11 [ERROR] DB connection timeout\\n\",\n    \"2026-12-11 [ERROR] Redis auth failed\\n\",\n    \"2026-12-11 [ERROR] DB connection timeout\\n\",\n    \"2026-12-11 [WARN] High memory usage\\n\",\n    \"2026-12-11 [ERROR] Disk full on /var\\n\",\n    \"2026-12-11 [ERROR] DB connection timeout\\n\",\n]\nlog_path.write_text(\"\".join(sample_lines), encoding=\"utf-8\")\n\nerror_counts: dict[str, int] = {}\nwith log_path.open(\"r\", encoding=\"utf-8\") as f:\n    for line in f:\n        if \"[ERROR]\" in line:\n            msg = line.split(\"[ERROR]\", 1)[1].strip()\n            error_counts[msg] = error_counts.get(msg, 0) + 1\n\ntop3 = sorted(error_counts.items(), key=lambda x: x[1], reverse=True)[:3]\nprint(\"Top 3 errors:\")\nfor err_msg, cnt in top3:\n    print(f\"  {cnt}x - {err_msg}\")\n```",
+      "explanationMd": "Duyệt file bằng iterator `for line in f:` là chuẩn mực xử lý log lớn trên server có RAM hạn chế.",
+      "alternativeMd": "Dùng `collections.Counter` và `.most_common(3)`.",
+      "extensionMd": "Thêm `argparse` để nhận đường dẫn file log từ tham số dòng lệnh.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Duyệt trực tiếp `for line in f:` để tiết kiệm RAM.",
+        "Tách thông điệp lỗi và sắp xếp giảm dần theo số lần xuất hiện."
+      ],
+      "verifyMd": "`DB connection timeout` đứng đầu với `3x`.",
+      "pitfallsMd": "Gọi `f.read().splitlines()` hoặc `f.readlines()` trên file log 10GB làm OOM crash tiến trình."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Xây dựng CLI Tool chuẩn bằng argparse + subprocess an toàn",
+      "promptMd": "Viết script `disk_check.py` dùng `argparse` nhận `--path` (mặc định `/`) và `--threshold` (kiểu `int`, mặc định `80`), sau đó dùng `shutil.disk_usage(args.path)` (hoặc `subprocess.run`) tính phần trăm đã sử dụng. Nếu vượt ngưỡng thì in `[ALERT]` và thoát với `sys.exit(2)`, ngược lại in `[OK]` và thoát `0`.",
+      "hint1": "`usage = shutil.disk_usage(path)` trả về `(total, used, free)`.",
+      "hint2": "Phần trăm sử dụng = `(usage.used / usage.total) * 100`.",
+      "solutionMd": "```python\nimport argparse\nimport shutil\nimport sys\n\ndef main() -> int:\n    parser = argparse.ArgumentParser(description=\"Check disk usage against threshold\")\n    parser.add_argument(\"--path\", default=\".\", help=\"Path to check (default: current dir)\")\n    parser.add_argument(\"--threshold\", type=int, default=80, help=\"Alert threshold percentage\")\n    args = parser.parse_args()\n\n    try:\n        usage = shutil.disk_usage(args.path)\n    except OSError as err:\n        print(f\"[ERROR] Cannot inspect {args.path}: {err}\", file=sys.stderr)\n        return 1\n\n    pct_used = (usage.used / usage.total) * 100\n    if pct_used >= args.threshold:\n        print(f\"[ALERT] {args.path} is {pct_used:.1f}% full (threshold: {args.threshold}%)\")\n        return 2\n    print(f\"[OK] {args.path} is {pct_used:.1f}% full\")\n    return 0\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n```",
+      "explanationMd": "`argparse` tự sinh `--help`, kiểm tra kiểu dữ liệu và cờ dòng lệnh chuyên nghiệp hơn hẳn `sys.argv[1]` thô. `shutil.disk_usage` tránh phải gọi shell `df` nên an toàn và đa nền tảng.",
+      "alternativeMd": "Dùng thư viện `click` hoặc `typer` cho các CLI nhiều subcommand.",
+      "extensionMd": "Bổ sung `--json` flag để xuất kết quả dạng JSON cho các hệ thống monitoring khác đọc.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `argparse.ArgumentParser` với `--path` và `--threshold`.",
+        "Dùng `shutil.disk_usage` (chạy đa nền tảng cả Linux và Windows) hoặc `subprocess.run(..., check=True)`."
+      ],
+      "verifyMd": "Chạy `python3 disk_check.py --threshold 1` in `[ALERT]` và exit code `2`; `--threshold 99` in `[OK]` và exit code `0`.",
+      "pitfallsMd": "Truyền chuỗi thô vào `subprocess.run(..., shell=True)` gây lỗ hổng Command Injection nếu `--path` lấy từ input người dùng."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi Mutable Default Argument và KeyError trong Python",
+      "promptMd": "Tìm và sửa **2 lỗi kinh điển** trong đoạn code Python sau:\n```python\ndef add_server(server, server_list=[]):\n    server_list.append(server)\n    return server_list\n\nprint(add_server(\"web01\"))\nprint(add_server(\"db01\"))  # Mong đợi chỉ có ['db01'] nhưng lại ra ['web01', 'db01']!\n\ncfg = {\"host\": \"localhost\"}\nprint(cfg[\"port\"])  # Crash KeyError!\n```",
+      "hint1": "Giá trị mặc định của tham số hàm trong Python chỉ được khởi tạo **1 lần duy nhất** lúc định nghĩa `def`.",
+      "hint2": "Dùng `dict.get(key, default)` để truy cập key không chắc chắn tồn tại.",
+      "solutionMd": "**Giải thích 2 lỗi:**\n1. **Mutable Default Argument (`server_list=[]`):** List `[]` chỉ được tạo 1 lần duy nhất khi Python định nghĩa hàm `add_server`. Mọi lần gọi không truyền `server_list` đều dùng chung chính list đó! Phải sửa thành `None`.\n2. **`KeyError` khi đọc dict:** `cfg[\"port\"]` ném `KeyError` nếu thiếu key `'port'`. Nên dùng `cfg.get(\"port\", 8080)`.\n\n**Code sửa đúng:**\n```python\ndef add_server(server: str, server_list: list[str] | None = None) -> list[str]:\n    if server_list is None:\n        server_list = []\n    server_list.append(server)\n    return server_list\n\nprint(add_server(\"web01\"))  # ['web01']\nprint(add_server(\"db01\"))   # ['db01']\n\ncfg = {\"host\": \"localhost\"}\nprint(cfg.get(\"port\", 8080))  # 8080\n```",
+      "explanationMd": "Mutable default argument (`=[]`, `={}`) là cái bẫy phỏng vấn và production phổ biến nhất trong Python.",
+      "alternativeMd": "Trả về bản copy `list(server_list)` nếu không muốn mutate list truyền vào.",
+      "extensionMd": "Chạy linter `ruff` hoặc `flake8` để tự động cảnh báo lỗi mutable default (`B006`).",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Giải thích vì sao `server_list=[]` bị dùng chung giữa các lần gọi hàm.",
+        "Sửa thành `server_list=None` và `cfg.get(\"port\", 8080)`."
+      ],
+      "verifyMd": "`add_server(\"db01\")` trả về `['db01']` độc lập và `cfg.get(\"port\", 8080)` in `8080` không crash.",
+      "pitfallsMd": "Quên kiểm tra `if server_list is None:` sau khi đổi default sang `None`."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Lỗi IndentationError và sai phạm vi biến (Scope) trong Python",
+      "promptMd": "Đoạn code dưới đây gặp lỗi `UnboundLocalError: cannot access local variable 'retry_count' where it is not associated with a value`. Hãy giải thích vì sao và sửa lại sạch theo chuẩn Python (không lạm dụng biến toàn cục bị thay đổi ngầm):\n```python\nretry_count = 0\n\ndef run_task():\n    if retry_count < 3:\n        retry_count += 1\n        print(\"Retrying...\", retry_count)\n\nrun_task()\n```",
+      "hint1": "Chỉ đọc biến toàn cục thì được, nhưng gán (`=`, `+=`) bên trong hàm sẽ biến nó thành local variable.",
+      "hint2": "Cách sạch nhất là truyền `retry_count` vào hàm `def run_task(retry_count: int) -> int:` và `return` giá trị mới.",
+      "solutionMd": "**Nguyên nhân:** Vì bên trong `run_task()` có phép gán `retry_count += 1` (tức `retry_count = retry_count + 1`), trình biên dịch Python đánh dấu `retry_count` là **biến cục bộ (local)** của `run_task()`. Khi dòng `if retry_count < 3:` đọc biến local này trước khi nó được gán, Python ném `UnboundLocalError`.\n\n**Cách sửa chuẩn (Pure Function, tránh mutate global state):**\n```python\ndef run_task(retry_count: int) -> int:\n    if retry_count < 3:\n        retry_count += 1\n        print(\"Retrying...\", retry_count)\n    return retry_count\n\n\nretries = 0\nretries = run_task(retries)\n```",
+      "explanationMd": "Dù dùng từ khóa `global retry_count` chạy được, nhưng thay đổi biến toàn cục khiến code khó test và dễ lỗi đa luồng. Truyền tham số + trả về giá trị mới (hoặc dùng thuộc tính đối tượng `self.retry_count`) luôn là best practice.",
+      "alternativeMd": "Đóng gói vào class `TaskRunner` với `self.retry_count = 0`.",
+      "extensionMd": "Viết vòng lặp `while retries < 3:` gọi `run_task`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Giải thích cơ chế scope trong Python (khi có phép gán `retry_count += 1` bên trong hàm, Python coi `retry_count` là biến local!).",
+        "Sửa bằng cách truyền tham số và trả về giá trị (hoặc đóng gói trong Class)."
+      ],
+      "verifyMd": "Chạy script không còn `UnboundLocalError` và in `Retrying... 1`.",
+      "pitfallsMd": "Lạm dụng từ khóa `global` khắp nơi trong script lớn."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Chuyển đổi Bash Script 200 dòng khó bảo trì sang Python",
+      "promptMd": "Team đang dùng một Bash script 200 dòng để đọc danh sách server từ file JSON, kiểm tra hạn chứng chỉ SSL, rồi gọi API Slack báo cáo. Gần đây script liên tục lỗi khi tên server có khoảng trắng hoặc JSON có trường null, lại khó viết unit test. Hãy đề xuất thiết kế cấu trúc module Python thay thế (chia hàm, dùng `try/except`, `json`, PEP 8) và nêu 3 lợi ích cụ thể.",
+      "hint1": "Tách rõ `load_targets()`, `evaluate_status()`, `send_alert()`, `main()`.",
+      "hint2": "Python có `pytest`/`unittest` để kiểm thử logic mà không cần dựng server thật.",
+      "solutionMd": "**Thiết kế kiến trúc Python thay thế:**\n1. `load_targets(path: Path) -> list[dict]`: dùng `json.load()` kèm `try/except (FileNotFoundError, json.JSONDecodeError)`.\n2. `check_target(target: dict) -> dict`: kiểm tra và xử lý giá trị `None` an toàn bằng `.get()`.\n3. `format_report(results: list[dict]) -> str`: tạo nội dung báo cáo sạch sẽ.\n4. `main()`: điều phối với `argparse` và `sys.exit()`.\n\n**3 lợi ích vượt trội so với Bash:**\n- **Xử lý JSON/API tự nhiên:** Không cần phụ thuộc `jq` hay `awk/sed` dễ gãy khi dữ liệu có khoảng trắng/null.\n- **Error handling rõ ràng:** `try/except` bắt chính xác từng loại lỗi thay vì bẫy exit code thô sơ.\n- **Dễ viết Unit Test:** Có thể dùng `unittest` / `pytest` kiểm thử từng hàm tách biệt trước khi đưa lên Production.",
+      "explanationMd": "Biết chọn đúng công cụ (Bash cho glue commands đơn giản, Python cho logic/data/API phức tạp) là dấu hiệu của kỹ sư DevOps trưởng thành.",
+      "alternativeMd": "Dùng Go nếu cần phân phối thành 1 file binary duy nhất không phụ thuộc runtime.",
+      "extensionMd": "Viết 1 hàm unit test bằng `unittest` kiểm tra hàm `check_target`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đề xuất cấu trúc các hàm tách biệt (load config, check logic, notify).",
+        "Nêu 3 lợi ích của Python so với Bash ở quy mô này."
+      ],
+      "verifyMd": "Các hàm tách biệt chạy độc lập được và có thể viết test kiểm chứng từng hàm.",
+      "pitfallsMd": "Cố gắng viết tiếp logic JSON phức tạp bằng Bash `sed`/`grep` hoặc ngược lại dùng Python chỉ để gọi 2 lệnh `mkdir`."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Bộ quản lý Inventory & Health Report bằng Python OOP",
+      "promptMd": "Xây dựng script `inventory_manager.py` đáp ứng chuẩn PEP 8:\n1. Class `HostItem` (`name`, `ip`, `env`, `services: list[str]`) có method `to_dict()` và `has_service(svc)`.\n2. Đọc file `hosts.json` (tự tạo dữ liệu mẫu nếu chưa tồn tại).\n3. Hỗ trợ tìm kiếm các host theo `--env` (VD `prod`) hoặc `--service` (VD `nginx`) qua `argparse`.\n4. In bảng thống kê tổng số host theo từng môi trường (`dict`) và xuất danh sách IP duy nhất (`set`).",
+      "hint1": "Dùng `Path(\"hosts.json\").exists()` để kiểm tra file mẫu.",
+      "hint2": "Lọc danh sách bằng list comprehension `[h for h in hosts if ...]`. ",
+      "solutionMd": "```python\nimport argparse\nimport json\nfrom pathlib import Path\n\n\nclass HostItem:\n    def __init__(self, name: str, ip: str, env: str, services: list[str]):\n        self.name = name\n        self.ip = ip\n        self.env = env\n        self.services = services\n\n    def has_service(self, svc: str) -> bool:\n        return svc in self.services\n\n    def to_dict(self) -> dict:\n        return {\n            \"name\": self.name,\n            \"ip\": self.ip,\n            \"env\": self.env,\n            \"services\": self.services,\n        }\n\n\ndef load_or_create_inventory(path: Path) -> list[HostItem]:\n    if not path.exists():\n        sample = [\n            {\"name\": \"web01\", \"ip\": \"10.0.1.10\", \"env\": \"prod\", \"services\": [\"nginx\", \"node\"]},\n            {\"name\": \"db01\", \"ip\": \"10.0.1.20\", \"env\": \"prod\", \"services\": [\"postgres\"]},\n            {\"name\": \"web-stg\", \"ip\": \"10.0.2.10\", \"env\": \"staging\", \"services\": [\"nginx\"]},\n        ]\n        path.write_text(json.dumps(sample, indent=2), encoding=\"utf-8\")\n\n    data = json.loads(path.read_text(encoding=\"utf-8\"))\n    return [HostItem(d[\"name\"], d[\"ip\"], d[\"env\"], d.get(\"services\", [])) for d in data]\n\n\ndef main() -> None:\n    parser = argparse.ArgumentParser(description=\"Python DevOps Inventory Tool\")\n    parser.add_argument(\"--env\", help=\"Filter by environment\")\n    parser.add_argument(\"--service\", help=\"Filter by service name\")\n    args = parser.parse_args()\n\n    hosts = load_or_create_inventory(Path(\"hosts.json\"))\n    filtered = [\n        h for h in hosts\n        if (not args.env or h.env == args.env)\n        and (not args.service or h.has_service(args.service))\n    ]\n\n    env_counts: dict[str, int] = {}\n    for h in filtered:\n        env_counts[h.env] = env_counts.get(h.env, 0) + 1\n\n    unique_ips = sorted({h.ip for h in filtered})\n    print(\"Matched hosts:\", [h.name for h in filtered])\n    print(\"Env summary:\", env_counts)\n    print(\"Unique IPs:\", unique_ips)\n\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "explanationMd": "Mini-project kết nối toàn bộ kiến thức Ngày 22 (OOP, collections, try/except/JSON, CLI, PEP 8) thành một công cụ DevOps hoàn chỉnh.",
+      "alternativeMd": "Lưu và đọc từ file YAML bằng `PyYAML` (học vào Ngày 23).",
+      "extensionMd": "Thêm cờ `--export-ansible` xuất ra file `inventory.ini` chuẩn Ansible từ danh sách host đã lọc!",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Dùng OOP (`HostItem`), `json`, `argparse`, `set`, `dict`, `try/except`.",
+        "Tuân thủ PEP 8 (4 spaces, `snake_case`, `PascalCase`)."
+      ],
+      "verifyMd": "`python3 inventory_manager.py --env prod --service nginx` in `Matched hosts: ['web01']`.",
+      "pitfallsMd": "Quên xử lý trường hợp `services` thiếu trong JSON nên dùng `d.get(\"services\", [])` thay vì `d[\"services\"]`."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Code Readability & PEP 8: Viết code cho đồng đội đọc",
+      "scenarioMd": "Bạn viết một script Python chỉ chạy 50 dòng với tên biến `a`, `b`, `x1`, không có type hints hay docstring vì nghĩ 'mình tự chạy thôi'. Sáu tháng sau chính bạn mở lại không hiểu `x1` là gì.",
+      "reflectionMd": "Vì sao chuẩn PEP 8 và đặt tên rõ nghĩa lại quan trọng trong mã nguồn tự động hóa hạ tầng?",
+      "suggestedAnswerMd": "Code tự động hóa thường được chạy bởi cả team và CI/CD trong nhiều năm. Tuân thủ PEP 8 (4 spaces, `snake_case`, `PascalCase`, hàm nhỏ rõ nghĩa, type hints) giúp đồng đội review nhanh, giảm bug ngầm và bảo trì dễ dàng."
+    },
+    {
+      "orderIndex": 2,
+      "title": "EAFP vs LBYL trong Python",
+      "scenarioMd": "Khi chuyển đổi chuỗi đầu vào thành số hoặc đọc key trong dictionary, một bạn viết 4 dòng `if` kiểm tra trước (`isdigit()`, `in dict`), bạn khác dùng `try/except ValueError`.",
+      "reflectionMd": "Triết lý EAFP ('Easier to Ask for Forgiveness than Permission') trong Python có lợi thế gì?",
+      "suggestedAnswerMd": "Trong Python, dùng `try/except` (EAFP) vừa nhanh trong trường hợp bình thường, vừa tránh lỗi race condition (ví dụ kiểm tra file tồn tại xong thì 1ms sau file bị xóa trước khi mở) và xử lý được nhiều trường hợp biên gọn gàng hơn."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Chọn đúng công cụ: Bash vs Python",
+      "scenarioMd": "Khi nhận một task tự động hóa mới, bạn quyết định viết bằng Bash hay Python dựa trên tiêu chí nào?",
+      "reflectionMd": "Ranh giới thực tế giữa Bash script và Python script là ở đâu?",
+      "suggestedAnswerMd": "Dùng Bash khi tác vụ chủ yếu gọi tuần tự các lệnh Linux/Docker/CLI ngắn (< 50 dòng) và không xử lý cấu trúc dữ liệu phức tạp. Chuyển sang Python ngay khi cần parse JSON/YAML, gọi REST API, làm việc với Cloud SDK (`boto3`), hoặc cần error handling chặt chẽ và unit testing."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Theo chuẩn PEP 8 của Python, quy ước đặt tên cho hàm/biến và tên Class lần lượt là gì?",
+      "payload": {
+        "options": [
+          "camelCase và snake_case",
+          "snake_case và PascalCase (CapWords)",
+          "UPPER_CASE và snake_case",
+          "PascalCase và camelCase"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "PEP 8 quy định `snake_case` cho biến và hàm, `PascalCase` (CapWords) cho Class, và `UPPER_SNAKE_CASE` cho hằng số.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Thụt lề tiêu chuẩn theo PEP 8 trong Python là bao nhiêu dấu cách (spaces)?",
+      "payload": {
+        "options": [
+          "2 spaces",
+          "4 spaces",
+          "1 phím Tab",
+          "8 spaces"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "PEP 8 quy định chuẩn là **4 spaces** cho mỗi cấp thụt lề.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Kết quả của `len(set([\"web01\", \"db01\", \"web01\", \"api01\"]))` là bao nhiêu?",
+      "payload": {
+        "options": [
+          "4",
+          "3",
+          "2",
+          "Báo lỗi TypeError"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`set` tự động loại bỏ phần tử trùng `\"web01\"`, còn lại 3 phần tử duy nhất.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Đúng hay Sai: Trong Python, viết `def add_item(x, items=[]):` là cách làm an toàn và được khuyến nghị khi muốn tạo list rỗng mặc định cho mỗi lần gọi hàm.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Giá trị mặc định `[]` chỉ tạo 1 lần duy nhất lúc định nghĩa hàm và bị dùng chung giữa các lần gọi. Phải dùng `items=None` rồi tạo `items = []` bên trong hàm.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Trong Python OOP, phương thức khởi tạo đặc biệt tự động chạy khi tạo một đối tượng mới từ Class có tên là `______`.",
+      "payload": {
+        "acceptedAnswers": [
+          "__init__"
+        ]
+      },
+      "explanationMd": "`def __init__(self, ...):` là constructor/initializer method của class trong Python.",
+      "type": "fill",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Cho `server = {\"host\": \"10.0.0.5\"}`. Biểu thức nào trả về `22` thay vì ném `KeyError` khi key `\"port\"` không tồn tại?",
+      "payload": {
+        "options": [
+          "server[\"port\"]",
+          "server.get(\"port\", 22)",
+          "server.find(\"port\", 22)",
+          "server.port || 22"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`dict.get(key, default)` trả về `default` nếu `key` không có trong dictionary.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Chọn TẤT CẢ các phát biểu ĐÚNG về cấu trúc `try / except / finally` trong Python:",
+      "payload": {
+        "options": [
+          "Khối `except ValueError:` chỉ bắt riêng ngoại lệ ValueError",
+          "Khối `finally:` luôn chạy dù trong `try` có lỗi hay không",
+          "Nên viết `except:` trần không có tên lỗi để bắt mọi thứ kể cả Ctrl+C",
+          "Khối `else:` (nếu có) chỉ chạy khi khối `try` không phát sinh ngoại lệ nào"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
+      },
+      "explanationMd": "Không nên dùng `except:` trần (bare except) vì nó nuốt cả `KeyboardInterrupt` và `SystemExit`.",
+      "type": "multi",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Ghép mỗi kiểu collection trong Python với đúng đặc điểm:",
+      "payload": {
+        "pairs": {
+          "list": "Có thứ tự, cho phép trùng lặp, truy cập theo chỉ số [0]",
+          "set": "Không trùng lặp, không truy cập theo chỉ số",
+          "dict": "Lưu trữ cặp key-value, tra cứu key nhanh",
+          "tuple": "Có thứ tự nhưng bất biến (immutable, không sửa được sau khi tạo)"
+        }
+      },
+      "explanationMd": "Chọn đúng collection giúp code ngắn gọn và hiệu năng cao.",
+      "type": "match",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Khi cần đọc và lọc dòng lỗi từ một file log dung lượng 5GB trên server có 2GB RAM, cách nào sau đây an toàn nhất?",
+      "payload": {
+        "options": [
+          "lines = f.readlines()",
+          "content = f.read().split('\\n')",
+          "for line in f: (duyệt từng dòng qua file iterator)",
+          "json.load(f)"
+        ],
+        "correctIndex": 2
+      },
+      "explanationMd": "`for line in f:` đọc từng dòng theo cơ chế streaming generator, không nạp cả file 5GB vào RAM.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Để chuyển chuỗi ngày `\"25.12.2026\"` thành đối tượng `datetime` trong Python, chuỗi format đúng cho `datetime.strptime()` là gì?",
+      "payload": {
+        "options": [
+          "\"%d.%m.%Y\"",
+          "\"%D.%M.%y\"",
+          "\"dd.mm.yyyy\"",
+          "\"%d.%M.%Y\""
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`%d` = ngày 2 chữ số, `%m` = tháng 2 chữ số (`%M` là phút!), `%Y` = năm 4 chữ số.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Sắp xếp đúng thứ tự đọc dữ liệu JSON từ file `config.json` một cách an toàn trong Python:",
+      "payload": {
+        "items": [
+          "Mở file bằng with open(\"config.json\", \"r\", encoding=\"utf-8\") as f:",
+          "Bọc trong khối try/except (FileNotFoundError, json.JSONDecodeError)",
+          "Import module json",
+          "Gọi data = json.load(f)"
+        ],
+        "correctOrder": [
+          "Import module json",
+          "Bọc trong khối try/except (FileNotFoundError, json.JSONDecodeError)",
+          "Mở file bằng with open(\"config.json\", \"r\", encoding=\"utf-8\") as f:",
+          "Gọi data = json.load(f)"
+        ]
+      },
+      "explanationMd": "Import `json` → bọc `try/except` → dùng `with open` → gọi `json.load(f)`.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Đúng hay Sai: Đoạn `if __name__ == \"__main__\":` giúp mã bên trong chỉ chạy khi file Python được thực thi trực tiếp, và KHÔNG tự chạy khi file đó bị `import` làm module.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Đây là chuẩn bắt buộc để module Python vừa có thể chạy độc lập vừa có thể import tái sử dụng hàm/class.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Module chuẩn nào trong Python dùng để tạo giao diện dòng lệnh có cờ tham số (như `--env prod --port 8080`) kèm `--help` tự động?",
+      "payload": {
+        "options": [
+          "argparse",
+          "datetime",
+          "math",
+          "random"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`argparse` là thư viện chuẩn của Python để phân tích tham số CLI.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Tại sao `subprocess.run([\"ls\", \"-la\", path])` an toàn hơn `subprocess.run(f\"ls -la {path}\", shell=True)`?",
+      "payload": {
+        "options": [
+          "Vì truyền list đối số với `shell=False` (mặc định) ngăn chặn lỗ hổng Command Injection nếu `path` chứa `; rm -rf /`",
+          "Vì `shell=True` không chạy được trên Linux",
+          "Vì `shell=False` tự động dùng quyền sudo",
+          "Không có khác biệt về bảo mật"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Khi `shell=False` và truyền list đối số, hệ điều hành không gọi `/bin/sh` để diễn giải các ký tự đặc biệt như `;`, `&&`, `|`.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Để mở file an toàn và tự động đóng file ngay khi kết thúc khối lệnh (ngay cả khi có ngoại lệ), Python dùng câu lệnh `______ open(\"file.txt\", \"r\") as f:`.",
+      "payload": {
+        "acceptedAnswers": [
+          "with"
+        ]
+      },
+      "explanationMd": "Context manager `with` đảm bảo giải phóng tài nguyên file tự động.",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "PEP 8 Naming & Indentation",
+      "back": "4 spaces; snake_case cho biến/hàm; PascalCase cho Class; UPPER_SNAKE_CASE cho hằng số."
+    },
+    {
+      "front": "List vs Set vs Dict",
+      "back": "list [...] có thứ tự, cho trùng; set {...} duy nhất, không trùng; dict {k: v} tra cứu theo key."
+    },
+    {
+      "front": "Mutable Default Argument trap",
+      "back": "Không viết def f(a=[]); hãy viết def f(a=None): if a is None: a = []."
+    },
+    {
+      "front": "if __name__ == \"__main__\":",
+      "back": "Chỉ thực thi khi chạy trực tiếp script, không tự chạy khi file được import bởi script khác."
+    },
+    {
+      "front": "json.load vs json.loads",
+      "back": "json.load(file_obj) đọc từ file; json.loads(str) parse từ chuỗi JSON."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Sự khác biệt giữa `list`, `tuple`, `set` và `dict` trong Python là gì?",
+      "sampleAnswer": "`list` có thứ tự và thay đổi được (mutable); `tuple` có thứ tự nhưng bất biến (immutable); `set` không có thứ tự và không chứa phần tử trùng lặp (rất nhanh cho kiểm tra `in`); `dict` lưu cặp key-value ánh xạ nhanh $O(1)$."
+    },
+    {
+      "question": "Giải thích lỗi Mutable Default Argument trong Python và cách phòng tránh.",
+      "sampleAnswer": "Trong Python, giá trị mặc định của tham số hàm được đánh giá 1 lần duy nhất lúc định nghĩa hàm. Nếu đặt `items=[]`, mọi lần gọi hàm không truyền `items` sẽ chia sẻ và sửa chung một list. Cách tránh là đặt mặc định `items=None` và khởi tạo `items = []` bên trong thân hàm."
+    },
+    {
+      "question": "Khi viết script automation bằng Python, bạn làm thế nào để đảm bảo script không bị crash giữa chừng và dễ debug?",
+      "sampleAnswer": "Dùng `try/except` bắt cụ thể từng loại ngoại lệ (`ValueError`, `OSError`, `RequestException`), dùng `with open()` quản lý file, dùng `logging` (hoặc thông báo rõ ràng ra `stderr`), tách hàm nhỏ có type hints và kiểm thử bằng `if __name__ == \"__main__\":`."
+    }
+  ],
+  "resources": [
+    {
+      "title": "NEW Handouts: 13 - Programming with Python (p1-14)",
+      "sourcePath": "NEW handouts + checklists/13 - Programming Handout.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "NEW Checklists: 13 - Programming Checklist (Project 1)",
+      "sourcePath": "NEW handouts + checklists/13 - Programming Checklist.pdf",
+      "resourceType": "pdf"
+    }
+  ]
+}

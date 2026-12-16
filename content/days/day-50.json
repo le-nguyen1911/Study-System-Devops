@@ -1,0 +1,584 @@
+{
+  "dayNumber": 50,
+  "moduleCode": "M13",
+  "title": "Terraform Core, State, Workflow (plan/apply/destroy), Providers, Data Sources & Variables",
+  "type": "learn",
+  "week": 8,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hiểu bản chất Declarative Infrastructure as Code (IaC) và phân biệt vai trò Terraform (Provisioning) vs Ansible (Configuration Management)",
+    "Nắm vững vòng đời Terraform Workflow: `init` → `fmt` → `validate` → `plan` → `apply` → `destroy`",
+    "Hiểu cơ chế hoạt động của State file (`terraform.tfstate`), `terraform state list/show` và `refresh`",
+    "Sử dụng thành thạo `provider`, `resource`, `data` (Data Sources), `variable` (`.tfvars`, `TF_VAR_*`, `-var`) và `output` với provider miễn phí (`local` / `docker`)"
+  ],
+  "prerequisites": [
+    "AWS VPC, IAM, EC2 (M11)",
+    "Cú pháp CLI & JSON/YAML cơ bản (M02, M12)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Ngày 50 thực hành **hoàn toàn miễn phí 0 đồng** bằng `hashicorp/local` và `kreuzwerker/docker` provider (không cần tài khoản AWS). Các ví dụ minh họa `aws` provider chỉ dùng để học cú pháp HCL; nếu chạy thật trên AWS phải luôn chạy `terraform destroy` sau khi xong.",
+  "theoryMd": "## 1. Infrastructure as Code & Terraform vs Ansible (`12 - Terraform Handout` p1–6)\n\n- **IaC (Infrastructure as Code):** Quản lý hạ tầng (mạng, VM, cluster, DNS) bằng mã nguồn lưu trong Git thay vì bấm tay trên Web Console.\n- **Terraform (Declarative Provisioning):** Bạn khai báo *trạng thái mong muốn* (vd: \"tạo 1 VPC + 2 EC2\"); Terraform tự tính toán sự khác biệt với thực tế và tạo/sửa/xóa tài nguyên.\n- **Terraform vs Ansible:** Hai công cụ **bổ trợ** cho nhau — Terraform giỏi **cấp phát & quản lý vòng đời hạ tầng** (có `tfstate`), còn Ansible giỏi **cài đặt phần mềm & cấu hình bên trong OS**.\n\n---\n\n## 2. Kiến trúc & Quy trình làm việc (Workflow)\n\n```mermaid\nflowchart LR\n  HCL[\"Code HCL (*.tf)\"] --> Init[\"terraform init\"]\n  Init --> Plan[\"terraform plan\"]\n  State[(\"terraform.tfstate\")] --> Plan\n  Plan --> Apply[\"terraform apply\"]\n  Apply --> Cloud[\"Local / Docker / AWS API\"]\n  Apply --> State\n  Cloud --> Destroy[\"terraform destroy\"]\n```\n\n| Lệnh | Tác dụng |\n|---|---|\n| `terraform init` | Tải Provider plugins (`.terraform/`) và khởi tạo backend |\n| `terraform fmt` | Chuẩn hóa định dạng code HCL đẹp theo chuẩn |\n| `terraform validate` | Kiểm tra lỗi cú pháp và tham chiếu biến nội bộ |\n| `terraform plan` | So sánh Code `.tf` ↔ `tfstate` ↔ Thực tế để xem trước thay đổi (Dry-run) |\n| `terraform apply` | Thực thi thay đổi lên hạ tầng và cập nhật `terraform.tfstate` |\n| `terraform destroy` | Xóa toàn bộ tài nguyên đang được quản lý trong State |\n\n---\n\n## 3. State (`terraform.tfstate`), `resource` vs `data`, `variable` & `output`\n\n- **`terraform.tfstate`:** File JSON ánh xạ tài nguyên trong code HCL tới ID thực tế (vd `aws_instance.web` ↔ `i-0abc123`). **Tuyệt đối không chỉnh sửa tay trực tiếp** và **không commit lên Git** (vì có thể chứa secret như DB password!).\n- **`resource` vs `data`:**\n  - `resource \"type\" \"name\"`: Terraform **tạo mới và sở hữu** vòng đời tài nguyên đó (có thể sửa/xóa).\n  - `data \"type\" \"name\"`: **Chỉ đọc (Read-only)** thông tin của tài nguyên đã có sẵn (ví dụ tra cứu AMI ID mới nhất hoặc VPC mặc định).\n- **Thứ tự ưu tiên giá trị `variable` (từ thấp → cao):**\n  1. `default` trong block `variable`\n  2. Biến môi trường `TF_VAR_<name>`\n  3. File `terraform.tfvars`\n  4. File `*.auto.tfvars`\n  5. Cờ dòng lệnh `-var-file=\"prod.tfvars\"` hoặc `-var=\"env=prod\"` (cao nhất!)",
+  "walkthroughMd": "## Demo từng bước: Chạy Terraform thật không tốn tiền với `local` Provider\n\n### Bước 1: Tạo `main.tf` dùng `hashicorp/local`\n```hcl\nterraform {\n  required_providers {\n    local = {\n      source  = \"hashicorp/local\"\n      version = \"~> 2.5\"\n    }\n  }\n}\n\nvariable \"app_env\" {\n  type    = string\n  default = \"dev\"\n}\n\nresource \"local_file\" \"app_config\" {\n  filename = \"${path.module}/generated-${var.app_env}.conf\"\n  content  = \"ENV=${var.app_env}\\nPORT=8080\\n\"\n}\n\noutput \"config_path\" {\n  value = local_file.app_config.filename\n}\n```\n\n### Bước 2: Chạy vòng đời chuẩn (có thể chạy qua Docker `hashicorp/terraform:1.9`)\n```bash\nterraform init\nterraform fmt -check\nterraform validate\nterraform plan -var=\"app_env=staging\"\nterraform apply -auto-approve -var=\"app_env=staging\"\ncat generated-staging.conf\nterraform state list\nterraform destroy -auto-approve -var=\"app_env=staging\"\n```",
+  "summaryMd": "- **Terraform** là công cụ IaC khai báo (Declarative) dùng ngôn ngữ HCL.\n- **Workflow chuẩn:** `init` → `fmt` → `validate` → `plan` → `apply` → `destroy`.\n- **`terraform.tfstate`** lưu ánh xạ giữa code và tài nguyên thật (không commit Git, không sửa tay).\n- **`resource`** tạo/quản lý mới; **`data`** chỉ đọc dữ liệu có sẵn; **`variable`** ưu tiên cao nhất ở `-var` / `-var-file`.",
+  "nextDayNoteMd": "Ngày mai (Ngày 51), chúng ta áp dụng Terraform để **tự động hóa hạ tầng AWS (VPC, Subnet, SG, EC2)**, tìm hiểu `user_data` vs Provisioners và đóng gói **Terraform Modules** (kèm test với LocalStack).",
+  "lab": {
+    "title": "Lab M13-01: Quản lý cấu hình & State bằng Terraform `local` Provider (Không tốn phí)",
+    "objectiveMd": "Thực hành trọn vẹn vòng đời Terraform (`init`, `validate`, `plan`, `apply`, `state list/show`, `output`, `destroy`) bằng `hashicorp/local` provider ngay trên máy local hoặc container Docker `hashicorp/terraform`.",
+    "requirementsMd": "1. Tạo thư mục `tf-lab-day50/` gồm `providers.tf`, `variables.tf`, `main.tf`, `outputs.tf` và file đầu vào `template.txt` chứa chuỗi `DevOps-Lab`.\n2. Dùng `data \"local_file\" \"input\"` để đọc `template.txt`.\n3. Dùng `resource \"local_file\" \"output_cfg\"` tạo file `out/${var.env}-service.env` kết hợp nội dung từ Data Source và biến `var.port`.\n4. Chạy `terraform init`, `plan`, `apply`, kiểm tra `terraform.tfstate`, thay đổi `var.port` qua `TF_VAR_port=9090` để thấy Terraform cập nhật in-place, rồi chạy `terraform destroy`.",
+    "verifyMd": "- File `out/dev-service.env` được tạo với đúng nội dung.\n- `terraform state list` hiển thị `data.local_file.input` và `local_file.output_cfg`.\n- Sau `terraform destroy`, file `out/dev-service.env` tự động bị xóa.",
+    "solutionMd": "```hcl\n# providers.tf\nterraform {\n  required_version = \">= 1.5.0\"\n  required_providers {\n    local = {\n      source  = \"hashicorp/local\"\n      version = \"~> 2.5\"\n    }\n  }\n}\n\n# variables.tf\nvariable \"env\" {\n  type    = string\n  default = \"dev\"\n}\nvariable \"port\" {\n  type    = number\n  default = 8080\n}\n\n# main.tf\ndata \"local_file\" \"input\" {\n  filename = \"${path.module}/template.txt\"\n}\n\nresource \"local_file\" \"output_cfg\" {\n  filename = \"${path.module}/out/${var.env}-service.env\"\n  content  = \"HEADER=${trimspace(data.local_file.input.content)}\\nENV=${var.env}\\nPORT=${var.port}\\n\"\n}\n\n# outputs.tf\noutput \"generated_file\" {\n  value = local_file.output_cfg.filename\n}\n```\n```bash\necho \"DevOps-Lab\" > template.txt\nterraform init\nterraform validate\nterraform plan\nterraform apply -auto-approve\ncat out/dev-service.env\nTF_VAR_port=9090 terraform apply -auto-approve\nterraform destroy -auto-approve\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Khởi tạo & Định dạng Project Terraform chuẩn",
+      "promptMd": "Viết `versions.tf` khai báo phiên bản Terraform `>= 1.6.0` và provider `hashicorp/local` phiên bản `~> 2.5`, tạo một `local_file` tên `hello.txt` có nội dung `Hello Terraform`. Ghi rõ chuỗi lệnh khởi tạo, kiểm tra format và kiểm tra cú pháp.",
+      "criteria": [
+        "Khai báo đúng `required_version` và `required_providers`.",
+        "Dùng `terraform init`, `terraform fmt -check`, `terraform validate`."
+      ],
+      "hint1": "Toán tử `~> 2.5` cho phép nâng cấp bản vá `2.5.x` hoặc `2.6` nhưng không lên `3.0`.",
+      "hint2": "Chạy `terraform init` trước thì `terraform validate` mới nhận diện được provider schema.",
+      "solutionMd": "```hcl\nterraform {\n  required_version = \">= 1.6.0\"\n  required_providers {\n    local = {\n      source  = \"hashicorp/local\"\n      version = \"~> 2.5\"\n    }\n  }\n}\n\nresource \"local_file\" \"hello\" {\n  filename = \"${path.module}/hello.txt\"\n  content  = \"Hello Terraform\\n\"\n}\n```\n```bash\nterraform init\nterraform fmt -check\nterraform validate\nterraform apply -auto-approve\n```",
+      "explanationMd": "Ghim phiên bản provider (`~>`) giúp tránh lỗi breaking change khi chạy lại code sau nhiều tháng.",
+      "verifyMd": "`terraform validate` in ra `Success! The configuration is valid.`",
+      "pitfallsMd": "Chạy `terraform validate` trước `terraform init` → báo lỗi `Missing required provider`.",
+      "alternativeMd": "Dùng `terraform fmt -recursive` để format toàn bộ thư mục con.",
+      "extensionMd": "Kiểm tra file `.terraform.lock.hcl` vừa được tạo ra để khóa checksum provider.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Sử dụng `variable` kèm `validation` và `sensitive`",
+      "promptMd": "Viết 2 khai báo `variable` trong `variables.tf`: (a) `env` kiểu `string` chỉ chấp nhận một trong 3 giá trị `dev`, `staging`, `prod` (dùng block `validation`), (b) `api_token` kiểu `string` đặt `sensitive = true` để Terraform không in ra màn hình khi `plan`/`apply`.",
+      "criteria": [
+        "Dùng `contains([\"dev\", \"staging\", \"prod\"], var.env)` trong `validation`.",
+        "Đặt `sensitive = true` cho `api_token`."
+      ],
+      "hint1": "Block `validation` gồm 2 trường: `condition` và `error_message`.",
+      "hint2": "Khi `sensitive = true`, output/plan sẽ hiển thị `(sensitive value)`.",
+      "solutionMd": "```hcl\nvariable \"env\" {\n  type        = string\n  description = \"Target environment\"\n  default     = \"dev\"\n  validation {\n    condition     = contains([\"dev\", \"staging\", \"prod\"], var.env)\n    error_message = \"env phai la 'dev', 'staging' hoac 'prod'.\"\n  }\n}\n\nvariable \"api_token\" {\n  type      = string\n  sensitive = true\n}\n```",
+      "explanationMd": "`validation` bắt lỗi cấu hình sai ngay ở bước `plan` trước khi chạm vào Cloud API; `sensitive = true` tránh lộ mật khẩu trong CI/CD log.",
+      "verifyMd": "Chạy `terraform plan -var=\"env=uat\" -var=\"api_token=abc\"` báo đúng thông báo lỗi validation.",
+      "pitfallsMd": "Nhầm tưởng `sensitive = true` sẽ mã hóa giá trị trong `terraform.tfstate` — thực tế `tfstate` vẫn lưu **plain text**!",
+      "alternativeMd": "Đọc token động từ AWS Secrets Manager qua `data \"aws_secretsmanager_secret_version\"` thay vì truyền qua `.tfvars`.",
+      "extensionMd": "Thử khai báo `output` tham chiếu tới `var.api_token` (Terraform bắt buộc output đó cũng phải có `sensitive = true`).",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Thứ tự ưu tiên ghi đè biến (`tfvars` vs `TF_VAR_` vs `-var`)",
+      "promptMd": "Cho biến `replicas` được khai báo như sau:\n- Trong `variables.tf`: `default = 1`\n- Trong `terraform.tfvars`: `replicas = 2`\n- Biến môi trường: `export TF_VAR_replicas=3`\n- Lệnh chạy: `terraform plan -var=\"replicas=5\"`\nHãy cho biết giá trị cuối cùng của `replicas` ở từng trường hợp: (a) chạy `terraform plan` không cờ, (b) chạy `terraform plan -var=\"replicas=5\"`.",
+      "criteria": [
+        "Xác định đúng độ ưu tiên của `default`, `TF_VAR_*`, `terraform.tfvars`, và `-var`."
+      ],
+      "hint1": "`terraform.tfvars` ưu tiên cao hơn `TF_VAR_*` và `default`.",
+      "hint2": "Cờ dòng lệnh `-var` luôn có độ ưu tiên cao nhất.",
+      "solutionMd": "- **(a) Chạy `terraform plan` (không truyền `-var`):** Giá trị là **`2`** (vì `terraform.tfvars` ghi đè `TF_VAR_replicas` và `default`).\n- **(b) Chạy `terraform plan -var=\"replicas=5\"`:** Giá trị là **`5`** (vì `-var` / `-var-file` có độ ưu tiên cao nhất).",
+      "explanationMd": "Nắm vững thứ tự ưu tiên biến giúp tránh bất ngờ khi chạy Terraform trong Jenkins pipeline có sẵn `terraform.tfvars` và biến môi trường.",
+      "verifyMd": "Chạy thử với `local` provider + `output` để quan sát kết quả thực tế.",
+      "pitfallsMd": "Nghĩ rằng biến môi trường `TF_VAR_x` sẽ ghi đè `terraform.tfvars` (ngược lại mới đúng: `terraform.tfvars` thắng `TF_VAR_x`!).",
+      "alternativeMd": "Tách `envs/dev.tfvars` và `envs/prod.tfvars`, không tạo file `terraform.tfvars` mặc định, và luôn truyền tường minh `-var-file=envs/prod.tfvars`.",
+      "extensionMd": "Kiểm tra thứ tự nếu có cả `terraform.tfvars` và `override.auto.tfvars` (`*.auto.tfvars` được nạp sau nên thắng `terraform.tfvars`).",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Sử dụng Docker Provider (`kreuzwerker/docker`) chạy Container bằng Terraform",
+      "promptMd": "Viết file `docker-tf.tf` sử dụng provider `kreuzwerker/docker` để kéo image `nginx:1.27-alpine` và khởi chạy 1 container tên `tf-nginx` map port host `8089` → `80`. Kèm các lệnh `init`, `plan`, `apply`, kiểm tra `curl` và `destroy`.",
+      "criteria": [
+        "Khai báo đúng `kreuzwerker/docker` trong `required_providers`.",
+        "Dùng `docker_image` và `docker_container`."
+      ],
+      "hint1": "Trong `docker_container`, dùng `image = docker_image.nginx.image_id` để tạo phụ thuộc ngầm (implicit dependency).",
+      "hint2": "Block `ports { internal = 80; external = 8089 }`.",
+      "solutionMd": "```hcl\nterraform {\n  required_providers {\n    docker = {\n      source  = \"kreuzwerker/docker\"\n      version = \"~> 3.0\"\n    }\n  }\n}\n\nprovider \"docker\" {}\n\nresource \"docker_image\" \"nginx\" {\n  name         = \"nginx:1.27-alpine\"\n  keep_locally = false\n}\n\nresource \"docker_container\" \"web\" {\n  name  = \"tf-nginx\"\n  image = docker_image.nginx.image_id\n  ports {\n    internal = 80\n    external = 8089\n  }\n}\n```\n```bash\nterraform init && terraform apply -auto-approve\ncurl -I http://localhost:8089\nterraform destroy -auto-approve\n```",
+      "explanationMd": "Dùng Docker Provider giúp thực hành Terraform với tài nguyên container thật (tạo/sửa/xóa port/đổi image) ngay trên máy cá nhân mà không tốn 1 xu AWS.",
+      "verifyMd": "`docker ps` thấy `tf-nginx` chạy ở port `8089`; sau `terraform destroy` container biến mất sạch sẽ.",
+      "pitfallsMd": "Nếu chạy Terraform bên trong Docker container khác, nhớ mount `-v /var/run/docker.sock:/var/run/docker.sock` để provider nói chuyện được với Docker daemon.",
+      "alternativeMd": "Dùng `for_each` hoặc `count` để tạo 3 container trên 3 port khác nhau.",
+      "extensionMd": "Đổi `external = 8090` rồi chạy `terraform apply` để quan sát Terraform đánh dấu `-/+ destroy and then create replacement`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Phân biệt `resource` vs `data` Source trong AWS HCL",
+      "promptMd": "Viết đoạn HCL dùng `data \"aws_vpc\" \"default\"` để tìm VPC mặc định đã có sẵn, và `data \"aws_ami\" \"ubuntu\"` để lấy AMI ID mới nhất của Ubuntu 24.04 (Owner `099720109477`), sau đó truyền 2 giá trị này vào `resource \"aws_instance\" \"web\"`. Giải thích vì sao nên dùng `data` thay vì hardcode ID.",
+      "criteria": [
+        "Dùng đúng `data \"aws_vpc\"` và `data \"aws_ami\"` với `most_recent = true`.",
+        "Tham chiếu `data.aws_ami.ubuntu.id` trong `aws_instance`."
+      ],
+      "hint1": "`data \"aws_ami\"` hỗ trợ `most_recent = true`, `owners = [\"099720109477\"]`, và block `filter`.",
+      "hint2": "Nếu hardcode `ami-0123...`, code sẽ lỗi khi chạy ở AWS Region khác.",
+      "solutionMd": "```hcl\ndata \"aws_vpc\" \"default\" {\n  default = true\n}\n\ndata \"aws_ami\" \"ubuntu\" {\n  most_recent = true\n  owners      = [\"099720109477\"]\n\n  filter {\n    name   = \"name\"\n    values = [\"ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*\"]\n  }\n}\n\nresource \"aws_instance\" \"web\" {\n  ami           = data.aws_ami.ubuntu.id\n  instance_type = \"t3.micro\"\n  tags = {\n    Name   = \"tf-web\"\n    VpcRef = data.aws_vpc.default.id\n  }\n}\n```",
+      "explanationMd": "Data Sources giúp Terraform đọc hạ tầng có sẵn (do team Network tạo trước hoặc AMI chính chủ của AWS/Canonical) mà không giành quyền sở hữu hay xóa chúng khi `terraform destroy`.",
+      "verifyMd": "`terraform validate` hợp lệ (kèm `provider \"aws\" { region = \"ap-southeast-1\" }`).",
+      "pitfallsMd": "Thiếu `most_recent = true` trong `data \"aws_ami\"` khiến Terraform báo lỗi `Your query returned more than one result`.",
+      "alternativeMd": "Dùng `data \"aws_ssm_parameter\"` lấy AMI mới nhất từ AWS Systems Manager.",
+      "extensionMd": "Gắn `costWarningMd`: nhớ chạy `terraform destroy` nếu `apply` trên AWS thật.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Quản lý State với `terraform state` CLI & `plan -out`",
+      "promptMd": "Viết các lệnh Terraform để: (1) lưu kế hoạch thực thi vào file nhị phân `tfplan` và áp dụng chính xác file đó (chuẩn CI/CD), (2) liệt kê tất cả tài nguyên đang có trong State, (3) xem chi tiết thuộc tính của `local_file.app_config`, (4) gỡ bỏ một tài nguyên khỏi State mà KHÔNG xóa tài nguyên thật.",
+      "criteria": [
+        "Dùng `terraform plan -out=tfplan` và `terraform apply tfplan`.",
+        "Dùng `terraform state list`, `terraform state show`, `terraform state rm`."
+      ],
+      "hint1": "Khi truyền file `tfplan` vào `terraform apply tfplan`, Terraform không hỏi xác nhận `yes` và đảm bảo chỉ thực hiện đúng những gì đã review.",
+      "hint2": "`terraform state rm <address>` chỉ xóa khỏi `.tfstate`, không đụng tới hạ tầng thật.",
+      "solutionMd": "```bash\nterraform plan -out=tfplan\nterraform apply tfplan\nterraform state list\nterraform state show local_file.app_config\nterraform state rm local_file.app_config\n```",
+      "explanationMd": "Biết thao tác `terraform state` CLI giúp xử lý an toàn khi refactor module hoặc chuyển giao tài nguyên giữa các state file.",
+      "verifyMd": "Sau `terraform state rm`, `terraform state list` không còn `local_file.app_config` nhưng file thật trên đĩa vẫn còn.",
+      "pitfallsMd": "Chạy `terraform state rm` mà quên xóa/chuyển block `resource` trong code `.tf` → lần `apply` sau Terraform sẽ tạo thêm bản sao thứ hai!",
+      "alternativeMd": "Từ Terraform 1.1+, dùng block `moved { from = ... to = ... }` và `removed { ... }` trong code HCL để refactor state an toàn và lưu lịch sử trong Git.",
+      "extensionMd": "Tìm hiểu `terraform import <address> <cloud_id>` (hoặc block `import { ... }` trong TF 1.5+) để đưa tài nguyên tạo tay trước đó vào quản lý bằng Terraform.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Hiểu cơ chế In-place Update vs Force Replacement (`-/+`) trong Terraform",
+      "promptMd": "Trong `terraform plan`, có 3 ký hiệu chính: `+ create`, `~ update in-place`, và `-/+ destroy and then create replacement`.\n1. Cho ví dụ 1 thay đổi trên `aws_instance` gây `~ update in-place` và 1 thay đổi gây `-/+ replacement`.\n2. Giải thích `lifecycle { create_before_destroy = true }` và `prevent_destroy = true` dùng khi nào?",
+      "criteria": [
+        "Phân biệt đúng trường hợp in-place (đổi `tags`) vs replacement (đổi `ami` hoặc `availability_zone`).",
+        "Giải thích đúng 2 meta-arguments trong block `lifecycle`."
+      ],
+      "hint1": "Đổi `ami` hoặc `subnet_id` của EC2 không thể sửa nóng mà bắt buộc phải hủy EC2 cũ tạo EC2 mới (`-/+`).",
+      "hint2": "`create_before_destroy` giảm downtime khi replacement; `prevent_destroy` bảo vệ Database/S3 khỏi bị xóa nhầm.",
+      "solutionMd": "**1. Ví dụ trên `aws_instance`:**\n- `~ update in-place`: Thay đổi `tags` (ví dụ đổi `Name = \"web-v2\"`).\n- `-/+ destroy and then create replacement`: Thay đổi `ami`, `availability_zone`, hoặc `user_data` (mặc định).\n\n**2. `lifecycle` rules:**\n- `create_before_destroy = true`: Tạo tài nguyên mới xong rồi mới xóa tài nguyên cũ (giảm downtime cho web server/ALB).\n- `prevent_destroy = true`: Terraform sẽ **báo lỗi chặn ngay** ở bước `plan`/`destroy` nếu có thao tác định xóa tài nguyên này (dùng cho Production RDS, S3 chứa dữ liệu, KMS Key).",
+      "explanationMd": "Đọc kỹ ký hiệu `-/+` trong `terraform plan` trước khi gõ `yes` là kỹ năng sống còn để không vô tình xóa nhầm server đang chạy Production!",
+      "verifyMd": "Kiểm tra `lifecycle` block trong `terraform validate` hợp lệ.",
+      "pitfallsMd": "Bật `create_before_destroy = true` cho tài nguyên có tên cố định duy nhất (vd S3 bucket name cố định hoặc `local_file` cùng path) sẽ bị lỗi trùng tên!",
+      "alternativeMd": "Dùng `ignore_changes = [tags, ami]` trong `lifecycle` nếu có hệ thống ngoài tự cập nhật tag.",
+      "extensionMd": "Thử đặt `ignore_changes = [content]` trên `local_file` và quan sát `terraform plan` báo `No changes` dù sửa `content`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Dùng `count`, `for_each` và `locals` tạo nhiều tài nguyên linh hoạt",
+      "promptMd": "Dùng `hashicorp/local` provider, viết file `multi-env.tf` sử dụng `locals` và `for_each` (thay vì `count`) trên một `map` gồm 3 môi trường (`dev`, `staging`, `prod` với port lần lượt `3001`, `3002`, `3003`) để tạo 3 file cấu hình `configs/<env>.env` tương ứng và xuất `output` là map tên môi trường → đường dẫn file.",
+      "criteria": [
+        "Dùng `for_each` với `each.key` và `each.value`.",
+        "Xuất `output` dùng `for` expression `{ for k, v in ... : k => v.filename }`."
+      ],
+      "hint1": "Tại sao `for_each` tốt hơn `count`? Nếu xóa phần tử ở giữa danh sách dùng `count`, toàn bộ các phần tử phía sau bị đổi index và bị destroy/recreate!",
+      "hint2": "`for_each = local.envs` giúp khóa State theo key (`[\"dev\"]`, `[\"prod\"]`).",
+      "solutionMd": "```hcl\nlocals {\n  envs = {\n    dev     = 3001\n    staging = 3002\n    prod    = 3003\n  }\n}\n\nresource \"local_file\" \"env_cfg\" {\n  for_each = local.envs\n  filename = \"${path.module}/configs/${each.key}.env\"\n  content  = \"ENV=${each.key}\\nPORT=${each.value}\\n\"\n}\n\noutput \"config_files\" {\n  value = { for k, r in local_file.env_cfg : k => r.filename }\n}\n```\n```bash\nterraform init && terraform apply -auto-approve\nterraform state list\n# local_file.env_cfg[\"dev\"], local_file.env_cfg[\"prod\"], local_file.env_cfg[\"staging\"]\n```",
+      "explanationMd": "`for_each` định danh tài nguyên theo key chuỗi thay vì chỉ số mảng `[0]`, `[1]`, giúp xóa/thêm 1 môi trường không làm ảnh hưởng các môi trường còn lại.",
+      "verifyMd": "Tạo đủ 3 file `configs/dev.env`, `configs/staging.env`, `configs/prod.env`.",
+      "pitfallsMd": "Dùng `count = length(var.env_list)` rồi xóa phần tử đầu tiên làm các phần tử sau bị dịch index và bị Terraform recreate hàng loạt.",
+      "alternativeMd": "Dùng `toset([\"dev\", \"staging\", \"prod\"])` nếu chỉ cần danh sách chuỗi.",
+      "extensionMd": "Xóa dòng `staging = 3002` trong `locals` và chạy `terraform plan` — chỉ có đúng `local_file.env_cfg[\"staging\"]` bị destroy!",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi `Error acquiring the state lock` và `Cycle` trong Terraform",
+      "promptMd": "Hai lỗi phổ biến khi chạy Terraform:\n1. `Error: Error acquiring the state lock: Lock Info: ID: a1b2c3...`\n2. `Error: Cycle: local_file.a, local_file.b`\nGiải thích nguyên nhân từng lỗi và cách xử lý an toàn.",
+      "criteria": [
+        "Giải thích cơ chế State Locking (tránh 2 người chạy `apply` cùng lúc làm hỏng State) và lệnh `force-unlock`.",
+        "Giải thích lỗi phụ thuộc vòng (Circular dependency)."
+      ],
+      "hint1": "Lỗi 1 xảy ra khi 1 tiến trình Terraform khác đang chạy hoặc vừa bị Ctrl+C / tắt mạng đột ngột khi chưa kịp nhả lock.",
+      "hint2": "Lỗi 2 xảy ra khi Resource A tham chiếu tới Resource B và Resource B lại tham chiếu ngược tới Resource A.",
+      "solutionMd": "**Lỗi 1 (`Error acquiring the state lock`):**\n- *Nguyên nhân:* Có một tiến trình Terraform khác đang giữ khóa State, hoặc lần chạy trước bị crash đột ngột chưa kịp giải phóng lock.\n- *Cách sửa:* Kiểm tra chắc chắn **không có ai/CI job nào khác đang chạy `apply`**, sau đó chạy `terraform force-unlock <LOCK_ID>` (chỉ dùng khi thật sự kẹt lock!).\n\n**Lỗi 2 (`Cycle`):**\n- *Nguyên nhân:* Phụ thuộc vòng tròn (vd SG A mở rule từ SG B, đồng thời SG B khai báo inline rule tham chiếu SG A).\n- *Cách sửa:* Tách rule ra tài nguyên riêng (`aws_vpc_security_group_ingress_rule`) hoặc loại bỏ tham chiếu vòng trong code HCL.",
+      "explanationMd": "Hiểu State Lock giúp đội ngũ tránh làm hỏng file `terraform.tfstate` khi nhiều người cùng chạy CI/CD.",
+      "verifyMd": "Sau khi `force-unlock` (hoặc tách resource phá vòng lặp), `terraform plan` chạy lại bình thường.",
+      "pitfallsMd": "Chạy `terraform apply -lock=false` hoặc `force-unlock` bừa bãi trong khi đồng nghiệp đang `apply` thật → hỏng State!",
+      "alternativeMd": "Dùng Remote State trên S3 + Locking (Ngày 52) để quản lý lock tập trung cho cả team.",
+      "extensionMd": "Tìm hiểu file ẩn `.terraform.tfstate.lock.info` khi chạy local.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Thay đổi thủ công trên Console làm lệch State (Configuration Drift)",
+      "promptMd": "Một đồng nghiệp vào AWS Console (hoặc xóa tay file `configs/prod.env` trên đĩa) mà không thông qua Terraform. Khi chạy `terraform plan`, bạn thấy Terraform báo sẽ tạo lại hoặc ghi đè thay đổi đó. Làm sao để (a) đồng bộ lại State với thực tế nếu muốn kiểm tra drift, và (b) nếu giữ thay đổi thủ công đó thì phải làm gì trong code HCL?",
+      "criteria": [
+        "Giải thích `terraform plan -refresh-only` / `terraform apply -refresh-only`.",
+        "Nêu nguyên tắc cập nhật code `.tf` khớp với thay đổi nếu muốn giữ lại."
+      ],
+      "hint1": "Từ Terraform 0.15.4+, lệnh `terraform refresh` cũ được khuyến khích thay bằng `terraform apply -refresh-only` để xem trước diff trước khi cập nhật State.",
+      "hint2": "Chỉ refresh State không thôi là chưa đủ — nếu code `.tf` vẫn giữ giá trị cũ thì lần `plan` sau Terraform vẫn đòi sửa lại!",
+      "solutionMd": "- **(a) Kiểm tra & đồng bộ State theo thực tế:** Chạy `terraform plan -refresh-only` để xem những gì bị sửa tay ngoài Terraform, và `terraform apply -refresh-only` để cập nhật State.\n- **(b) Giữ thay đổi thủ công lâu dài:** Bắt buộc phải cập nhật lại code trong file `.tf` cho khớp với giá trị mới (hoặc thêm `lifecycle { ignore_changes = [...] }` nếu trường đó do hệ thống ngoài quản lý).",
+      "explanationMd": "Configuration Drift là kẻ thù số 1 của IaC; quy tắc vàng là mọi thay đổi hạ tầng phải đi qua Git + Terraform.",
+      "verifyMd": "Sau khi đồng bộ cả code `.tf` và State, `terraform plan` báo `No changes. Your infrastructure matches the configuration.`",
+      "pitfallsMd": "Chỉ chạy `terraform refresh` rồi bỏ mặc code `.tf` lệch với State.",
+      "alternativeMd": "Thiết lập Jenkins job định kỳ mỗi sáng chạy `terraform plan -detailed-exitcode` (exit code 2 = phát hiện drift!) để cảnh báo Slack.",
+      "extensionMd": "Tìm hiểu `terraform plan -detailed-exitcode`: `0` = no changes, `1` = error, `2` = có thay đổi/drift.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Đồng nghiệp lỡ commit file `terraform.tfstate` lên Git Repository",
+      "promptMd": "Khi review PR, bạn phát hiện đồng nghiệp vừa push cả thư mục `.terraform/` và file `terraform.tfstate` (có chứa `db_password` ở dạng plain text) lên Git repo. Bạn xử lý thế nào ngay lập tức và thiết lập `.gitignore` chuẩn ra sao?",
+      "criteria": [
+        "Rotate mật khẩu đã lộ + xóa khỏi lịch sử Git.",
+        "Viết `.gitignore` chuẩn cho Terraform (loại `.terraform/`, `*.tfstate*`, `*.tfvars`, giữ `.terraform.lock.hcl`)."
+      ],
+      "hint1": "File `.terraform.lock.hcl` NÊN commit lên Git để khóa phiên bản provider; còn `.terraform/`, `*.tfstate`, `*.tfstate.backup` thì KHÔNG!",
+      "hint2": "Nếu repo chứa mật khẩu thật trong `tfstate`, phải đổi mật khẩu DB ngay.",
+      "solutionMd": "**1. Xử lý sự cố:**\n- Coi như `db_password` đã bị lộ: **đổi (rotate) mật khẩu DB ngay lập tức**.\n- Xóa `.terraform/` và `terraform.tfstate` khỏi Git tracking (`git rm -r --cached .terraform terraform.tfstate*`) và làm sạch lịch sử Git (`git filter-repo`) nếu cần.\n- Chuyển State lên **Remote Backend (S3)** có mã hóa.\n\n**2. `.gitignore` chuẩn cho Terraform:**\n```gitignore\n.terraform/\n*.tfstate\n*.tfstate.*\ncrash.log\n*.tfvars\n*.tfplan\noverride.tf\n!*.tfvars.example\n```",
+      "explanationMd": "Giữ `.terraform.lock.hcl` trong Git giúp cả team dùng cùng phiên bản provider, còn loại bỏ `*.tfstate` và `.terraform/` tránh lộ secret và nặng repo.",
+      "verifyMd": "`git status` không hiển thị `.terraform/` hay `terraform.tfstate` sau khi thêm `.gitignore`.",
+      "pitfallsMd": "Đưa luôn `.terraform.lock.hcl` vào `.gitignore` (nên giữ lock file trong Git như `package-lock.json`).",
+      "alternativeMd": "Thêm pre-commit hook (`gitleaks` / `terraform_fmt`) chặn commit file `.tfstate`.",
+      "extensionMd": "Cung cấp file `terraform.tfvars.example` (không chứa giá trị thật) để người mới biết cần điền biến gì.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Ngày 50: Sinh bộ cấu hình Multi-Service bằng Terraform `local` Provider",
+      "promptMd": "Viết một project Terraform hoàn chỉnh dùng `hashicorp/local` provider để tự động sinh cấu hình cho 3 microservices (`auth`, `orders`, `payments`) cho 1 môi trường truyền vào qua biến `var.env` (mặc định `dev`, có `validation`). Yêu cầu: (1) dùng `locals` + `for_each` sinh 3 file `services/<env>/<svc>.yaml` chứa port và replicas khác nhau, (2) sinh thêm 1 file tổng hợp `services/<env>/README.md` liệt kê danh sách service đã tạo bằng `templatefile` hoặc vòng `for` trong chuỗi HCL, (3) xuất `output` danh sách đường dẫn file. Chạy thử `init`, `apply`, `destroy` thành công.",
+      "criteria": [
+        "Dùng `for_each`, `validation`, `locals`, `output`.",
+        "Chạy thật `terraform init && terraform apply && terraform destroy` không lỗi."
+      ],
+      "hint1": "Dùng `join(\"\\n\", [for k, v in local.services : \"- ${k}: port ${v.port}\"])` để tạo nội dung `README.md`.",
+      "hint2": "Chạy bằng Docker `hashicorp/terraform:1.9` nếu máy chưa cài sẵn `terraform`.",
+      "solutionMd": "```hcl\nterraform {\n  required_providers {\n    local = { source = \"hashicorp/local\", version = \"~> 2.5\" }\n  }\n}\n\nvariable \"env\" {\n  type    = string\n  default = \"dev\"\n  validation {\n    condition     = contains([\"dev\", \"staging\", \"prod\"], var.env)\n    error_message = \"env phai la dev, staging hoac prod.\"\n  }\n}\n\nlocals {\n  services = {\n    auth     = { port = 8081, replicas = var.env == \"prod\" ? 3 : 1 }\n    orders   = { port = 8082, replicas = var.env == \"prod\" ? 3 : 1 }\n    payments = { port = 8083, replicas = var.env == \"prod\" ? 2 : 1 }\n  }\n}\n\nresource \"local_file\" \"svc_yaml\" {\n  for_each = local.services\n  filename = \"${path.module}/services/${var.env}/${each.key}.yaml\"\n  content  = \"service: ${each.key}\\nenv: ${var.env}\\nport: ${each.value.port}\\nreplicas: ${each.value.replicas}\\n\"\n}\n\nresource \"local_file\" \"summary\" {\n  filename = \"${path.module}/services/${var.env}/README.md\"\n  content  = \"# Services (${var.env})\\n${join(\"\\n\", [for k, v in local.services : \"- ${k}: port=${v.port}, replicas=${v.replicas}\"])}\\n\"\n}\n\noutput \"generated_files\" {\n  value = concat([local_file.summary.filename], [for r in local_file.svc_yaml : r.filename])\n}\n```",
+      "explanationMd": "Kết hợp điều kiện 3 ngôi (`var.env == \"prod\" ? 3 : 1`), `for_each`, `for` expression và `validation` giúp bạn làm chủ cú pháp HCL trước khi áp dụng lên AWS VPC/EC2/EKS.",
+      "verifyMd": "Chạy `terraform apply -auto-approve -var=\"env=prod\"` tạo đủ 4 file với `replicas: 3` cho auth/orders; chạy `terraform destroy -auto-approve -var=\"env=prod\"` xóa sạch cả 4 file.",
+      "pitfallsMd": "Quên truyền cùng `-var=\"env=prod\"` khi chạy `destroy` nếu trước đó apply bằng `prod`.",
+      "alternativeMd": "Tách nội dung YAML ra file `.tftpl` và dùng hàm `templatefile(\"svc.tftpl\", ...)` cho dễ đọc hơn.",
+      "extensionMd": "Thêm biến `docker` provider để khởi chạy 3 container thật tương ứng với 3 service trên.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao Terraform được gọi là công cụ **Declarative** (khai báo trạng thái đích) thay vì **Imperative** (ra lệnh từng bước như Bash/AWS CLI), và điều này mang lại lợi thế gì?",
+      "suggestedAnswerMd": "Với Bash/AWS CLI, nếu script chạy lỗi ở bước thứ 5/10, chạy lại sẽ bị lỗi `AlreadyExists`. Với Terraform Declarative, bạn chỉ mô tả kết quả cuối cùng; Terraform tự đối chiếu `tfstate` để chỉ tạo những gì còn thiếu, sửa những gì bị lệch (idempotent), và `destroy` sạch sẽ theo đúng đồ thị phụ thuộc ngược lại."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi nào bạn nên dùng **Terraform** và khi nào nên dùng **Ansible** trong cùng một dự án?",
+      "suggestedAnswerMd": "Dùng **Terraform** để dựng lớp hạ tầng (VPC, Subnets, Security Groups, EC2, RDS, S3, EKS Cluster) vì Terraform quản lý State và vòng đời tạo/xóa hạ tầng cực tốt. Sau khi có EC2, dùng **Ansible** để cấu hình OS, cài đặt phần mềm, deploy config/service bên trong các máy ảo đó."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tại sao quy tắc sống còn khi làm việc với Terraform là **không bao giờ chỉnh sửa tài nguyên do Terraform quản lý bằng tay trên Web Console**?",
+      "suggestedAnswerMd": "Vì sửa tay tạo ra **Configuration Drift** (hạ tầng thật lệch khỏi code Git và `tfstate`), dẫn đến lần chạy `terraform apply` tiếp theo của đồng nghiệp có thể vô tình ghi đè hoặc xóa mất thay đổi khẩn cấp bạn vừa bấm tay trên Console."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Lệnh Terraform nào bắt buộc phải chạy đầu tiên trong một thư mục dự án mới để tải về các Provider plugins (như `aws`, `local`, `docker`)?",
+      "payload": {
+        "options": ["terraform start", "terraform init", "terraform plan", "terraform download"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`terraform init` khởi tạo thư mục `.terraform/`, tải các provider plugins và cấu hình backend.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "File nào được Terraform tạo ra để lưu trữ ánh xạ giữa các block `resource` trong code HCL và các tài nguyên thực tế đã cấp phát?",
+      "payload": {
+        "options": ["terraform.tfvars", "terraform.tfstate", ".terraform.lock.hcl", "main.tf"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`terraform.tfstate` là file JSON lưu trạng thái thực tế của hạ tầng do Terraform quản lý.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Khi bạn khai báo `sensitive = true` cho một `variable` trong Terraform, giá trị của biến đó sẽ được mã hóa an toàn bên trong file `terraform.tfstate`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! `sensitive = true` chỉ ẩn giá trị khỏi output trên màn hình terminal/CI log, còn trong `terraform.tfstate` nó vẫn được lưu dưới dạng **plain text**.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Sự khác biệt giữa block `resource` và block `data` (Data Source) trong Terraform là gì?",
+      "payload": {
+        "options": [
+          "`resource` dùng cho AWS; `data` dùng cho Docker",
+          "`resource` tạo và quản lý vòng đời (sửa/xóa) tài nguyên; `data` chỉ đọc thông tin tài nguyên đã tồn tại",
+          "`data` tự động xóa tài nguyên khi chạy `terraform destroy`",
+          "Không có sự khác biệt"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Data Source là thao tác chỉ đọc (read-only), không tạo mới và không bị xóa khi `terraform destroy`.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Nếu cùng khai báo giá trị cho biến `region` ở nhiều nơi, nguồn nào có độ ưu tiên **CAO NHẤT** ghi đè tất cả các nguồn còn lại?",
+      "payload": {
+        "options": [
+          "`default` trong `variables.tf`",
+          "Biến môi trường `TF_VAR_region`",
+          "File `terraform.tfvars`",
+          "Cờ dòng lệnh `-var=\"region=us-east-1\"`"
+        ],
+        "correctIndex": 3
+      },
+      "explanationMd": "Thứ tự ưu tiên từ thấp đến cao: `default` < `TF_VAR_*` < `terraform.tfvars` < `*.auto.tfvars` < `-var` / `-var-file`.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong kết quả của `terraform plan`, ký hiệu `-/+` trước tên một tài nguyên có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Cập nhật tại chỗ (in-place) không cần xóa",
+          "Xóa tài nguyên cũ rồi tạo lại tài nguyên mới (Destroy and Recreate)",
+          "Chỉ đọc từ Data Source",
+          "Bỏ qua tài nguyên này"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`-/+` nghĩa là thay đổi thuộc tính bất biến nên Terraform phải hủy tài nguyên cũ và tạo lại mới (cần kiểm tra kỹ để tránh mất dữ liệu!).",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để lưu kế hoạch `plan` vào một file và đảm bảo `terraform apply` chỉ thực thi đúng chính xác những gì đã xem trước (rất chuẩn cho CI/CD), bạn dùng cặp lệnh nào?",
+      "payload": {
+        "options": [
+          "terraform plan > plan.txt && terraform apply",
+          "terraform plan -out=tfplan && terraform apply tfplan",
+          "terraform validate -out=tfplan && terraform apply",
+          "terraform plan --save && terraform apply --saved"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`terraform plan -out=tfplan` lưu kế hoạch nhị phân và `terraform apply tfplan` thực thi đúng kế hoạch đó không cần hỏi lại.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Vì sao khi quản lý danh sách tài nguyên (như 3 môi trường hoặc 3 subnet), `for_each` được khuyến nghị hơn `count`?",
+      "payload": {
+        "options": [
+          "Vì `count` chỉ dùng được tối đa 2 tài nguyên",
+          "Vì `for_each` định danh tài nguyên theo key chuỗi (map/set), nên xóa 1 phần tử giữa danh sách không làm đổi index và không recreate các phần tử sau",
+          "Vì `for_each` chạy nhanh gấp 10 lần",
+          "Vì `count` không dùng được với `resource`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`count` đánh số `[0], [1], [2]`; xóa `[0]` khiến `[1]` biến thành `[0]` và bị Terraform phá đi xây lại.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Để truyền giá trị cho biến Terraform `var.db_name` thông qua biến môi trường của hệ điều hành, tên biến môi trường phải đặt là `______`.",
+      "payload": {
+        "acceptedAnswers": ["TF_VAR_db_name"]
+      },
+      "explanationMd": "Terraform tự động đọc mọi biến môi trường có tiền tố `TF_VAR_` theo đúng tên biến phân biệt hoa thường.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những file/thư mục nào KHÔNG ĐƯỢC commit lên Git repository trong một dự án Terraform chuẩn?",
+      "payload": {
+        "options": [
+          ".terraform/",
+          "terraform.tfstate và terraform.tfstate.backup",
+          ".terraform.lock.hcl",
+          "main.tf"
+        ],
+        "correctIndices": [0, 1]
+      },
+      "explanationMd": "Nên commit `.terraform.lock.hcl` và các file `*.tf`; không commit `.terraform/` (nặng) và `*.tfstate*` (chứa secret).",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Lệnh nào giúp gỡ một tài nguyên ra khỏi sự quản lý của `terraform.tfstate` mà KHÔNG xóa tài nguyên thực tế đó trên Cloud?",
+      "payload": {
+        "options": [
+          "terraform destroy -target=...",
+          "terraform state rm <resource_address>",
+          "terraform untrack <resource_address>",
+          "terraform delete --keep"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`terraform state rm` xóa mục tương ứng khỏi file State trong khi giữ nguyên tài nguyên thật đang chạy.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Khi chạy `terraform apply`, bạn gặp lỗi `Error acquiring the state lock`. Nguyên nhân và bước xử lý an toàn là gì?",
+      "payload": {
+        "options": [
+          "Xóa ngay file `terraform.tfstate` để tạo lại",
+          "Kiểm tra chắc chắn không có tiến trình Terraform nào khác đang chạy, rồi dùng `terraform force-unlock <LOCK_ID>`",
+          "Chạy lại `terraform init -reconfigure`",
+          "Đổi tên thư mục dự án"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "State Lock bảo vệ file State khỏi xung đột ghi đồng thời; chỉ chạy `force-unlock` sau khi xác nhận không có job nào khác đang `apply`.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự quy trình làm việc chuẩn với một dự án Terraform mới:",
+      "payload": {
+        "items": [
+          "Chạy `terraform apply` để triển khai thay đổi",
+          "Chạy `terraform init` để tải providers",
+          "Chạy `terraform plan` để xem trước kế hoạch thay đổi",
+          "Chạy `terraform fmt` và `terraform validate` để kiểm tra định dạng & cú pháp"
+        ],
+        "correctOrder": [
+          "Chạy `terraform init` để tải providers",
+          "Chạy `terraform fmt` và `terraform validate` để kiểm tra định dạng & cú pháp",
+          "Chạy `terraform plan` để xem trước kế hoạch thay đổi",
+          "Chạy `terraform apply` để triển khai thay đổi"
+        ]
+      },
+      "explanationMd": "Init → Format/Validate → Plan → Apply (và Destroy khi dọn dẹp).",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi block/meta-argument HCL với chức năng tương ứng:",
+      "payload": {
+        "pairs": {
+          "resource": "Tạo và quản lý vòng đời một tài nguyên hạ tầng",
+          "data": "Truy vấn thông tin chỉ đọc từ tài nguyên có sẵn",
+          "output": "Xuất giá trị kết quả ra màn hình hoặc cho module khác",
+          "lifecycle": "Tùy chỉnh hành vi tạo/hủy (prevent_destroy, create_before_destroy)"
+        }
+      },
+      "explanationMd": "4 khối cấu trúc cốt lõi trong ngôn ngữ HCL của Terraform.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Thuộc tính `prevent_destroy = true` trong block `lifecycle` có tác dụng gì?",
+      "payload": {
+        "options": [
+          "Tự động tạo bản sao dự phòng trước khi xóa",
+          "Làm Terraform báo lỗi và chặn không cho xóa tài nguyên đó qua `plan`/`apply`/`destroy`",
+          "Chống xóa tài nguyên trên Web Console AWS",
+          "Giúp `terraform destroy` chạy nhanh hơn"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`prevent_destroy = true` bảo vệ các tài nguyên trọng yếu (như Production RDS/S3) khỏi bị xóa nhầm qua Terraform.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "5 lệnh cốt lõi trong vòng đời Terraform Workflow?",
+      "backMd": "1. `terraform init` (tải provider)\n2. `terraform validate` (kiểm tra cú pháp)\n3. `terraform plan` (xem trước thay đổi)\n4. `terraform apply` (thực thi)\n5. `terraform destroy` (xóa toàn bộ)"
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Khác biệt giữa `resource` và `data` trong Terraform?",
+      "backMd": "`resource`: Terraform **tạo, sở hữu, sửa và xóa**.\n`data`: **Chỉ đọc** thông tin tài nguyên có sẵn, không bị xóa khi `destroy`."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Thứ tự ưu tiên giá trị `variable` trong Terraform (thấp → cao)?",
+      "backMd": "`default` < `TF_VAR_*` < `terraform.tfvars` < `*.auto.tfvars` < `-var` / `-var-file`"
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Tại sao `for_each` tốt hơn `count` cho danh sách tài nguyên?",
+      "backMd": "`for_each` định danh theo key chuỗi nên xóa 1 phần tử không làm dịch index và không làm destroy/recreate các phần tử phía sau."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Những file nào cần đưa vào `.gitignore` của Terraform?",
+      "backMd": "`.terraform/`, `*.tfstate`, `*.tfstate.*`, `*.tfvars` (nếu chứa secret), `*.tfplan`. **Giữ lại** `.terraform.lock.hcl` trong Git!"
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Terraform State (`terraform.tfstate`) là gì và tại sao Terraform cần nó?",
+      "answerMd": "`terraform.tfstate` là file JSON lưu ánh xạ giữa các tài nguyên khai báo trong code HCL và ID tài nguyên thực tế trên Cloud/Provider, kèm metadata phụ thuộc. Terraform cần State để biết tài nguyên nào thuộc quyền quản lý của mình, phát hiện thay đổi khi chạy `plan` (tính toán diff), và tối ưu hiệu năng khi kiểm tra hạ tầng lớn."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "So sánh Terraform và Ansible. Có thể dùng cả hai cùng nhau không?",
+      "answerMd": "**Terraform** là công cụ IaC khai báo chuyên về **Provisioning** (tạo VPC, Subnet, EC2, RDS, EKS) với cơ chế quản lý State chặt chẽ. **Ansible** chuyên về **Configuration Management** (cài gói, cấu hình OS, deploy app bên trong server) theo mô hình agentless qua SSH. Trong thực tế thường kết hợp: Terraform tạo hạ tầng xong truyền IP sang Ansible để cấu hình bên trong."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Phân biệt `count` và `for_each` trong Terraform? Khi nào bạn dùng `lifecycle { create_before_destroy = true }`?",
+      "answerMd": "`count` tạo bản sao theo chỉ số nguyên `[0, 1, 2]` — dễ bị lệch index nếu xóa phần tử ở giữa. `for_each` tạo theo `map`/`set` nên ổn định theo key khi thêm/xóa phần tử. Còn `create_before_destroy = true` dùng khi thuộc tính bất biến thay đổi bắt buộc phải thay thế tài nguyên (`-/+`), giúp tạo bản mới xong trước khi xóa bản cũ để giảm downtime."
+    }
+  ],
+  "resources": [
+    {
+      "title": "12 - Terraform Handout (Trang 1–14: Core, State, Workflow, Providers, Variables)",
+      "sourcePath": "NEW handouts + checklists/12 - Terraform Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "12 - Terraform Checklist (Trang 1–6)",
+      "sourcePath": "NEW handouts + checklists/12 - Terraform Checklist.pdf",
+      "resourceType": "checklist"
+    }
+  ]
+}

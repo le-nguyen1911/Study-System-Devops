@@ -1,0 +1,572 @@
+{
+  "dayNumber": 32,
+  "moduleCode": "M09",
+  "title": "Build Tools Java: Maven (pom.xml) & Gradle (build.gradle, gradlew, Testing)",
+  "type": "learn",
+  "week": 5,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hiểu bản chất Build Automation & Artifact là gì (JAR, WAR, ZIP, TAR) và tại sao không dùng IDE để build cho Production.",
+    "Làm chủ quy trình và cấu trúc của **Apache Maven** (`pom.xml`, vòng đời `validate → compile → test → package → verify → install → deploy`, thư mục `target/`, `~/.m2/repository`).",
+    "Làm chủ **Gradle** (`build.gradle`, thư mục `build/`, Gradle Wrapper `gradlew`, khai báo `plugins`, `repositories`, `dependencies`, custom tasks & `dependsOn`, chạy Automated Tests)."
+  ],
+  "prerequisites": [
+    "Hoàn thành Module 1-8: hiểu CLI, Git, biến môi trường và Docker cơ bản."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Build Automation & Artifact là gì?\n**Build** là quá trình chuyển mã nguồn thành sản phẩm có thể chạy/triển khai được gọi là **Artifact** (VD: `.jar` hoặc `.war` cho Java, bundle `.js` cho Frontend, binary cho Go): biên dịch (*compile*) → chạy kiểm thử tự động (*test*) → nén & đóng gói (*package*).\n\n```mermaid\nflowchart LR\n    Src[\"Source Code (src/)\"] --> Comp[\"Compile\"]\n    Comp --> Test[\"Automated Tests (Unit / Integration)\"]\n    Test --> Pkg[\"Package Artifact (.jar / .war)\"]\n    Pkg --> Repo[\"Artifact Repository (Nexus / Maven Central)\"]\n```\n\n---\n\n## 2. Apache Maven (`pom.xml`)\nMaven hoạt động theo triết lý **Convention over Configuration** (cấu trúc chuẩn `src/main/java`, `src/test/java`, đầu ra nằm ở `target/`).\n- **File cấu hình:** `pom.xml` (Project Object Model) khai báo tọa độ GAV: **`groupId`**, **`artifactId`**, **`version`** (VD `1.0.0-SNAPSHOT`).\n- **Các giai đoạn (Lifecycle Phases) chính:**\n  - `mvn clean`: xóa thư mục `target/`.\n  - `mvn compile`: biên dịch mã nguồn.\n  - `mvn test`: chạy unit test.\n  - `mvn package`: đóng gói thành `.jar`/`.war` trong `target/`.\n  - `mvn install`: lưu artifact vào kho local `~/.m2/repository`.\n  - `mvn deploy`: đẩy artifact lên kho từ xa (Nexus / Artifactory).\n\n---\n\n## 3. Gradle (`build.gradle` & `gradlew`)\nGradle linh hoạt và nhanh hơn Maven nhờ **Build Cache**, **Incremental Builds** và file cấu hình viết bằng Groovy/Kotlin DSL (`build.gradle` / `build.gradle.kts`), đầu ra nằm ở `build/libs/`.\n- **Gradle Wrapper (`./gradlew`):** Tự động tải đúng phiên bản Gradle mà dự án yêu cầu — giúp máy CI/CD (Jenkins) hoặc đồng đội build được ngay mà **không cần cài sẵn Gradle trên hệ thống**!\n- **Cấu trúc `build.gradle` cơ bản:**\n```groovy\nplugins {\n    id 'java'\n}\ngroup = 'com.devops'\nversion = '1.0.0'\n\nrepositories {\n    mavenCentral()\n}\ndependencies {\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'\n}\ntest {\n    useJUnitPlatform()\n}\n```\n- **Tasks & `dependsOn`:** Trong Gradle mọi bước đều là Task (VD `build`, `test`, `clean`). Có thể tạo task tùy biến `task myTask` với `dependsOn test` (như `DevOps_Introduction_Gradle_Jenkins` slides 3–15).",
+  "walkthroughMd": "## Walkthrough: Build & Test ứng dụng Java bằng Maven và Gradle trong Docker (không cần cài JDK/Maven lên máy thật)\n\n### Bước 1: Tạo dự án Java Maven tối giản và chạy `mvn test package`\n```bash\nmkdir -p ~/build-day32/src/main/java/com/demo ~/build-day32/src/test/java/com/demo\ncd ~/build-day32\n\ncat <<'EOF' > pom.xml\n<project xmlns=\"http://maven.apache.org/POM/4.0.0\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n  xsi:schemaLocation=\"http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd\">\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.demo</groupId>\n  <artifactId>hello-app</artifactId>\n  <version>1.0.0-SNAPSHOT</version>\n  <properties>\n    <maven.compiler.source>17</maven.compiler.source>\n    <maven.compiler.target>17</maven.compiler.target>\n  </properties>\n</project>\nEOF\n\ncat <<'EOF' > src/main/java/com/demo/App.java\npackage com.demo;\npublic class App {\n    public static void main(String[] args) {\n        System.out.println(\"Hello Maven Artifact!\");\n    }\n}\nEOF\n```\n\n### Bước 2: Chạy Maven build trong container `maven:3.9-eclipse-temurin-17-alpine`\n```bash\ndocker run --rm -v \"$(pwd):/app\" -w /app maven:3.9-eclipse-temurin-17-alpine mvn clean package\nls -lh target/*.jar\n```",
+  "summaryMd": "## Tóm tắt Ngày 32\n- **Build & Artifact:** Đóng gói code qua CLI (`target/` với Maven, `build/libs/` với Gradle) để CI/CD tự động hóa hoàn toàn độc lập với IDE.\n- **Maven:** Dùng `pom.xml` (GAV: `groupId`, `artifactId`, `version`), chạy `mvn clean package` / `test` / `install` / `deploy`.\n- **Gradle:** Nhanh hơn nhờ incremental build & cache; luôn ưu tiên dùng **Gradle Wrapper (`./gradlew`)** để đồng nhất phiên bản Gradle.",
+  "nextDayNoteMd": "Ngày mai (Ngày 33) chúng ta sẽ học **Package Managers cho JavaScript (`npm`, `yarn`, `webpack`)**, công cụ build đa ngôn ngữ và cách đóng gói **Dockerized Artifacts**.",
+  "lab": {
+    "title": "Lab Chính: Khởi tạo & Build ứng dụng Java với Maven Wrapper / Gradle Wrapper trong Docker",
+    "requirementsMd": "- Docker Engine (`maven:3.9-eclipse-temurin-17-alpine`, `gradle:8.7-jdk17-alpine`).",
+    "problemMd": "1. Tạo dự án Maven có `App.java` và `AppTest.java` (JUnit 5), chạy `mvn clean package` và chạy thử file `.jar` sinh ra trong `target/`.\n2. Tạo dự án Gradle (`build.gradle`) có plugin `java` + `application`, khai báo `mainClass = 'com.demo.App'`, thêm custom task `releaseInfo` phụ thuộc `test` (`dependsOn test`), và chạy `gradle clean build releaseInfo`.",
+    "solutionMd": "```bash\nmkdir -p lab32-gradle/src/main/java/com/demo && cd lab32-gradle\ncat <<'EOF' > src/main/java/com/demo/App.java\npackage com.demo;\npublic class App {\n    public static void main(String[] args) {\n        System.out.println(\"Gradle Artifact Running!\");\n    }\n}\nEOF\n\ncat <<'EOF' > build.gradle\nplugins {\n    id 'java'\n    id 'application'\n}\ngroup = 'com.demo'\nversion = '1.0.0'\napplication {\n    mainClass = 'com.demo.App'\n}\ntasks.register('releaseInfo') {\n    dependsOn test\n    doLast {\n        println \"Ready to package version ${project.version}\"\n    }\n}\nEOF\n\ndocker run --rm -v \"$(pwd):/app\" -w /app gradle:8.7-jdk17-alpine gradle clean build releaseInfo\nls -lh build/libs/\ndocker run --rm -v \"$(pwd):/app\" -w /app eclipse-temurin:17-jre-alpine java -cp build/libs/app-1.0.0.jar com.demo.App || \\\n  docker run --rm -v \"$(pwd):/app\" -w /app eclipse-temurin:17-jre-alpine sh -c 'java -cp build/libs/*.jar com.demo.App'\n```",
+    "isVerified": false,
+    "objectiveMd": "Thực hành biên dịch, chạy unit test và đóng gói `.jar` bằng cả Maven và Gradle (kèm custom Gradle task `dependsOn`), kiểm chứng artifact đầu ra.",
+    "verifyMd": "- Maven tạo file `target/*.jar` và JUnit test pass.\n- Gradle chạy `test` trước rồi mới in `releaseInfo` và tạo `build/libs/*.jar`."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Đọc hiểu tọa độ GAV trong pom.xml của Maven",
+      "promptMd": "Viết phần khai báo `pom.xml` cơ bản cho một project tên `payment-service`, thuộc tổ chức `com.fintech`, phiên bản phát triển `1.2.0-SNAPSHOT`, đóng gói kiểu `jar`, sử dụng Java `17`.",
+      "hint1": "Bộ 3 định danh trong Maven gọi là GAV (`groupId`, `artifactId`, `version`).",
+      "hint2": "Hậu tố `-SNAPSHOT` dùng cho bản đang phát triển chưa chốt phát hành.",
+      "solutionMd": "```xml\n<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.fintech</groupId>\n  <artifactId>payment-service</artifactId>\n  <version>1.2.0-SNAPSHOT</version>\n  <packaging>jar</packaging>\n  <properties>\n    <maven.compiler.source>17</maven.compiler.source>\n    <maven.compiler.target>17</maven.compiler.target>\n  </properties>\n</project>\n```",
+      "explanationMd": "Tọa độ GAV giúp Maven và Nexus định danh duy nhất mọi artifact và tải đúng thư viện phụ thuộc từ Maven Central.",
+      "alternativeMd": "Dùng `spring-boot-starter-parent` làm `<parent>` cho dự án Spring Boot.",
+      "extensionMd": "Thêm thẻ `<dependencies>` khai báo JUnit 5.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đủ `groupId`, `artifactId`, `version`, `packaging`, `properties` Java 17."
+      ],
+      "verifyMd": "`pom.xml` hợp lệ XML và khi chạy `mvn package` sẽ sinh file `target/payment-service-1.2.0-SNAPSHOT.jar`.",
+      "pitfallsMd": "Nhầm lẫn giữa `SNAPSHOT` (bản đang dev, có thể ghi đè nhiều lần trên Nexus) và `RELEASE` (bản chốt bất biến)."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Phân biệt các lệnh Maven Lifecycle: clean, test, package, install, deploy",
+      "promptMd": "Giải thích ngắn gọn đầu ra và tác dụng của từng lệnh: `mvn test`, `mvn package`, `mvn install`, `mvn deploy`, và giải thích khi nào trong CI/CD nên dùng `mvn clean package` thay vì `mvn clean install`.",
+      "hint1": "Khi gọi một phase sau (như `package`), Maven tự động chạy tất cả các phase trước nó (`compile`, `test`).",
+      "hint2": "`install` lưu vào `~/.m2/repository` cục bộ trên máy; `deploy` đẩy lên remote Nexus.",
+      "solutionMd": "- `mvn test`: biên dịch và chạy toàn bộ Unit Test trong `src/test/java`.\n- `mvn package`: chạy `compile` + `test` + đóng gói thành `.jar`/`.war` trong `target/`.\n- `mvn install`: chạy `package` + cài artifact vào kho local `~/.m2/repository` để các dự án khác trên **cùng máy** dùng chung.\n- `mvn deploy`: chạy `package` + đẩy artifact lên kho từ xa (**Sonatype Nexus** / Artifactory).\n- **Trong CI/CD:** Nên dùng `mvn clean package` (nếu chỉ build Docker image từ `target/*.jar`) để giữ sạch cache cục bộ của CI runner, và chỉ dùng `mvn deploy` khi muốn lưu trữ artifact lên Nexus.",
+      "explanationMd": "Hiểu chuỗi lifecycle giúp không gõ dư lệnh kiểu `mvn compile test package` (chỉ cần `mvn package` là đủ).",
+      "alternativeMd": "Dùng `mvn -DskipTests package` nếu chỉ muốn bỏ qua chạy test tạm thời (vẫn biên dịch test), nhưng không nên làm vậy trong CI.",
+      "extensionMd": "Tìm hiểu thêm `mvn verify` dùng cho Integration Tests.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích chính xác cả 4 pha.",
+        "Giải thích lý do CI/CD thường dùng `package` (tránh làm phình `~/.m2` trên runner) hoặc `deploy` khi đẩy lên Nexus."
+      ],
+      "verifyMd": "Chạy `mvn clean package` luôn thực thi tuần tự `clean` → `compile` → `test` → `package`.",
+      "pitfallsMd": "Chạy `mvn test package` làm Maven chạy `test` 2 lần!"
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Sử dụng Gradle Wrapper (./gradlew) thay cho gradle hệ thống",
+      "promptMd": "Viết lệnh khởi tạo Gradle Wrapper trong một thư mục dự án Gradle, giải thích 3 file/thư mục được tạo ra (`gradlew`, `gradlew.bat`, `gradle/wrapper/`), và viết lệnh build dự án trên Linux bằng Wrapper.",
+      "hint1": "Phải cấp quyền thực thi `chmod +x gradlew` khi commit lên Git từ Windows để Jenkins Linux chạy được!",
+      "hint2": "Chạy build bằng `./gradlew clean build`.",
+      "solutionMd": "```bash\ngradle wrapper --gradle-version 8.7\ngit update-index --chmod=+x gradlew\n./gradlew clean build\n```\n**Các file sinh ra:**\n- `gradlew`: shell script cho Linux/macOS.\n- `gradlew.bat`: batch script cho Windows.\n- `gradle/wrapper/gradle-wrapper.properties`: chỉ định URL & phiên bản Gradle chính xác của dự án.",
+      "explanationMd": "Gradle Wrapper đảm bảo mọi developer và Jenkins runner build trên cùng một phiên bản Gradle bất kể trên máy cài bản nào (hoặc chưa cài Gradle).",
+      "alternativeMd": "Maven cũng có công cụ tương đương là **Maven Wrapper** (`./mvnw`, tạo bằng `mvn wrapper:wrapper`).",
+      "extensionMd": "Thử đọc nội dung `gradle/wrapper/gradle-wrapper.properties`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Nêu lệnh `gradle wrapper --gradle-version 8.7`.",
+        "Giải thích `gradlew` (Linux/macOS), `gradlew.bat` (Windows), `gradle-wrapper.properties`."
+      ],
+      "verifyMd": "`./gradlew --version` in đúng `Gradle 8.7`.",
+      "pitfallsMd": "Quên commit thư mục `gradle/wrapper/` lên Git hoặc quên quyền `+x` trên `gradlew` khiến Jenkins báo `Permission denied`."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Viết Gradle Task tùy biến với dependsOn và kiểm soát Automated Testing",
+      "promptMd": "Dựa theo `DevOps_Introduction_Gradle_Jenkins` slides 3-15: viết file `build.gradle` khai báo plugin `java`, `repositories { mavenCentral() }`, thêm dependency JUnit 5, cấu hình `test { useJUnitPlatform() }`, và tạo một task tên `prepareDeploy` bắt buộc `test` và `jar` chạy xong trước (`dependsOn`) rồi mới in thông báo sẵn sàng triển khai.",
+      "hint1": "Cú pháp hiện đại: `tasks.register('prepareDeploy') { dependsOn test, jar; doLast { ... } }`.",
+      "hint2": "Code in trong `doLast { ... }` chỉ chạy lúc thực thi task (execution phase), không chạy lúc cấu hình (configuration phase)!",
+      "solutionMd": "```groovy\nplugins {\n    id 'java'\n}\ngroup = 'com.devops'\nversion = '1.0.0'\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'\n}\n\ntasks.named('test') {\n    useJUnitPlatform()\n}\n\ntasks.register('prepareDeploy') {\n    dependsOn test, jar\n    doLast {\n        println \"Artifact ${project.name}-${project.version}.jar passed tests and is ready!\"\n    }\n}\n```",
+      "explanationMd": "`dependsOn` đảm bảo nguyên tắc Fail-Fast: nếu bất kỳ unit test nào lỗi, `prepareDeploy` sẽ không bao giờ chạy.",
+      "alternativeMd": "Dùng `build.dependsOn` hoặc `finalizedBy` tùy nhu cầu.",
+      "extensionMd": "Cấu hình `testLogging { events \"passed\", \"skipped\", \"failed\" }` để log test hiển thị rõ ràng trên Jenkins.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đúng cấu trúc `build.gradle`.",
+        "Task `prepareDeploy` có `dependsOn test, jar` và `doLast`."
+      ],
+      "verifyMd": "`./gradlew prepareDeploy` chạy `compileJava` → `test` → `jar` → `prepareDeploy`.",
+      "pitfallsMd": "Viết `println` trực tiếp ngoài `doLast { ... }` khiến nó in ra ngay cả khi bạn chạy `./gradlew clean`!"
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Build Java Project với Maven trong Multi-stage Dockerfile (Tối ưu Cache Dependencies)",
+      "promptMd": "Viết một `Dockerfile` Multi-stage cho ứng dụng Java Maven: Stage 1 dùng `maven:3.9-eclipse-temurin-17-alpine`, tối ưu build cache bằng cách `COPY pom.xml .` và chạy `mvn dependency:go-offline` TRƯỚC khi `COPY src ./src` và `mvn package -DskipTests`; Stage 2 dùng `eclipse-temurin:17-jre-alpine` chạy non-root user với `app.jar`.",
+      "hint1": "Lệnh `mvn dependency:go-offline` tải sẵn toàn bộ plugin và thư viện trong `pom.xml` vào layer cache.",
+      "hint2": "Copy từ Stage 1 bằng `COPY --from=builder /app/target/*.jar /app/app.jar`.",
+      "solutionMd": "```dockerfile\nFROM maven:3.9-eclipse-temurin-17-alpine AS builder\nWORKDIR /app\nCOPY pom.xml .\nRUN mvn dependency:go-offline -B\nCOPY src ./src\nRUN mvn package -DskipTests -B\n\nFROM eclipse-temurin:17-jre-alpine\nRUN adduser -D -H appuser\nWORKDIR /app\nCOPY --from=builder /app/target/*.jar app.jar\nUSER appuser\nEXPOSE 8080\nENTRYPOINT [\"java\", \"-jar\", \"app.jar\"]\n```",
+      "explanationMd": "Tách `pom.xml` và `dependency:go-offline` giúp các lần sửa code Java sau không phải tải lại hàng trăm MB thư viện Maven Central mỗi khi `docker build`.",
+      "alternativeMd": "Dùng BuildKit cache mount `RUN --mount=type=cache,target=/root/.m2 mvn package` để tái sử dụng `.m2` cache giữa các lần build.",
+      "extensionMd": "Tìm hiểu `jib-maven-plugin` của Google (build Docker image cho Java không cần viết Dockerfile).",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Tách bước `pom.xml` + `mvn dependency:go-offline` trước `COPY src`.",
+        "Stage 2 chỉ dùng JRE (`jre-alpine`) và `USER` non-root."
+      ],
+      "verifyMd": "Image cuối chỉ nặng ~170MB (JRE Alpine) thay vì ~500MB+ (JDK + Maven).",
+      "pitfallsMd": "Dùng image `jdk` thay vì `jre` ở Stage 2, hoặc quên `-B` (`--batch-mode`) khiến log Maven trên CI bị spam thanh tiến trình tải xuống."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Xử lý Automated Testing (Unit Test vs Integration Test) với Maven Failsafe & Surefire",
+      "promptMd": "Trong Maven, plugin `maven-surefire-plugin` chạy **Unit Tests** (`*Test.java`) ở pha `test`, còn **Integration Tests** (`*IT.java`) nên chạy ở pha `verify` để không làm chậm pha `test` nhanh. Hãy giải thích sự khác biệt giữa Unit Test, Integration Test và Smoke Test theo `04 - Build Tools Handout`, và viết lệnh Maven chỉ chạy đến pha `test` vs chạy đủ cả Integration Test (`mvn verify`).",
+      "hint1": "Unit test cô lập từng hàm/class (dùng mock, chạy mili-giây); Integration test kết nối DB/API thật.",
+      "hint2": "Smoke test kiểm tra nhanh các luồng sống còn sau khi deploy.",
+      "solutionMd": "- **Unit Tests:** Kiểm tra từng hàm/class độc lập (mock DB/API), chạy rất nhanh trong mọi lần build (`mvn test` qua `maven-surefire-plugin`).\n- **Integration Tests:** Kiểm tra tương tác giữa nhiều module hoặc với DB/Redis/HTTP thật (`mvn verify` qua `maven-failsafe-plugin` với các file `*IT.java`).\n- **Smoke / Sanity Tests:** Chạy vài kiểm tra cơ bản ngay sau khi triển khai lên môi trường (VD gọi `/health`, kiểm tra đăng nhập) để xác nhận bản deploy không bị lỗi nghiêm trọng.\n```bash\nmvn test     # Chạy Unit tests nhanh\nmvn verify   # Chạy cả Unit tests + Integration tests\n```",
+      "explanationMd": "Tách riêng pha test giúp developer phản hồi nhanh (Fast Feedback) với Unit Test, đồng thời đảm bảo chất lượng tích hợp trước khi phát hành.",
+      "alternativeMd": "Trong Gradle, tạo thêm `sourceSet` hoặc tag JUnit `@Tag(\"integration\")`.",
+      "extensionMd": "Tìm hiểu thư viện `Testcontainers` dùng Docker để chạy Integration Test với PostgreSQL thật ngay trong `mvn verify`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Phân biệt rõ Unit, Integration, Smoke Test.",
+        "Nêu đúng tên 2 plugin Maven (`surefire` và `failsafe`) và lệnh `mvn test` vs `mvn verify`."
+      ],
+      "verifyMd": "`mvn test` chỉ chạy `*Test.java`; `mvn verify` chạy thêm `*IT.java`.",
+      "pitfallsMd": "Trộn lẫn Integration Test cần Database thật vào pha `test`, khiến không build được nếu máy thiếu DB."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Đọc hiểu Fat JAR (Executable Uber-JAR) của Spring Boot vs JAR thư viện thường",
+      "promptMd": "Khi bạn chạy `mvn package` trên một dự án Java thường, `java -jar target/app.jar` báo lỗi `no main manifest attribute, in target/app.jar`. Trong khi đó một dự án Spring Boot (`spring-boot-maven-plugin`) lại tạo ra Fat JAR chạy trực tiếp được bằng `java -jar` (và giữ bản gốc thành `.jar.original`). Hãy giải thích cơ chế của Fat JAR và cấu hình `maven-shade-plugin` / `spring-boot-maven-plugin`.",
+      "hint1": "Thử chạy `jar tf target/app.jar | head` để xem cấu trúc bên trong file JAR.",
+      "hint2": "Với Gradle Spring Boot, task tạo Fat JAR là `bootJar` (tạo ra file không có `-plain.jar`).",
+      "solutionMd": "**Giải thích:**\n- **JAR thường:** Chỉ chứa file `.class` biên dịch từ code của bạn (không chứa thư viện bên thứ 3 và thường không khai báo `Main-Class` trong `META-INF/MANIFEST.MF`).\n- **Fat JAR (Uber-JAR / Executable JAR):** Plugin `spring-boot-maven-plugin` (hoặc `bootJar` trong Gradle) đóng gói toàn bộ mã nguồn của bạn cùng **tất cả thư viện phụ thuộc** (Spring, Jackson, Postgres driver...) vào bên trong một file `.jar` duy nhất (nằm trong `BOOT-INF/lib/`) và gắn `Main-Class: org.springframework.boot.loader.launch.JarLauncher`.\n- Nhờ vậy khi chạy Docker hay VM chỉ cần duy nhất 1 lệnh `java -jar app.jar` mà không cần cấu hình `-cp` dài dòng.",
+      "explanationMd": "Đây cũng là lý do khi copy `.jar` vào Dockerfile của dự án Spring Boot cần chú ý loại trừ file `*-plain.jar` hoặc `*.jar.original`!",
+      "alternativeMd": "Dùng `jar { enabled = false }` trong `build.gradle` để Gradle chỉ xuất duy nhất file `bootJar`.",
+      "extensionMd": "Kiểm tra `Study System/backend/Dockerfile` để xem dự án thực tế đang xử lý file `.jar` như thế nào!",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích vì sao JAR thường thiếu `Main-Class` và không chứa thư viện phụ thuộc.",
+        "Giải thích Fat JAR đóng gói toàn bộ dependency `.jar` vào bên trong `BOOT-INF/lib/`."
+      ],
+      "verifyMd": "`java -jar target/my-app-1.0.0.jar` khởi chạy ứng dụng thành công.",
+      "pitfallsMd": "Viết `COPY target/*.jar app.jar` trong Dockerfile của Spring Boot/Gradle khi trong thư mục có cả `app.jar` và `app-plain.jar`, gây lỗi ghi đè hoặc copy nhầm file!"
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Cấu hình settings.xml (Maven) trỏ về Proxy Repository nội bộ & Tối ưu CI",
+      "promptMd": "Trong doanh nghiệp, các máy build CI (Jenkins) thường bị chặn kết nối trực tiếp ra Maven Central trên Internet hoặc muốn cache chung thư viện tại một **Nexus Proxy Repository** nội bộ. Hãy viết file `~/.m2/settings.xml` cấu hình `<mirror>` chuyển hướng mọi yêu cầu tải thư viện (`*`) về `http://nexus.company.local:8081/repository/maven-public/`.",
+      "hint1": "Có thể truyền file settings riêng trên CI bằng `mvn -s ci-settings.xml package`.",
+      "hint2": "Phần `<servers>` trong `settings.xml` dùng để lưu username/password khi `mvn deploy` lên Nexus (học ở Ngày 34).",
+      "solutionMd": "```xml\n<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\">\n  <mirrors>\n    <mirror>\n      <id>nexus-public</id>\n      <mirrorOf>*</mirrorOf>\n      <url>http://nexus.company.local:8081/repository/maven-public/</url>\n    </mirror>\n  </mirrors>\n</settings>\n```\n**Chạy Maven với file cấu hình chỉ định:**\n```bash\nmvn -s ./settings.xml clean package\n```",
+      "explanationMd": "Trỏ `<mirrorOf>*</mirrorOf>` về Nexus Group Repository giúp tăng tốc độ tải thư viện (cache trong mạng LAN), đảm bảo build vẫn chạy khi Internet/Maven Central gặp sự cố và kiểm soát được nguồn thư viện an toàn.",
+      "alternativeMd": "Trong Gradle, cấu hình `maven { url 'http://nexus.company.local:8081/repository/maven-public/' }` trong `repositories {}`.",
+      "extensionMd": "Tìm hiểu `mvn -o` (offline mode) khi toàn bộ thư viện đã có sẵn trong `~/.m2`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đúng cấu trúc `<settings><mirrors><mirror>...</mirror></mirrors></settings>`.",
+        "Có `<mirrorOf>*</mirrorOf>` và `<url>`."
+      ],
+      "verifyMd": "Log `mvn package` hiển thị `Downloading from nexus-public: http://nexus.company.local:8081/...`.",
+      "pitfallsMd": "Đặt sai `<mirrorOf>` hoặc quên mở quyền firewall từ Jenkins tới cổng `8081` của Nexus."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi 'Permission denied: ./gradlew' khi Jenkins/Linux chạy build từ repo tạo trên Windows",
+      "promptMd": "Developer tạo dự án Gradle bằng IntelliJ trên Windows rồi commit lên Git. Khi Jenkins chạy trên Linux thực hiện bước `./gradlew build`, pipeline báo lỗi:\n```text\n./gradlew: Permission denied\n```\nHãy giải thích nguyên nhân (liên quan tới Git file mode trên Windows) và đưa ra 2 cách khắc phục triệt để.",
+      "hint1": "Kiểm tra quyền file trong Git bằng `git ls-files --stage gradlew` (`100644` là thiếu quyền thực thi; `100755` là có `+x`).",
+      "hint2": "Chạy `git update-index --chmod=+x gradlew` rồi commit & push.",
+      "solutionMd": "**Nguyên nhân:** Hệ thống file trên Windows không dùng chuẩn quyền POSIX (`rwx`), nên khi `gradlew` được tạo và commit từ Windows, Git ghi nhận mode là `100644` (không có quyền thực thi `x`). Khi clone về máy Linux/Jenkins, file không chạy trực tiếp `./gradlew` được.\n\n**2 cách khắc phục:**\n1. **Sửa triệt để trong Git (khuyên dùng):**\n```bash\ngit update-index --chmod=+x gradlew\ngit commit -m \"chore: add executable permission to gradlew\"\ngit push\n```\n2. **Workaround nhanh trong Jenkinsfile:** Gọi thông qua shell `sh 'bash ./gradlew build'` (hoặc `chmod +x gradlew && ./gradlew build`).",
+      "explanationMd": "Đây là lỗi gặp ở hầu hết các dự án Java/Gradle khi developer dùng Windows và CI/CD chạy trên Linux.",
+      "alternativeMd": "Tương tự cho `./mvnw` (Maven Wrapper) và mọi file `.sh` tạo trên Windows.",
+      "extensionMd": "Kiểm tra thêm lỗi CRLF (`\\r\\n` vs `\\n`) bằng file `.gitattributes` đặt `* text=auto eol=lf` cho `*.sh` và `gradlew`.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích Windows NTFS không lưu bit quyền thực thi `+x` nên Git lưu `100644` thay vì `100755`.",
+        "Nêu cách sửa bằng `git update-index --chmod=+x gradlew` (hoặc gọi `bash ./gradlew` tạm thời)."
+      ],
+      "verifyMd": "`git ls-files --stage gradlew` hiển thị `100755` và `./gradlew --version` chạy trực tiếp trên Linux.",
+      "pitfallsMd": "Chỉ chạy `chmod +x gradlew` trên máy Linux tạm thời của Jenkins mà quên sửa trong Git, khiến lần clone mới tiếp theo lại lỗi tiếp!"
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Lỗi 'java.lang.UnsupportedClassVersionError' và 'JAVA_HOME is not set'",
+      "promptMd": "Khi chạy Maven/Gradle trên máy build, bạn gặp 2 lỗi:\n1. `The JAVA_HOME environment variable is not defined correctly`\n2. Build `.jar` thành công bằng JDK 21, nhưng khi copy sang Docker image `eclipse-temurin:17-jre-alpine` để chạy thì báo `UnsupportedClassVersionError: class file version 65.0, this version of the Java Runtime only recognizes class file versions up to 61.0`.\nHãy giải thích và cách khắc phục dứt điểm.",
+      "hint1": "Mỗi bản Java có class file major version (Java 17 = 61, Java 21 = 65).",
+      "hint2": "Dùng `maven.compiler.release` hoặc Gradle `java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }`.",
+      "solutionMd": "**Phân tích & Khắc phục:**\n1. **Lỗi `JAVA_HOME`:** Chưa xuất biến `JAVA_HOME` trỏ tới thư mục gốc của JDK (không phải thư mục `bin/`). Trên Linux: `export JAVA_HOME=$(dirname $(dirname $(readlink -f $(which javac))))`.\n2. **Lỗi `UnsupportedClassVersionError (65.0 vs 61.0)`:** Bạn biên dịch code ra bytecode Java 21 (version 65) nhưng lại chạy trên JRE 17 (chỉ hiểu tới version 61). Phải đồng bộ:\n   - Trong `pom.xml`: đặt `<maven.compiler.release>17</maven.compiler.release>` (hoặc đồng bộ Stage 1 `maven:...-17` với Stage 2 `jre-17`).\n   - Trong `build.gradle`: dùng Java Toolchain:\n```groovy\njava {\n    toolchain {\n        languageVersion = JavaLanguageVersion.of(17)\n    }\n}\n```",
+      "explanationMd": "Đồng bộ phiên bản JDK giữa máy build (Stage 1 / Jenkins) và runtime (Stage 2 / Production) loại bỏ hoàn toàn lỗi lệch bytecode.",
+      "alternativeMd": "Build trực tiếp trong Docker Multi-stage sử dụng cùng một tag version (VD `17-alpine`) cho cả 2 stage.",
+      "extensionMd": "Kiểm tra phiên bản Java đang chạy của cả `java -version` và `mvn -v`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích sự lệch phiên bản biên dịch (JDK 21 = class version 65) và runtime (JRE 17 = max version 61).",
+        "Cách sửa đồng bộ phiên bản Java trong `pom.xml`/`build.gradle` (Toolchain) và `Dockerfile`."
+      ],
+      "verifyMd": "`javap -verbose App.class | grep major` trả về `major version: 61` (Java 17) khớp với `jre-17`.",
+      "pitfallsMd": "Cài đặt Jenkins tool JDK 21 nhưng trong `Dockerfile` runtime lại dùng `jre-17`."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Pipeline Maven/Gradle mất 12 phút mỗi lần chạy vì phải tải lại thư viện từ đầu",
+      "promptMd": "Trên hệ thống CI/CD dùng Docker container làm agent build (mỗi lần build tạo container mới sạch sẽ rồi xóa đi), mỗi lần chạy `mvn package` hoặc `./gradlew build` mất tới 12 phút vì phải tải lại hàng trăm MB thư viện từ Maven Central. Bạn đề xuất giải pháp gì ở cả 2 phía (CI Runner Cache & Artifact Proxy) để rút xuống còn 1-2 phút?",
+      "hint1": "Docker BuildKit hỗ trợ `--mount=type=cache,target=/root/.m2`; Jenkins/GitLab hỗ trợ volume hoặc cache key theo `pom.xml`.",
+      "hint2": "Kết hợp Nexus Proxy trong mạng nội bộ giúp tải thư viện ở tốc độ Gigabit LAN.",
+      "solutionMd": "**Giải pháp 2 lớp rút ngắn thời gian build:**\n1. **Cache trên CI Runner / Docker:**\n   - Gắn Named Volume (hoặc BuildKit cache mount) cho `/root/.m2` (Maven) và `/root/.gradle` (Gradle) giữa các lần chạy build.\n   - Trong `Dockerfile` Multi-stage, tách riêng bước `COPY pom.xml .` + `RUN mvn dependency:go-offline` lên trước `COPY src ./src` để tận dụng Docker layer cache.\n2. **Dựng Proxy Repository nội bộ (Sonatype Nexus):**\n   - Cấu hình `settings.xml` trỏ `<mirrorOf>*</mirrorOf>` về Nexus trong mạng nội bộ. Dù runner trắng tinh chưa có cache, tải từ Nexus LAN vẫn nhanh hơn nhiều lần so với tải từ Maven Central trên Internet.",
+      "explanationMd": "Kết hợp Local Dependency Cache + Internal Nexus Proxy là giải pháp chuẩn công nghiệp cho tốc độ CI/CD.",
+      "alternativeMd": "Bật Gradle Build Cache (`org.gradle.caching=true`) kết hợp Remote Build Cache.",
+      "extensionMd": "Tìm hiểu `mvn -T 1C` (build đa luồng theo số CPU core) để tăng tốc biên dịch các dự án multi-module.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Phía CI Runner: Mount Volume/Cache thư mục `~/.m2/repository` (Maven) hoặc `~/.gradle/caches` (Gradle).",
+        "Phía Hạ tầng: Dựng **Sonatype Nexus Proxy** trong mạng LAN làm mirror."
+      ],
+      "verifyMd": "Build lần 2 trở đi bỏ qua bước tải hàng trăm JAR từ Internet và hoàn tất trong 1-2 phút.",
+      "pitfallsMd": "Không gắn volume cho `/root/.m2` khi chạy Maven trong container Docker của Jenkins."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Đóng gói ứng dụng Java Gradle Multi-stage + Unit Test Gate",
+      "promptMd": "Tổng hợp Ngày 32: Tạo một dự án Java Gradle hoàn chỉnh gồm:\n1. `Calculator.java` (hàm `add(a, b)`) và `App.java` (in kết quả `add(2, 3)`).\n2. `CalculatorTest.java` dùng JUnit 5 kiểm thử `add(2, 3) == 5`.\n3. `build.gradle` cấu hình JUnit 5, xuất Fat/Executable JAR (khai báo `Main-Class` trong `jar { manifest { attributes 'Main-Class': 'com.demo.App' } }`).\n4. `Dockerfile` Multi-stage dùng `gradle:8.7-jdk17-alpine` chạy `gradle clean check jar` (nếu test fail thì Docker build dừng ngay!) và Stage 2 dùng `eclipse-temurin:17-jre-alpine` chạy `java -jar app.jar` dưới user non-root.",
+      "hint1": "Trong Gradle, `gradle check` chạy toàn bộ `test`; chạy `gradle clean check jar` đảm bảo test pass trước khi đóng gói.",
+      "hint2": "Khai báo `jar { manifest { attributes 'Main-Class': 'com.demo.App' } }` giúp chạy được `java -jar` mà không cần thêm plugin ngoài.",
+      "solutionMd": "```bash\nmkdir -p m09-day32-mini/src/{main,test}/java/com/demo && cd m09-day32-mini\n\ncat <<'EOF' > src/main/java/com/demo/Calculator.java\npackage com.demo;\npublic class Calculator {\n    public int add(int a, int b) { return a + b; }\n}\nEOF\n\ncat <<'EOF' > src/main/java/com/demo/App.java\npackage com.demo;\npublic class App {\n    public static void main(String[] args) {\n        System.out.println(\"2 + 3 = \" + new Calculator().add(2, 3));\n    }\n}\nEOF\n\ncat <<'EOF' > src/test/java/com/demo/CalculatorTest.java\npackage com.demo;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.assertEquals;\nclass CalculatorTest {\n    @Test\n    void testAdd() {\n        assertEquals(5, new Calculator().add(2, 3));\n    }\n}\nEOF\n\ncat <<'EOF' > build.gradle\nplugins { id 'java' }\ngroup = 'com.demo'\nversion = '1.0.0'\nrepositories { mavenCentral() }\ndependencies { testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2' }\ntasks.named('test') { useJUnitPlatform() }\njar {\n    manifest { attributes 'Main-Class': 'com.demo.App' }\n}\nEOF\n\ncat <<'EOF' > Dockerfile\nFROM gradle:8.7-jdk17-alpine AS builder\nWORKDIR /app\nCOPY build.gradle .\nCOPY src ./src\nRUN gradle clean check jar --no-daemon\n\nFROM eclipse-temurin:17-jre-alpine\nRUN adduser -D -H appuser\nWORKDIR /app\nCOPY --from=builder /app/build/libs/*.jar app.jar\nUSER appuser\nENTRYPOINT [\"java\", \"-jar\", \"app.jar\"]\nEOF\n\ndocker build -t m09-java-calc:1.0.0 .\ndocker run --rm m09-java-calc:1.0.0\ndocker rmi m09-java-calc:1.0.0\n```",
+      "explanationMd": "Kết hợp Gradle Test Gate (`check`) ngay trong Multi-stage Dockerfile biến quá trình build container thành cổng kiểm soát chất lượng tự động.",
+      "alternativeMd": "Chạy `gradle check` ở bước Jenkins riêng để lấy báo cáo JUnit XML trước khi chạy `docker build`.",
+      "extensionMd": "Thử sửa `assertEquals(6, ...)` rồi chạy `docker build` để kiểm chứng build bị chặn lại ngay lập tức.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Có `Calculator.java`, `CalculatorTest.java`, `build.gradle` (JUnit 5 + Manifest `Main-Class`), `Dockerfile` Multi-stage.",
+        "Test fail phải làm `docker build` fail; Test pass tạo ra image chạy in ra `5`."
+      ],
+      "verifyMd": "`docker run --rm m09-java-calc:1.0.0` in ra `2 + 3 = 5` và image Stage 2 chỉ chứa JRE 17 + file `.jar`.",
+      "pitfallsMd": "Quên `--no-daemon` khi chạy Gradle trong container build tạm thời (Gradle daemon sinh ra trong container build là không cần thiết và tốn RAM)."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Build trên CLI/CI, Không bao giờ ship file build từ Laptop cá nhân",
+      "scenarioMd": "Lập trình viên bấm nút Build trong IntelliJ trên laptop cá nhân rồi gửi file `.jar` qua Zalo/Slack cho Ops deploy lên Production.",
+      "reflectionMd": "Vì sao phải luôn build Artifact qua công cụ dòng lệnh (Maven/Gradle) trên máy chủ CI sạch?",
+      "suggestedAnswerMd": "Laptop cá nhân có thể chứa code chưa commit, cấu hình IDE cục bộ hoặc thư viện cache lệch phiên bản. Build bằng CLI trên CI từ Git commit cụ thể đảm bảo tính lặp lại (reproducible), kiểm chứng automated test bắt buộc và truy xuất nguồn gốc rõ ràng."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Fail Fast với Automated Tests trước khi đóng gói",
+      "scenarioMd": "Để build nhanh, một số người thường xuyên thêm `-DskipTests` hoặc `-x test` vào lệnh build.",
+      "reflectionMd": "Tác hại của việc bỏ qua bước chạy test trong quá trình build là gì?",
+      "suggestedAnswerMd": "Đẩy bug sang môi trường Staging/Production làm chi phí sửa lỗi tăng gấp nhiều lần. Unit test chạy rất nhanh; luôn giữ `test` là bước bắt buộc trước `package`."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Wrapper (./gradlew, ./mvnw) cho tính đồng nhất nhóm",
+      "scenarioMd": "Máy dev cài Gradle 8.7, máy đồng nghiệp cài Gradle 7.5, máy Jenkins cài Gradle 8.0 gây lỗi cú pháp `build.gradle` qua lại.",
+      "reflectionMd": "Gradle/Maven Wrapper giải quyết vấn đề môi trường build như thế nào?",
+      "suggestedAnswerMd": "Wrapper ghim chính xác phiên bản build tool ngay trong Git repo. Mọi người và CI chỉ cần chạy `./gradlew` hoặc `./mvnw` là có đúng phiên bản giống hệt nhau."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "File cấu hình chính của **Apache Maven** và thư mục đầu ra mặc định chứa artifact sau khi build lần lượt là gì?",
+      "payload": {
+        "options": [
+          "build.gradle và build/",
+          "pom.xml và target/",
+          "package.json và dist/",
+          "maven.yml và out/"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Maven dùng `pom.xml` và xuất kết quả vào `target/`; Gradle dùng `build.gradle` và xuất vào `build/`.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Ba thành phần định danh tọa độ của một Artifact trong Maven (viết tắt là GAV) gồm những thẻ nào?",
+      "payload": {
+        "options": [
+          "gitId, appId, version",
+          "groupId, artifactId, version",
+          "globalId, archiveId, variant",
+          "gradleId, authorId, value"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "GAV = `groupId`, `artifactId`, `version`.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Sự khác biệt giữa `mvn install` và `mvn deploy` là gì?",
+      "payload": {
+        "options": [
+          "`install` lưu artifact vào kho local `~/.m2/repository` trên máy hiện tại; `deploy` đẩy artifact lên Remote Repository (như Nexus)",
+          "`deploy` tự động chạy ứng dụng lên Kubernetes",
+          "`install` chỉ biên dịch, không đóng gói",
+          "Hai lệnh hoàn toàn giống nhau"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`install` chỉ phục vụ cục bộ trên máy đó; `deploy` phát hành lên kho dùng chung như Sonatype Nexus.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Đúng hay Sai: Khi bạn chạy `mvn package`, Maven sẽ tự động chạy các phase trước đó bao gồm `compile` và `test` trước khi đóng gói artifact.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Các phase trong Maven Default Lifecycle chạy tuần tự từ đầu cho tới phase được chỉ định.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Lợi ích lớn nhất của việc dùng **Gradle Wrapper (`./gradlew`)** trong dự án là gì?",
+      "payload": {
+        "options": [
+          "Tự động tải và chạy đúng phiên bản Gradle mà dự án quy định, giúp máy dev và CI không cần cài sẵn Gradle đúng bản đó",
+          "Biên dịch code Java thành file `.exe`",
+          "Tự động bỏ qua lỗi unit test",
+          "Thay thế hoàn toàn JDK"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Wrapper đảm bảo tính đồng nhất phiên bản build tool trên mọi máy.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Khi commit file `gradlew` từ máy Windows lên Git, để Jenkins chạy trên Linux không gặp lỗi `Permission denied`, ta thêm quyền thực thi trong Git index bằng lệnh: `git update-index --chmod=______ gradlew`.",
+      "payload": {
+        "acceptedAnswers": [
+          "+x"
+        ]
+      },
+      "explanationMd": "`git update-index --chmod=+x gradlew` đổi mode file trong Git thành `100755`.",
+      "type": "fill",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Chọn TẤT CẢ các yếu tố giúp **Gradle** thường build nhanh hơn Maven trong các dự án lớn:",
+      "payload": {
+        "options": [
+          "Incremental Builds (chỉ biên dịch lại những phần thực sự thay đổi)",
+          "Build Cache (tái sử dụng kết quả task từ các lần build trước)",
+          "Gradle Daemon giữ JVM ấm trong bộ nhớ trên máy dev",
+          "Gradle không cần chạy Java compiler"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Incremental Builds, Build Cache và Daemon giúp Gradle tối ưu thời gian build đáng kể.",
+      "type": "multi",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Ghép mỗi loại kiểm thử tự động với đúng mô tả:",
+      "payload": {
+        "pairs": {
+          "Unit Test": "Kiểm thử từng hàm/class độc lập (mock phụ thuộc, chạy cực nhanh)",
+          "Integration Test": "Kiểm thử sự phối hợp giữa nhiều module hoặc kết nối DB/API thật",
+          "Smoke Test": "Kiểm tra nhanh các chức năng sống còn ngay sau khi deploy"
+        }
+      },
+      "explanationMd": "Phân tầng kiểm thử giúp cân bằng tốc độ phản hồi và độ tin cậy.",
+      "type": "match",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Bạn build file `.jar` bằng JDK 21 nhưng chạy trong Docker container `eclipse-temurin:17-jre-alpine` thì gặp lỗi `UnsupportedClassVersionError: ... 65.0 ... up to 61.0`. Nguyên nhân là gì?",
+      "payload": {
+        "options": [
+          "Bytecode được biên dịch ở phiên bản Java 21 (65.0) cao hơn phiên bản JRE 17 (61.0) đang dùng để chạy",
+          "File `.jar` bị thiếu `pom.xml`",
+          "Container thiếu RAM",
+          "Do chưa chạy `mvn clean`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phải đồng bộ `maven.compiler.release` / Gradle toolchain và runtime JRE về cùng phiên bản Java 17.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Trong `Dockerfile` Multi-stage cho Maven, lệnh nào tải sẵn toàn bộ dependencies từ `pom.xml` vào cache layer trước khi `COPY src`?",
+      "payload": {
+        "options": [
+          "mvn dependency:go-offline -B",
+          "mvn clean -B",
+          "mvn deploy -B",
+          "mvn init"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`mvn dependency:go-offline` tải về mọi dependency và plugin cần thiết của `pom.xml` để lưu vào layer cache.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Sắp xếp đúng thứ tự thực thi của Maven Default Lifecycle:",
+      "payload": {
+        "items": [
+          "package (đóng gói .jar/.war)",
+          "compile (biên dịch source)",
+          "deploy (đẩy lên remote Nexus)",
+          "test (chạy unit tests)"
+        ],
+        "correctOrder": [
+          "compile (biên dịch source)",
+          "test (chạy unit tests)",
+          "package (đóng gói .jar/.war)",
+          "deploy (đẩy lên remote Nexus)"
+        ]
+      },
+      "explanationMd": "Thứ tự chuẩn: `compile` → `test` → `package` → `install` → `deploy`.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Đúng hay Sai: Khi chạy Gradle trong `Dockerfile` (container build dùng một lần rồi hủy), nên thêm cờ `--no-daemon` để tránh tốn RAM cho Gradle Daemon không dùng lại.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Gradle Daemon hữu ích trên máy dev chạy lặp đi lặp lại, còn trong container build dùng 1 lần thì `--no-daemon` tiết kiệm RAM và thoát sạch hơn.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Trong Maven, file cấu hình nào (thường nằm ở `~/.m2/settings.xml`) dùng để khai báo `<mirror>` trỏ toàn bộ yêu cầu tải thư viện về Nexus nội bộ?",
+      "payload": {
+        "options": [
+          "pom.xml",
+          "settings.xml",
+          "maven.cfg",
+          "build.gradle"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`settings.xml` chứa cấu hình môi trường/máy chủ/mirror/credentials (tách riêng khỏi `pom.xml` của dự án).",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Trong `build.gradle`, tại sao logic in hoặc thực thi của một custom task phải đặt bên trong khối `doLast { ... }`?",
+      "payload": {
+        "options": [
+          "Để logic đó chỉ chạy khi task được thực thi (Execution Phase), không tự chạy vô cớ trong Configuration Phase ở mọi lệnh `gradle`",
+          "Vì `doLast` tự động chạy song song nhiều CPU",
+          "Để bỏ qua lỗi biên dịch",
+          "Vì Groovy bắt buộc mọi hàm đều tên `doLast`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Gradle có 3 pha: Initialization → Configuration → Execution; code đặt ngoài `doLast`/`doFirst` sẽ chạy ngay trong pha Configuration ở bất kỳ lệnh nào.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Trong Maven, hậu tố phiên bản `1.0.0-______` biểu thị bản build đang phát triển (chưa chốt phát hành chính thức).",
+      "payload": {
+        "acceptedAnswers": [
+          "SNAPSHOT",
+          "snapshot"
+        ]
+      },
+      "explanationMd": "`-SNAPSHOT` là quy ước của Maven/Gradle/Nexus cho phiên bản đang phát triển có thể cập nhật liên tục.",
+      "type": "fill",
+      "level": "remember"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "Maven vs Gradle (Config & Output)",
+      "back": "Maven: pom.xml (XML), output target/. Gradle: build.gradle (Groovy/Kotlin), output build/libs/."
+    },
+    {
+      "front": "Maven GAV",
+      "back": "groupId + artifactId + version — bộ 3 định danh duy nhất mọi artifact."
+    },
+    {
+      "front": "mvn install vs mvn deploy",
+      "back": "install lưu vào ~/.m2/repository cục bộ; deploy đẩy lên Remote Repository (Nexus)."
+    },
+    {
+      "front": "Gradle Wrapper (./gradlew)",
+      "back": "Script đi kèm repo tự tải đúng phiên bản Gradle quy định; nhớ cấp quyền +x trong Git nếu tạo từ Windows."
+    },
+    {
+      "front": "Fat JAR (Spring Boot)",
+      "back": "Đóng gói cả bytecode app và toàn bộ thư viện phụ thuộc vào 1 file .jar duy nhất để chạy bằng java -jar."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Sự khác biệt giữa Maven và Gradle là gì? Trong dự án mới bạn chọn công cụ nào?",
+      "sampleAnswer": "Maven dùng `pom.xml` (XML) theo chuẩn Convention over Configuration nên rất ổn định, dễ đọc với cấu trúc chuẩn. Gradle dùng Groovy/Kotlin DSL linh hoạt hơn và nhanh hơn đáng kể nhờ Incremental Build, Build Cache và Daemon. Cả hai đều hỗ trợ Wrapper (`./mvnw`, `./gradlew`); thường chọn Gradle cho dự án lớn/multi-module cần tốc độ build nhanh, hoặc Maven nếu team quen chuẩn Spring Boot truyền thống."
+    },
+    {
+      "question": "Vì sao không nên để developer build `.jar` trên IDE cá nhân rồi mang đi deploy Production?",
+      "sampleAnswer": "Mỗi máy dev có cấu hình IDE, biến môi trường và cache thư viện khác nhau; file `.jar` trên laptop có thể chứa code chưa commit hoặc chưa pass toàn bộ test. Build bằng CLI trên CI server từ một commit Git sạch đảm bảo tính tái tạo, kiểm thử tự động và truy xuất nguồn gốc."
+    },
+    {
+      "question": "Làm thế nào để tối ưu tốc độ build Maven/Gradle khi chạy trong Docker hoặc CI/CD?",
+      "sampleAnswer": "Sử dụng Docker cache/volume cho `~/.m2` và `~/.gradle`, tách bước tải dependencies (`pom.xml` + `mvn dependency:go-offline`) trước `COPY src`, bật Gradle Build Cache, và cấu hình Nexus Proxy Repository trong mạng nội bộ làm mirror."
+    }
+  ],
+  "resources": [
+    {
+      "title": "NEW Handouts: 04 - Build Tools & Package Managers (s1-14)",
+      "sourcePath": "NEW handouts + checklists/04 - Build Tools Handout.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "Lesson 9: DevOps Introduction - Gradle & Jenkins (s1-15)",
+      "sourcePath": "Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf",
+      "resourceType": "pdf"
+    }
+  ]
+}

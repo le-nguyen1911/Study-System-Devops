@@ -1,0 +1,586 @@
+{
+  "dayNumber": 58,
+  "moduleCode": "M15",
+  "title": "Mini-Project 1 (2/3): Build Automation (Maven), Nexus Repositories & Docker Multi-Stage",
+  "type": "project",
+  "week": 9,
+  "durationMinutes": 270,
+  "objectives": [
+    "Cấu hình Nexus Repositories chuẩn cho cả **Maven** (`maven-releases`, `maven-snapshots`, `maven-public` Group) và **Docker** (`docker-hosted` port `8082`)",
+    "Cấu hình `pom.xml` (`distributionManagement`) và `~/.m2/settings.xml` để `mvn deploy` đẩy JAR lên Nexus",
+    "Viết `Dockerfile` multi-stage tối ưu (non-root user, layer caching) cho ứng dụng Java Spring Boot kết nối PostgreSQL",
+    "Viết `docker-compose.app.yml` chạy ứng dụng + PostgreSQL và **kiểm chứng thực tế** trên Docker (build image, chạy PostgreSQL, kiểm tra Compose config)"
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 57 (Hạ tầng 3 node & Nexus running)",
+    "Build Tools Maven & Nexus (M09), Docker (M08), Databases (M07)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Toàn bộ thao tác build Maven, chạy PostgreSQL, build `Dockerfile` multi-stage chạy **miễn phí 0 đồng** trên Docker local.",
+  "theoryMd": "## Mục tiêu Phần 2/3 của Mini-Project 1\n\nỞ Phần 1 (Ngày 57), 3 node và container Nexus đã sẵn sàng. Hôm nay ta xây dựng **tầng Build & Artifact**:\n1. Đóng gói mã nguồn Java thành `.jar` bằng Maven và đẩy lên **Nexus Maven Hosted Repository**.\n2. Đóng gói `.jar` thành Docker Image bằng **Multi-stage `Dockerfile`** (giảm kích thước từ ~800MB xuống ~200MB, chạy user non-root) và đẩy lên **Nexus Docker Hosted Registry** (`192.168.56.12:8082`).\n3. Chuẩn bị `docker-compose.app.yml` trên `app-node` dùng biến `${APP_IMAGE}` và PostgreSQL với Named Volume + Healthcheck.\n\n---\n\n## Luồng Artifact trong Phần 2/3\n\n```mermaid\nflowchart LR\n  Src[Source Code + pom.xml] -->|\"mvn test && mvn deploy\"| Jar[\"JAR Artifact (.jar)\"]\n  Jar -->|\"settings.xml auth\"| NexusMvn[\"Nexus Maven Hosted (:8081)\"]\n  Jar -->|\"Multi-stage Dockerfile\"| Img[\"Docker Image (non-root)\"]\n  Img -->|\"docker push\"| NexusDoc[\"Nexus Docker Hosted (:8082)\"]\n  NexusDoc -->|\"docker compose pull\"| AppNode[\"app-node: App + PostgreSQL\"]\n```\n\n---\n\n## Checklist nghiệm thu Ngày 58 (Phần 2/3)\n- [ ] `pom.xml` có `<distributionManagement>` trỏ tới `maven-releases` và `maven-snapshots` trên Nexus.\n- [ ] `~/.m2/settings.xml` chứa credentials `server` khớp `id` trong `pom.xml`.\n- [ ] `Dockerfile` dùng multi-stage (`maven:3.9-eclipse-temurin-21` → `eclipse-temurin:21-jre-alpine`), tạo user `appuser` non-root.\n- [ ] `docker-compose.app.yml` tách secret qua `.env`, có `depends_on` với `condition: service_healthy` cho PostgreSQL.",
+  "walkthroughMd": "## Kiến trúc mẫu từng bước: Maven → Nexus → Docker Multi-Stage\n\n### Bước 1: `pom.xml` (`distributionManagement`)\n```xml\n<distributionManagement>\n  <repository>\n    <id>nexus-releases</id>\n    <url>http://192.168.56.12:8081/repository/maven-releases/</url>\n  </repository>\n  <snapshotRepository>\n    <id>nexus-snapshots</id>\n    <url>http://192.168.56.12:8081/repository/maven-snapshots/</url>\n  </snapshotRepository>\n</distributionManagement>\n```\n\n### Bước 2: `~/.m2/settings.xml`\n```xml\n<settings>\n  <servers>\n    <server>\n      <id>nexus-releases</id>\n      <username>ci-deployer</username>\n      <password>${env.NEXUS_PASS}</password>\n    </server>\n    <server>\n      <id>nexus-snapshots</id>\n      <username>ci-deployer</username>\n      <password>${env.NEXUS_PASS}</password>\n    </server>\n  </servers>\n</settings>\n```\n\n### Bước 3: `Dockerfile` Multi-Stage chuẩn Production\n```dockerfile\nFROM maven:3.9.9-eclipse-temurin-21 AS builder\nWORKDIR /build\nCOPY pom.xml .\nRUN mvn dependency:go-offline -B\nCOPY src ./src\nRUN mvn package -DskipTests -B\n\nFROM eclipse-temurin:21-jre-alpine\nRUN addgroup -S appgrp && adduser -S appuser -G appgrp\nWORKDIR /app\nCOPY --from=builder /build/target/*.jar app.jar\nRUN chown appuser:appgrp /app/app.jar\nUSER appuser\nEXPOSE 8080\nENTRYPOINT [\"java\", \"-jar\", \"/app/app.jar\"]\n```",
+  "summaryMd": "- Đã cấu hình đầy đủ **Maven `pom.xml` + `settings.xml`** để publish artifact (Releases/Snapshots) lên Nexus.\n- Đã tối ưu **Multi-stage `Dockerfile`** (tận dụng cache `go-offline`, image JRE Alpine gọn nhẹ, user non-root).\n- Đã hoàn thiện **`docker-compose.app.yml`** kèm PostgreSQL Healthcheck & Named Volume cho `app-node`.",
+  "nextDayNoteMd": "Ngày mai (Ngày 59 — Phần 3/3), chúng ta kết nối toàn bộ vào **Jenkinsfile CI/CD Pipeline** (Dynamic Versioning + `[ci skip]` + Push Nexus + Deploy `app-node` + Smoke Test) và nghiệm thu trọn vẹn Mini-Project 1!",
+  "lab": {
+    "title": "Lab MP1-02: Kiểm chứng Docker Compose Stack (PostgreSQL + App) & Multi-Stage Build",
+    "objectiveMd": "Hoàn thiện `docker-compose.app.yml` (dùng biến `${APP_IMAGE}`, PostgreSQL 16 với Healthcheck, Named Volume) và chạy kiểm chứng `docker compose config` + khởi chạy kiểm tra sức khỏe PostgreSQL + multi-stage `Dockerfile` trên Docker local.",
+    "requirementsMd": "1. Viết `docker-compose.app.yml` gồm 2 service `postgres` (`postgres:16-alpine`, `healthcheck: pg_isready`, Named Volume `pg_data`) và `app` (`image: ${APP_IMAGE}`, `depends_on: { postgres: { condition: service_healthy } }`, inject `SPRING_DATASOURCE_URL` trỏ về `postgres:5432`).\n2. Chạy `docker compose -f docker-compose.app.yml config` xác nhận cú pháp.\n3. Chạy thử `postgres` service và xác minh `pg_isready` báo `accepting connections`, sau đó dọn sạch với `docker compose down -v`.",
+    "verifyMd": "- `docker compose config` không lỗi.\n- PostgreSQL container chuyển sang trạng thái `healthy` và `pg_isready` thành công.",
+    "solutionMd": "```yaml\n# docker-compose.app.yml\nservices:\n  postgres:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_DB: ${DB_NAME:-shopdb}\n      POSTGRES_USER: ${DB_USER:-shopuser}\n      POSTGRES_PASSWORD: ${DB_PASS:?DB_PASS required}\n    volumes:\n      - pg_data:/var/lib/postgresql/data\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U ${DB_USER:-shopuser} -d ${DB_NAME:-shopdb}\"]\n      interval: 5s\n      timeout: 3s\n      retries: 5\n\n  app:\n    image: ${APP_IMAGE:-nginx:alpine}\n    ports:\n      - \"8080:8080\"\n    environment:\n      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-shopdb}\n      SPRING_DATASOURCE_USERNAME: ${DB_USER:-shopuser}\n      SPRING_DATASOURCE_PASSWORD: ${DB_PASS:?DB_PASS required}\n    depends_on:\n      postgres:\n        condition: service_healthy\n    restart: unless-stopped\n\nvolumes:\n  pg_data:\n```\n```bash\nDB_PASS=secret123 docker compose -f docker-compose.app.yml config\nDB_PASS=secret123 docker compose -f docker-compose.app.yml up -d postgres\ndocker compose -f docker-compose.app.yml ps\ndocker compose -f docker-compose.app.yml down -v\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Phân biệt `maven-releases` vs `maven-snapshots` vs `maven-public` trên Nexus",
+      "promptMd": "Khi thiết lập Nexus Repository Manager cho Mini-Project 1, bạn cần tạo hoặc dùng 3 repo Maven nào? Giải thích vai trò riêng của `maven-releases`, `maven-snapshots`, `maven-central` (Proxy), và `maven-public` (Group).",
+      "criteria": [
+        "Phân biệt đúng Hosted (Releases vs Snapshots), Proxy, và Group."
+      ],
+      "hint1": "Version có đuôi `-SNAPSHOT` (ví dụ `1.0.0-SNAPSHOT`) đang phát triển và cho phép ghi đè; version không có `-SNAPSHOT` (`1.0.0`) là bất biến (immutable).",
+      "hint2": "`maven-public` (Group) gộp cả Proxy + Hosted vào 1 URL duy nhất để developer chỉ cần cấu hình 1 mirror khi tải dependencies.",
+      "solutionMd": "- **`maven-releases` (Hosted):** Lưu các bản build chính thức (`1.0.0`), mặc định **Disable redeploy** (không cho ghi đè cùng số version).\n- **`maven-snapshots` (Hosted):** Lưu các bản build đang phát triển (`1.0.0-SNAPSHOT`), **Allow redeploy** (ghi đè liên tục).\n- **`maven-central` (Proxy):** Cache các thư viện tải từ Maven Central Internet về nội bộ để tăng tốc build và dùng khi mất mạng.\n- **`maven-public` (Group):** Gom 3 repo trên vào 1 URL duy nhất cho bước `mvn dependency:resolve` / tải thư viện.",
+      "explanationMd": "Hiểu 3 loại repo Hosted / Proxy / Group là kiến thức cốt lõi của Module 09 Nexus.",
+      "verifyMd": "Kiểm tra mục *Repositories* trên Nexus UI.",
+      "pitfallsMd": "Cố dùng `mvn deploy` đẩy artifact lên URL của Group repo `maven-public` (Group repo chỉ đọc, không cho `deploy`!).",
+      "alternativeMd": "Tạo thêm Cleanup Policy tự động xóa các bản `-SNAPSHOT` cũ hơn 14 ngày.",
+      "extensionMd": "Viết thẻ `<mirror>` trong `settings.xml` trỏ `*` về `maven-public`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Cấu hình `settings.xml` dùng biến môi trường `${env.NEXUS_PASS}`",
+      "promptMd": "Thay vì ghi cứng mật khẩu Nexus vào file `~/.m2/settings.xml` trong repository, hãy viết đoạn `<servers>` trong `settings.xml` đọc username và password từ biến môi trường của Jenkins (`NEXUS_USER`, `NEXUS_PASS`).",
+      "criteria": [
+        "Dùng đúng cú pháp `${env.NEXUS_USER}` và `${env.NEXUS_PASS}`.",
+        "Khớp `<id>` với `<distributionManagement>` trong `pom.xml`."
+      ],
+      "hint1": "Maven hỗ trợ nội suy biến môi trường bằng tiền tố `env.` bên trong `${...}`.",
+      "hint2": "Nếu `pom.xml` ghi `<id>nexus-releases</id>`, thì `settings.xml` cũng phải có `<server><id>nexus-releases</id>...</server>`.",
+      "solutionMd": "```xml\n<settings>\n  <servers>\n    <server>\n      <id>nexus-releases</id>\n      <username>${env.NEXUS_USER}</username>\n      <password>${env.NEXUS_PASS}</password>\n    </server>\n    <server>\n      <id>nexus-snapshots</id>\n      <username>${env.NEXUS_USER}</username>\n      <password>${env.NEXUS_PASS}</password>\n    </server>\n  </servers>\n</settings>\n```",
+      "explanationMd": "Đọc từ `${env.*}` cho phép Jenkins truyền credentials qua `withCredentials` mà không lưu mật khẩu rõ trên file `settings.xml`.",
+      "verifyMd": "Chạy `mvn help:effective-settings` kiểm tra cấu trúc XML hợp lệ.",
+      "pitfallsMd": "Đặt `<id>` trong `settings.xml` khác với `<id>` trong `pom.xml` dẫn đến lỗi `401 Unauthorized` khi `mvn deploy`.",
+      "alternativeMd": "Dùng plugin **Config File Provider** của Jenkins để quản lý `settings.xml` tập trung trong Jenkins Credentials.",
+      "extensionMd": "Tìm hiểu `mvn --encrypt-password` nếu cần chạy từ máy cá nhân.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Tối ưu Layer Caching trong `Dockerfile` Maven",
+      "promptMd": "Sắp xếp lại 4 lệnh `Dockerfile` dưới đây để khi developer chỉ sửa 1 dòng code Java trong `src/`, Docker không phải tải lại toàn bộ thư viện Maven từ đầu:\n`COPY src ./src`, `COPY pom.xml .`, `RUN mvn package -DskipTests`, `RUN mvn dependency:go-offline -B`.",
+      "criteria": [
+        "Copy `pom.xml` và chạy `go-offline` TRƯỚC khi `COPY src ./src`."
+      ],
+      "hint1": "Docker invalidate build cache ở layer bị thay đổi và tất cả các layer nằm bên dưới nó.",
+      "hint2": "Code `src/` đổi mỗi ngày, còn `pom.xml` ít đổi hơn nhiều.",
+      "solutionMd": "```dockerfile\nCOPY pom.xml .\nRUN mvn dependency:go-offline -B\nCOPY src ./src\nRUN mvn package -DskipTests -B\n```",
+      "explanationMd": "Khi `pom.xml` không đổi, 2 layer đầu dùng lại cache hoàn toàn, giảm thời gian build từ vài phút xuống còn vài giây.",
+      "verifyMd": "Sửa 1 file trong `src/` rồi chạy `docker build` lần 2 thấy dòng `CACHED` ở `RUN mvn dependency:go-offline -B`.",
+      "pitfallsMd": "Viết `COPY . .` ngay đầu file khiến mọi thay đổi nhỏ (kể cả sửa `README.md`) đều làm mất cache tải Maven dependencies!",
+      "alternativeMd": "Dùng BuildKit cache mount: `RUN --mount=type=cache,target=/root/.m2 mvn package -DskipTests`.",
+      "extensionMd": "Tạo thêm file `.dockerignore` loại bỏ `.git`, `target/`, `*.md`.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Tạo User Nexus Least-Privilege cho CI/CD (`ci-deployer`)",
+      "promptMd": "Trong thực tế không dùng tài khoản `admin` của Nexus cho Jenkins pipeline. Hãy mô tả các bước tạo Role và User `ci-deployer` trong Nexus 3 chỉ có quyền đọc/ghi (`add`, `edit`, `read`) lên `maven-releases`, `maven-snapshots`, và `docker-hosted` (không có quyền xóa repo hay sửa cấu hình hệ thống Nexus).",
+      "criteria": [
+        "Tạo Nexus Role với privilege `nx-repository-view-maven2-*` và `nx-repository-view-docker-*`.",
+        "Gán Role cho user `ci-deployer` và kích hoạt Docker Bearer Token Realm."
+      ],
+      "hint1": "Để `docker login` vào Nexus Docker Hosted Repo thành công, BẮT BUỘC phải bật **Docker Bearer Token Realm** trong mục *Security → Realms* của Nexus!",
+      "hint2": "Trong Nexus Privilege, tránh cấp `nx-all` (quyền admin).",
+      "solutionMd": "1. Vào **Security → Realms** → chuyển **Docker Bearer Token Realm** sang cột *Active*.\n2. Vào **Security → Roles → Create role**: đặt tên `ci-deployer-role`, thêm các privileges:\n   - `nx-repository-view-maven2-maven-releases-*` (hoặc `read`, `add`, `edit`)\n   - `nx-repository-view-maven2-maven-snapshots-*`\n   - `nx-repository-view-docker-docker-hosted-*`\n3. Vào **Security → Users → Create local user**: tạo `ci-deployer` và gán `ci-deployer-role`.",
+      "explanationMd": "Tách tài khoản `ci-deployer` và bật Docker Bearer Token Realm là 2 bước bắt buộc để Jenkins push image và JAR lên Nexus an toàn.",
+      "verifyMd": "`docker login 192.168.56.12:8082 -u ci-deployer` trả về `Login Succeeded`.",
+      "pitfallsMd": "Quên bật **Docker Bearer Token Realm** → `docker login` luôn báo lỗi `401 Unauthorized` dù gõ đúng 100% username/password!",
+      "alternativeMd": "Tạo tự động qua Nexus REST API (`/service/rest/v1/security/users`) bằng script Python/Ansible.",
+      "extensionMd": "Tạo thêm user `app-puller` chỉ có quyền `read` trên `docker-hosted` để dùng riêng trên `app-node`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Externalize cấu hình PostgreSQL & Docker Healthcheck trong Compose",
+      "promptMd": "Viết đoạn cấu hình `docker-compose.app.yml` đảm bảo container `app` chỉ khởi động **sau khi** PostgreSQL thực sự sẵn sàng nhận kết nối SQL (không chỉ vừa mới start container), và kiểm tra biến bắt buộc `DB_PASS` (báo lỗi ngay nếu thiếu).",
+      "criteria": [
+        "Dùng `healthcheck:` với `pg_isready` trên `postgres`.",
+        "Dùng `depends_on: { postgres: { condition: service_healthy } }` trên `app`.",
+        "Dùng cú pháp `${DB_PASS:?...}`."
+      ],
+      "hint1": "`depends_on: [postgres]` mặc định chỉ đợi container start, chưa đợi PostgreSQL mở port 5432 xong!",
+      "hint2": "`${DB_PASS:?DB_PASS must be set}` khiến `docker compose up` báo lỗi rõ ràng nếu thiếu `.env`.",
+      "solutionMd": "```yaml\nservices:\n  postgres:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_DB: appdb\n      POSTGRES_USER: appuser\n      POSTGRES_PASSWORD: ${DB_PASS:?DB_PASS must be set}\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U appuser -d appdb\"]\n      interval: 5s\n      timeout: 3s\n      retries: 5\n  app:\n    image: ${APP_IMAGE}\n    depends_on:\n      postgres:\n        condition: service_healthy\n```",
+      "explanationMd": "Kết hợp `healthcheck` + `condition: service_healthy` loại bỏ hoàn toàn lỗi `Connection refused to postgres:5432` lúc boot stack.",
+      "verifyMd": "Đã kiểm chứng chạy `docker compose -f docker-compose.app.yml config` và `up -d postgres` thành công.",
+      "pitfallsMd": "Dùng `pg_isready` thiếu `-U appuser -d appdb` (mặc định nó thử user `root` nên log PostgreSQL báo `FATAL: role \"root\" does not exist`).",
+      "alternativeMd": "Kết hợp cấu hình `restart: on-failure` cho app để tự thử lại nếu DB tạm gián đoạn.",
+      "extensionMd": "Thêm `healthcheck` cho cả container `app` dùng `curl -sf http://localhost:8080/actuator/health`.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Thiết lập Nexus Cleanup Policy & Compact Blob Store",
+      "promptMd": "Sau 3 tháng chạy CI/CD, ổ đĩa `/opt/nexus-data` trên `nexus-node` tăng lên 45GB do chứa hàng trăm Docker image cũ và SNAPSHOT JAR. Trình bày 2 bước cấu hình tự động trên Nexus để giải phóng dung lượng đĩa thật sự.",
+      "criteria": [
+        "Bước 1: Tạo **Cleanup Policy** xóa component cũ (soft-delete).",
+        "Bước 2: Tạo **Admin - Compact blob store** Task chạy định kỳ (hard-delete giải phóng ổ đĩa)."
+      ],
+      "hint1": "Cleanup Policy trong Nexus chỉ đánh dấu xóa (soft-delete), **chưa giải phóng dung lượng ổ đĩa** ngay!",
+      "hint2": "Phải chạy thêm Scheduled Task **Admin - Compact blob store** (và **Docker - Delete unused manifests and images** cho Docker).",
+      "solutionMd": "1. **Tạo Cleanup Policy** (*Repository → Cleanup Policies*): thiết lập tiêu chí ví dụ *Published before: 14 days* (cho `maven-snapshots` hoặc `docker-hosted`) và gắn vào Repository tương ứng.\n2. **Tạo Scheduled Tasks** (*System → Tasks*):\n   - Chạy **Docker - Delete unused manifests and images** (xóa layer Docker mồ côi).\n   - Chạy **Admin - Compact blob store** định kỳ hằng tuần để xóa vật lý các blob đã đánh dấu xóa và trả lại dung lượng trống cho Linux.",
+      "explanationMd": "Đây là kiến thức vận hành Nexus thực tế quan trọng trong `06 - Nexus Checklist`.",
+      "verifyMd": "`df -h /opt/nexus-data` giảm dung lượng sau khi Task Compact hoàn thành.",
+      "pitfallsMd": "Chỉ tạo Cleanup Policy rồi thắc mắc tại sao ổ cứng vẫn đầy 100% (vì quên chạy Task Compact blob store!).",
+      "alternativeMd": "Giữ lại ít nhất N tag Docker mới nhất bằng script gọi Nexus REST API `/service/rest/v1/components`.",
+      "extensionMd": "Viết script Python kiểm tra dung lượng `/opt/nexus-data` và cảnh báo nếu > 80%.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Xây dựng Docker Multi-Stage cho App Frontend (Node.js/React) phục vụ qua Nginx",
+      "promptMd": "Nếu Mini-Project 1 có thêm một Frontend React/Vite (như giao diện web), hãy viết `Dockerfile` 2 stage: Stage 1 dùng `node:20-alpine` chạy `npm ci && npm run build` tạo thư mục `dist/`, Stage 2 dùng `nginxinc/nginx-unprivileged:1.27-alpine` (non-root port `8080`) copy `dist/` vào `/usr/share/nginx/html` và cấu hình fallback SPA `try_files $uri /index.html;`.",
+      "criteria": [
+        "Stage 1 build bằng `npm ci` + `npm run build`.",
+        "Stage 2 chạy Nginx non-root (`nginxinc/nginx-unprivileged`), image cuối không chứa `node_modules`."
+      ],
+      "hint1": "`nginxinc/nginx-unprivileged` lắng nghe mặc định ở port `8080` thay vì `80` (vì non-root không bind port < 1024).",
+      "hint2": "Copy `package*.json` trước `npm ci`, rồi mới `COPY . .`.",
+      "solutionMd": "```dockerfile\nFROM node:20-alpine AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\n\nFROM nginxinc/nginx-unprivileged:1.27-alpine\nCOPY --from=build /app/dist /usr/share/nginx/html\nEXPOSE 8080\nCMD [\"nginx\", \"-g\", \"daemon off;\"]\n```",
+      "explanationMd": "Image kết quả chỉ ~45MB (thay vì ~1.1GB nếu giữ Node.js + `node_modules`) và chạy hoàn toàn bằng non-root user.",
+      "verifyMd": "Kiểm tra `docker images` kích thước < 60MB và `docker exec <c> id` không phải `uid=0(root)`.",
+      "pitfallsMd": "Dùng `nginx:alpine` thường kèm `USER nginx` ở port `80` → lỗi `bind() to 0.0.0.0:80 failed (13: Permission denied)`.",
+      "alternativeMd": "Truyền thêm file `nginx.conf` có `try_files $uri $uri/ /index.html;` cho React Router.",
+      "extensionMd": "Thêm `HEALTHCHECK CMD wget -qO- http://localhost:8080/ || exit 1`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Viết Script Python kiểm tra Nexus REST API trước khi Build",
+      "promptMd": "Viết script Python `check_nexus.py` kiểm tra Nexus Server tại `NEXUS_URL` (mặc định `http://192.168.56.12:8081`): (1) gọi `/service/rest/v1/status` xác nhận HTTP 200 (server sẵn sàng phục vụ đọc/ghi), (2) gọi `/service/rest/v1/repositories` xác minh tồn tại đủ 3 repo `maven-releases`, `maven-snapshots`, `docker-hosted`. Trả exit code `1` nếu thiếu.",
+      "criteria": [
+        "Gọi đúng endpoint Nexus REST API v1.",
+        "Kiểm tra đủ 3 tên repo và trả exit code chuẩn."
+      ],
+      "hint1": "Endpoint `/service/rest/v1/status` trả HTTP `200` khi Nexus sẵn sàng nhận request; `/service/rest/v1/status/writable` kiểm tra thêm quyền ghi.",
+      "hint2": "Dùng `urllib.request` có sẵn trong Python standard library để không cần cài gói ngoài.",
+      "solutionMd": "```python\n#!/usr/bin/env python3\nimport json\nimport os\nimport sys\nimport urllib.request\n\nNEXUS_URL = os.getenv(\"NEXUS_URL\", \"http://192.168.56.12:8081\")\nREQUIRED = {\"maven-releases\", \"maven-snapshots\", \"docker-hosted\"}\n\nwith urllib.request.urlopen(f\"{NEXUS_URL}/service/rest/v1/status/writable\", timeout=5) as r:\n    if r.status != 200:\n        print(\"Nexus not writable!\")\n        sys.exit(1)\n\nwith urllib.request.urlopen(f\"{NEXUS_URL}/service/rest/v1/repositories\", timeout=5) as r:\n    repos = {item[\"name\"] for item in json.loads(r.read().decode(\"utf-8\"))}\n\nmissing = REQUIRED - repos\nif missing:\n    print(\"Thieu repositories tren Nexus:\", missing)\n    sys.exit(1)\nprint(\"Nexus OK! Du repositories:\", sorted(REQUIRED))\n```",
+      "explanationMd": "Dùng API `/service/rest/v1/status/writable` giúp Jenkins kiểm tra Nexus không bị khóa Read-Only do đầy ổ cứng trước khi chạy build.",
+      "verifyMd": "Chạy `python3 -m py_compile check_nexus.py` hợp lệ.",
+      "pitfallsMd": "Quên kiểm tra `/status/writable` (khi ổ cứng Nexus còn trống < 4GB, Nexus tự chuyển sang Read-Only và từ chối mọi `mvn deploy` / `docker push`!).",
+      "alternativeMd": "Thêm Basic Auth nếu Anonymous access trên Nexus đã bị tắt.",
+      "extensionMd": "Mở rộng script gọi API kiểm tra có artifact mới nhất sau khi build xong.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: `mvn deploy` báo lỗi `400 Bad Request` hoặc `401 Unauthorized` lên Nexus",
+      "promptMd": "Khi chạy `mvn deploy` lên Nexus, developer gặp luân phiên 2 lỗi:\n1. `Failed to deploy artifacts: Could not transfer artifact ... status code: 401, reason phrase: Unauthorized`\n2. `status code: 400, reason phrase: Repository does not allow updating assets: maven-releases`\n\nGiải thích nguyên nhân và cách sửa cả 2 lỗi.",
+      "criteria": [
+        "Lỗi 1: sai `<id>` giữa `pom.xml` và `settings.xml`, hoặc sai user/pass.",
+        "Lỗi 2: cố `mvn deploy` lại một version release đã tồn tại (không phải `-SNAPSHOT`)."
+      ],
+      "hint1": "Maven so khớp `<repository><id>` trong `pom.xml` với `<server><id>` trong `settings.xml`.",
+      "hint2": "`maven-releases` có Deployment policy mặc định là `Disable redeploy` (không cho ghi đè bản release cũ!).",
+      "solutionMd": "**Lỗi 1 (`401 Unauthorized`):**\n- *Nguyên nhân:* `<id>` trong `pom.xml` (`<distributionManagement>`) không khớp `<id>` trong `~/.m2/settings.xml`, hoặc biến môi trường `${env.NEXUS_PASS}` bị rỗng / sai mật khẩu.\n- *Cách sửa:* Đối chiếu 2 `<id>` giống hệt nhau và kiểm tra biến môi trường trước khi chạy `mvn deploy`.\n\n**Lỗi 2 (`400 Bad Request: Repository does not allow updating assets`):**\n- *Nguyên nhân:* Bạn đang chạy `mvn deploy` phiên bản không phải `-SNAPSHOT` (ví dụ `1.0.0`) lần thứ 2 lên `maven-releases` (vốn bật *Disable redeploy*).\n- *Cách sửa:* Tăng số version (ví dụ `1.0.1` bằng Dynamic Versioning ở Ngày 59) trước khi build & deploy, hoặc dùng `-SNAPSHOT` cho bản phát triển.",
+      "explanationMd": "Không cho phép ghi đè release artifact (`Disable redeploy`) là nguyên tắc đảm bảo tính bất biến (immutability) của build artifact.",
+      "verifyMd": "Sau khi tăng version lên `1.0.1`, `mvn deploy` trả về HTTP `201 Created`.",
+      "pitfallsMd": "Đổi `maven-releases` sang `Allow redeploy` (làm mất tính toàn vẹn phiên bản — cùng tag `1.0.0` hôm nay khác hôm qua!).",
+      "alternativeMd": "Dùng Jenkins Dynamic Versioning tự động tăng patch version ở mỗi lần build nhánh `main`.",
+      "extensionMd": "Kiểm tra tương tự với lỗi `405 Method Not Allowed` (xảy ra khi trỏ nhầm `<url>` vào Group repo `maven-public` thay vì Hosted repo `maven-releases`!).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: `docker push 192.168.56.12:8082/my-app:1.0` báo `http: server gave HTTP response to HTTPS client` hoặc `manifest unknown`",
+      "promptMd": "Trên `ci-node`, khi chạy `docker login 192.168.56.12:8082` và `docker push`, gặp lỗi:\n`Get \"https://192.168.56.12:8082/v2/\": http: server gave HTTP response to HTTPS client`\nVà sau khi sửa xong, trên `app-node` chạy `docker compose pull` lại báo `denied: requested access to the resource is denied`. Tìm nguyên nhân của cả 2 lỗi.",
+      "criteria": [
+        "Lỗi 1: thiếu `insecure-registries` trong `/etc/docker/daemon.json` hoặc chưa restart Docker.",
+        "Lỗi 2: `app-node` chưa `docker login 192.168.56.12:8082` (nếu tắt Anonymous Pull) hoặc sai tên repo/tag."
+      ],
+      "hint1": "Docker mặc định luôn gọi `HTTPS` trừ khi registry nằm trong `insecure-registries`.",
+      "hint2": "Nexus Docker repo mặc định tắt Anonymous Pull trừ khi bật hoặc `docker login` trên `app-node`.",
+      "solutionMd": "**Lỗi 1 (`http: server gave HTTP response to HTTPS client`):**\n- *Nguyên nhân:* Docker client cố kết nối HTTPS vào cổng HTTP `8082` của Nexus.\n- *Cách sửa:* Thêm `\"insecure-registries\": [\"192.168.56.12:8082\"]` vào `/etc/docker/daemon.json` và chạy `sudo systemctl restart docker`.\n\n**Lỗi 2 (`requested access to the resource is denied` trên `app-node`):**\n- *Nguyên nhân:* `app-node` chưa chạy `docker login 192.168.56.12:8082` trước khi `docker compose pull` (hoặc chưa bật *Allow anonymous docker pull* / Docker Bearer Token Realm trên Nexus).\n- *Cách sửa:* Thêm bước `docker login` với tài khoản `app-puller` (chỉ đọc) vào script deploy trên `app-node`.",
+      "explanationMd": "Chú ý cả 2 chiều `push` (trên `ci-node`) và `pull` (trên `app-node`) đều cần cấu hình `daemon.json` và xác thực Nexus.",
+      "verifyMd": "`docker pull 192.168.56.12:8082/my-app:1.0` trên `app-node` tải về thành công.",
+      "pitfallsMd": "Sửa `/etc/docker/daemon.json` xong nhưng quên `systemctl restart docker`.",
+      "alternativeMd": "Bật *Allow anonymous docker pull* trên repo `docker-hosted` nếu mạng nội bộ hoàn toàn tin cậy (nhưng vẫn nên dùng user `app-puller`).",
+      "extensionMd": "Kiểm tra `docker info` xem mục `Insecure Registries:` đã liệt kê đúng IP:Port chưa.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Đẩy cả JAR lên Nexus Maven Repo lẫn Docker Image lên Nexus Docker Repo — có thừa không?",
+      "promptMd": "Một kỹ sư mới hỏi: \"Trong Mini-Project 1, tại sao chúng ta vừa chạy `mvn deploy` đẩy file `.jar` lên Nexus Maven Repo, lại vừa build `Dockerfile` đẩy Docker Image lên Nexus Docker Repo? Chỉ đẩy Docker Image thôi có được không?\" Hãy giải thích trường hợp nào cần cả hai và trường hợp nào chỉ cần Docker Image.",
+      "criteria": [
+        "Giải thích rõ trường hợp tái sử dụng thư viện SDK/Shared Library (cần Maven Repo) vs ứng dụng đầu cuối (Docker Image).",
+        "Giải thích lưu trữ JAR phục vụ kiểm toán/rollback hoặc chạy trên VM không dùng Docker."
+      ],
+      "hint1": "Nếu dự án có module thư viện dùng chung (`common-utils.jar`) cho nhiều microservice khác import qua `pom.xml`, bạn BẮT BUỘC phải có Maven Repo!",
+      "hint2": "Nếu chỉ là 1 microservice độc lập chạy bằng Docker, bạn vẫn có thể đẩy chỉ Docker image để tiết kiệm thời gian, nhưng giữ cả 2 giúp quen mô hình Nexus đa định dạng.",
+      "solutionMd": "- **Khi nào CẦN cả hai:** (1) Khi repo đó là thư viện/SDK dùng chung (`common-lib.jar`) để các dịch vụ khác khai báo `<dependency>` trong `pom.xml` tải về; (2) Khi có môi trường chạy trực tiếp `.jar` trên VM (như bài Cloud Droplet M11) song song với môi trường chạy Docker; (3) Khi cần lưu trữ artifact nguồn đã ký (signed JAR) để quét bảo mật / kiểm toán độc lập với base OS image.\n- **Khi nào chỉ cần Docker Image:** Với microservice độc lập chỉ triển khai qua container, thực tế nhiều đội chỉ đẩy Docker image lên Registry (và dùng Nexus Proxy `maven-public` để cache thư viện khi build).",
+      "explanationMd": "Phân biệt rõ **Library Artifact (JAR/npm package)** và **Deployable Container Image** giúp thiết kế pipeline CI/CD tinh gọn đúng nhu cầu.",
+      "verifyMd": "Lập luận nêu rõ cả vai trò của Maven Proxy/Hosted và Docker Hosted.",
+      "pitfallsMd": "Bỏ luôn cả `maven-public` Proxy khiến mỗi lần build Maven trong Docker phải tải hàng trăm MB từ Internet.",
+      "alternativeMd": "Kết hợp Maven Proxy cache trong Nexus để tăng tốc `docker build`.",
+      "extensionMd": "Cấu hình `ARG MAVEN_SETTINGS` trong Dockerfile để stage builder kéo dependency qua Nexus Proxy `maven-public`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project 1 (Checkpoint Ngày 58): Kiểm chứng Stack Compose + Script Validate Artifact",
+      "promptMd": "Viết script Bash `verify_mp1_part2.sh` tự động kiểm tra bộ cấu hình Phần 2 của Mini-Project 1: (1) xác nhận tồn tại `Dockerfile`, `pom.xml`, `settings.xml`, `docker-compose.app.yml`, (2) kiểm tra `docker-compose.app.yml` hợp lệ bằng `docker compose config`, (3) kiểm tra `Dockerfile` có từ khóa `USER` (non-root) và nhiều hơn 1 dòng `FROM` (multi-stage).",
+      "criteria": [
+        "Kiểm tra đủ 4 file.",
+        "Kiểm tra multi-stage (`grep -c '^FROM' >= 2`) và non-root (`grep -q '^USER'`)."
+      ],
+      "hint1": "`grep -c '^FROM ' Dockerfile` đếm số stage trong `Dockerfile`.",
+      "hint2": "Truyền biến giả `DB_PASS=dummy APP_IMAGE=nginx:alpine` khi chạy `docker compose config`.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nfor f in Dockerfile pom.xml settings.xml docker-compose.app.yml; do\n  test -f \"$f\" || { echo \"MISSING: $f\"; exit 1; }\ndone\n\nSTAGES=$(grep -c '^FROM ' Dockerfile)\n[ \"$STAGES\" -ge 2 ] || { echo \"Dockerfile phai la multi-stage!\"; exit 1; }\ngrep -q '^USER ' Dockerfile || { echo \"Dockerfile phai chay non-root USER!\"; exit 1; }\n\nDB_PASS=test123 APP_IMAGE=nginx:alpine docker compose -f docker-compose.app.yml config >/dev/null\necho \"Mini-Project 1 Part 2 VERIFIED! (stages=$STAGES)\"\n```",
+      "explanationMd": "Tự động kiểm tra tiêu chuẩn Rubric (multi-stage, non-root, valid Compose) trước khi bước sang Phần 3 tích hợp Jenkins.",
+      "verifyMd": "Chạy `bash verify_mp1_part2.sh` in `Mini-Project 1 Part 2 VERIFIED!`.",
+      "pitfallsMd": "Quên truyền `DB_PASS` khi chạy `docker compose config` (sẽ fail ở cú pháp `${DB_PASS:?...}`).",
+      "alternativeMd": "Dùng thêm `hadolint` để kiểm tra best practices của `Dockerfile`.",
+      "extensionMd": "Thêm bước `docker build --target builder` để kiểm thử riêng stage build.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao trong `Dockerfile` ta luôn tách `COPY pom.xml` + `mvn dependency:go-offline` ra trước `COPY src ./src`?",
+      "suggestedAnswerMd": "Để tận dụng tối đa cơ chế **Layer Caching** của Docker: thư viện trong `pom.xml` ít thay đổi, còn source code thay đổi liên tục. Tách riêng giúp các lần build trên Jenkins chỉ mất vài giây thay vì tải lại hàng trăm MB dependencies mỗi lần."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Tại sao Artifact Release (`1.0.0`) trên Nexus mặc định không cho phép ghi đè (*Disable redeploy*)?",
+      "suggestedAnswerMd": "Để đảm bảo **Immutability (Tính bất biến)** và khả năng truy vết: nếu bản `1.0.0` đã chạy trên Production bị ghi đè âm thầm bởi code khác mà vẫn giữ số `1.0.0`, bạn sẽ không thể biết chính xác mã nguồn nào đang chạy và không thể rollback tin cậy."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Vì sao luôn phải tách mật khẩu Database (`DB_PASS`) ra khỏi `docker-compose.yml` và dùng `condition: service_healthy`?",
+      "suggestedAnswerMd": "Tách `DB_PASS` giúp không commit secret vào Git; còn `condition: service_healthy` giúp container ứng dụng chờ PostgreSQL sẵn sàng chấp nhận truy vấn SQL thực sự thay vì crash liên tục vài lần đầu lúc khởi động."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong Sonatype Nexus, loại Repository nào gộp chung cả `maven-releases`, `maven-snapshots` và `maven-central` (Proxy) thành một URL duy nhất để tải thư viện?",
+      "payload": {
+        "options": ["Hosted Repository", "Proxy Repository", "Group Repository (`maven-public`)", "Snapshot Repository"],
+        "correctIndex": 2
+      },
+      "explanationMd": "Group Repository gộp nhiều repo thành 1 điểm truy cập chỉ đọc duy nhất.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Điều gì xảy ra nếu bạn cấu hình `<distributionManagement>` trong `pom.xml` trỏ URL tới Group Repository `maven-public` rồi chạy `mvn deploy`?",
+      "payload": {
+        "options": [
+          "Deploy thành công vào cả Releases và Snapshots",
+          "Thất bại (405 Method Not Allowed) vì Group Repository chỉ hỗ trợ đọc, không cho phép deploy/upload",
+          "Tự động tạo repo mới",
+          "Chỉ cảnh báo rồi bỏ qua"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`mvn deploy` bắt buộc phải trỏ tới Hosted Repository (`maven-releases` hoặc `maven-snapshots`).",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Khi tạo Cleanup Policy trên Nexus để xóa các Docker image cũ, dung lượng ổ đĩa trên máy chủ Linux sẽ được giải phóng ngay lập tức.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Cleanup Policy chỉ đánh dấu xóa (soft-delete). Phải chạy thêm task **Docker - Delete unused manifests** và **Admin - Compact blob store** mới thu hồi dung lượng ổ đĩa thật.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong `settings.xml` của Maven, cú pháp nào dùng để đọc mật khẩu từ biến môi trường hệ thống `NEXUS_PASS`?",
+      "payload": {
+        "options": ["$NEXUS_PASS", "${NEXUS_PASS}", "${env.NEXUS_PASS}", "{{ NEXUS_PASS }}"],
+        "correctIndex": 2
+      },
+      "explanationMd": "Maven dùng tiền tố `env.` bên trong `${...}` để tham chiếu biến môi trường.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Cài đặt bảo mật nào trong Nexus bắt buộc phải bật (chuyển sang Active) thì `docker login` vào Nexus Docker Hosted Repo mới thành công?",
+      "payload": {
+        "options": [
+          "Anonymous Access",
+          "Docker Bearer Token Realm",
+          "LDAP Realm",
+          "SSL Truststore"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Docker Registry API v2 dùng Bearer Token để xác thực nên bắt buộc phải kích hoạt **Docker Bearer Token Realm**.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong `Dockerfile` Multi-Stage cho ứng dụng Java Spring Boot, base image nào phù hợp nhất cho Stage 2 (Runtime) để giảm kích thước và bề mặt tấn công?",
+      "payload": {
+        "options": [
+          "maven:3.9.9-eclipse-temurin-21",
+          "eclipse-temurin:21-jre-alpine",
+          "ubuntu:24.04",
+          "openjdk:21-jdk"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Stage chạy thực tế chỉ cần **JRE** (`21-jre-alpine`), không cần JDK hay Maven build tool.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Lệnh `mvn deploy` trả về lỗi `400 Repository does not allow updating assets: maven-releases`. Nguyên nhân là gì?",
+      "payload": {
+        "options": [
+          "Sai mật khẩu Nexus",
+          "Đang cố deploy lại cùng một số version release (ví dụ `1.0.0`) đã tồn tại trên `maven-releases`",
+          "Thiếu file `settings.xml`",
+          "Nexus bị tắt"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`maven-releases` mặc định bật *Disable redeploy*; phải tăng version trước khi deploy bản mới.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những kỹ thuật nào giúp `Dockerfile` của Mini-Project 1 đạt chuẩn Production?",
+      "payload": {
+        "options": [
+          "Tách `COPY pom.xml` + `mvn dependency:go-offline` trước `COPY src` để giữ layer cache",
+          "Dùng Multi-stage build để không đưa source code và Maven vào image cuối",
+          "Tạo user non-root (`USER appuser`) để chạy ứng dụng",
+          "Ghi thẳng mật khẩu DB vào lệnh `ENV DB_PASS=123456` trong Dockerfile"
+        ],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "Không bao giờ hardcode secret bằng `ENV` trong `Dockerfile`.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trong `docker-compose.yml`, để container `app` đợi PostgreSQL chạy xong healthcheck `pg_isready` rồi mới khởi động, ta đặt `condition: ______` trong `depends_on`.",
+      "payload": {
+        "acceptedAnswers": ["service_healthy"]
+      },
+      "explanationMd": "`condition: service_healthy` đợi `healthcheck` của service phụ thuộc báo `healthy`.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Tại sao endpoint `/service/rest/v1/status/writable` của Nexus hữu ích hơn `/status` trong script kiểm tra trước khi build?",
+      "payload": {
+        "options": [
+          "Vì `/status/writable` kiểm tra được Nexus còn đủ dung lượng đĩa và sẵn sàng cho phép ghi/upload artifact hay không",
+          "Vì `/status` luôn trả 404",
+          "Vì `/status/writable` trả về danh sách mật khẩu",
+          "Vì `/status/writable` tự động xóa file rác"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Khi ổ đĩa gần đầy, Nexus chuyển sang Read-Only; `/status/writable` phát hiện ngay tình trạng này.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Cú pháp biến môi trường `${DB_PASS:?DB_PASS required}` trong `docker-compose.yml` có tác dụng gì?",
+      "payload": {
+        "options": [
+          "Gán giá trị mặc định là `DB_PASS required`",
+          "Báo lỗi và dừng `docker compose` ngay lập tức với thông báo `DB_PASS required` nếu biến `DB_PASS` chưa được đặt hoặc rỗng",
+          "Mã hóa `DB_PASS`",
+          "Tạo biến môi trường mới trên máy host"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`:?error_message` là cú pháp fail-fast chuẩn của Docker Compose khi thiếu biến bắt buộc.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Một `healthcheck` của PostgreSQL chỉ viết `pg_isready` (thiếu `-U appuser -d appdb`) vẫn trả `healthy` nhưng làm log PostgreSQL ngập đầy dòng `FATAL: role \"root\" does not exist`. Vì sao?",
+      "payload": {
+        "options": [
+          "Vì Docker không hỗ trợ `pg_isready`",
+          "Vì container chạy `healthcheck` dưới user `root` mặc định nên `pg_isready` tự lấy tên user là `root` nếu không truyền `-U`",
+          "Vì PostgreSQL không có user",
+          "Vì thiếu `POSTGRES_PASSWORD`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Luôn truyền tường minh `pg_isready -U <user> -d <db>` trong `healthcheck`.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự các bước bên trong Multi-stage `Dockerfile` cho ứng dụng Maven Spring Boot:",
+      "payload": {
+        "items": [
+          "COPY --from=builder /build/target/*.jar app.jar và chuyển sang USER appuser",
+          "COPY pom.xml . và RUN mvn dependency:go-offline -B",
+          "FROM maven:3.9.9-eclipse-temurin-21 AS builder",
+          "COPY src ./src và RUN mvn package -DskipTests -B",
+          "FROM eclipse-temurin:21-jre-alpine"
+        ],
+        "correctOrder": [
+          "FROM maven:3.9.9-eclipse-temurin-21 AS builder",
+          "COPY pom.xml . và RUN mvn dependency:go-offline -B",
+          "COPY src ./src và RUN mvn package -DskipTests -B",
+          "FROM eclipse-temurin:21-jre-alpine",
+          "COPY --from=builder /build/target/*.jar app.jar và chuyển sang USER appuser"
+        ]
+      },
+      "explanationMd": "Stage Builder (cache dependencies → build JAR) → Stage Runtime JRE Alpine (copy JAR → non-root user).",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi file cấu hình Phần 2 Mini-Project 1 với vai trò của nó:",
+      "payload": {
+        "pairs": {
+          "pom.xml": "Khai báo dependencies và distributionManagement trỏ tới Nexus",
+          "settings.xml": "Chứa credentials server kết nối Nexus Maven Repo",
+          "Dockerfile": "Đóng gói JAR thành Docker image multi-stage chạy non-root",
+          "docker-compose.app.yml": "Khởi chạy App + PostgreSQL kèm healthcheck và volume"
+        }
+      },
+      "explanationMd": "4 file trọng tâm của tầng Build & Packaging trong Mini-Project 1.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `docker-compose.app.yml`, nếu container `app` cần kết nối tới container `postgres`, chuỗi JDBC URL đúng phải dùng hostname nào?",
+      "payload": {
+        "options": [
+          "jdbc:postgresql://localhost:5432/shopdb",
+          "jdbc:postgresql://127.0.0.1:5432/shopdb",
+          "jdbc:postgresql://postgres:5432/shopdb",
+          "jdbc:postgresql://192.168.56.11:5432/shopdb"
+        ],
+        "correctIndex": 2
+      },
+      "explanationMd": "Trong cùng mạng Docker Compose, các container giao tiếp qua **tên service** (`postgres`), không dùng `localhost`.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "3 loại Repository trong Nexus và URL nào dùng cho `mvn deploy`?",
+      "backMd": "**Hosted** (lưu nội bộ: `maven-releases`, `maven-snapshots`), **Proxy** (cache ngoài), **Group** (gộp để tải).\n`mvn deploy` chỉ đẩy lên **Hosted** (không đẩy lên Group!)."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Hai bước dọn rác thật sự giải phóng ổ cứng trên Nexus?",
+      "backMd": "1. **Cleanup Policy** (đánh dấu xóa).\n2. Scheduled Task **Admin - Compact blob store** (+ *Docker - Delete unused manifests*)."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Thứ tự tối ưu cache khi viết Dockerfile cho Maven?",
+      "backMd": "`COPY pom.xml .` → `RUN mvn dependency:go-offline -B` → `COPY src ./src` → `RUN mvn package`."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Cài đặt bắt buộc trên Nexus để `docker login` hoạt động?",
+      "backMd": "Bật **Docker Bearer Token Realm** trong *Security → Realms*."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Cách cho container `app` đợi PostgreSQL sẵn sàng trong Docker Compose?",
+      "backMd": "Dùng `healthcheck: pg_isready -U <user> -d <db>` trên `postgres` và `depends_on: { postgres: { condition: service_healthy } }` trên `app`."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Bạn tối ưu `Dockerfile` cho ứng dụng Java/Maven như thế nào để vừa build nhanh trên CI vừa an toàn khi chạy Production?",
+      "answerMd": "1. **Build nhanh:** Copy riêng `pom.xml` và chạy `mvn dependency:go-offline` trước khi copy `src/` để tận dụng Docker layer caching.\n2. **Nhẹ & An toàn:** Dùng **Multi-stage build** lấy `eclipse-temurin:21-jre-alpine` cho stage cuối (không chứa Maven hay source code), tạo user non-root (`USER appuser`) và thêm `.dockerignore`."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Quản lý vòng đời artifact trên Sonatype Nexus thế nào để tránh đầy ổ đĩa sau vài tháng chạy CI/CD?",
+      "answerMd": "Không cho phép ghi đè `maven-releases` (*Disable redeploy*) và giữ release ổn định; thiết lập **Cleanup Policy** tự động xóa các bản `-SNAPSHOT` và Docker tag cũ (vd > 14 ngày hoặc giữ N bản gần nhất), đồng thời đặt lịch chạy task **Docker - Delete unused manifests** và **Admin - Compact blob store** để giải phóng dung lượng vật lý trên ổ đĩa."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Vì sao không nên hardcode mật khẩu trong `settings.xml` hay `docker-compose.yml` khi đưa lên Git?",
+      "answerMd": "Để tránh rò rỉ thông tin nhạy cảm trong lịch sử Git. Với `settings.xml`, dùng `${env.NEXUS_PASS}` để Jenkins nạp từ Credentials lúc build; với `docker-compose.yml`, dùng biến `${DB_PASS:?}` đọc từ file `.env` được bảo vệ quyền `600` trên server đích."
+    }
+  ],
+  "resources": [
+    {
+      "title": "04 - Build Tools Handout & 06 - Nexus Handout",
+      "sourcePath": "NEW handouts + checklists/06 - Nexus Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "07 - Docker Handout (Multi-stage & Compose)",
+      "sourcePath": "NEW handouts + checklists/07 - Docker Handout.pdf",
+      "resourceType": "handout"
+    }
+  ]
+}

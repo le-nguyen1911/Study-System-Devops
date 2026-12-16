@@ -1,0 +1,589 @@
+{
+  "dayNumber": 55,
+  "moduleCode": "M14",
+  "title": "Giám sát Redis (redis-exporter), Instrumentation Node.js (prom-client) & Project M14",
+  "type": "learn",
+  "week": 8,
+  "durationMinutes": 270,
+  "objectives": [
+    "Triển khai `redis_exporter` giám sát Redis (`redis_up`, `connected_clients`, `memory_used`, Cache Hit Ratio) qua Docker Compose và Helm",
+    "Thực hiện Application Instrumentation cho ứng dụng Node.js bằng thư viện `prom-client` (`collectDefaultMetrics`, Custom `Counter`, `Histogram`, `Gauge`)",
+    "Cấu hình `ServiceMonitor` và `PrometheusRule` cho ứng dụng tự định nghĩa trên Kubernetes",
+    "Hoàn thành Project cuối Module 14: Hệ thống giám sát Full-Stack (Node.js App + Redis + Prometheus + Alertmanager + Grafana)"
+  ],
+  "prerequisites": [
+    "Prometheus, PromQL, ServiceMonitor, Grafana, Alertmanager (Ngày 53–54)",
+    "Node.js & Redis cơ bản (M07, M08)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Toàn bộ bài học, kiểm thử `redis_exporter` (`redis_up => 1`) và stack Node.js + Prometheus + Grafana chạy hoàn toàn miễn phí trên Docker Compose local.",
+  "theoryMd": "## 1. Giám sát Redis với `redis_exporter` (`16 - Prometheus Handout` p27–28)\n\nRedis không tự xuất endpoint `/metrics` chuẩn Prometheus, nên ta dùng **`oliver006/redis_exporter`** (cổng `9121`) kết nối tới `REDIS_ADDR=redis://redis:6379`.\n\n| Metric Redis quan trọng | Ý nghĩa | PromQL thường dùng |\n|---|---|---|\n| `redis_up` | `1` nếu exporter kết nối được Redis, `0` nếu mất kết nối | `redis_up == 0` (Alert Critical) |\n| `redis_connected_clients` | Số client đang mở kết nối tới Redis | Theo dõi nguy cơ chạm ngưỡng `maxclients` |\n| `redis_memory_used_bytes` | RAM Redis đang chiếm | `redis_memory_used_bytes / redis_memory_max_bytes * 100` |\n| `redis_keyspace_hits_total` / `misses_total` | Số lần tìm thấy / trượt key trong Cache | **Cache Hit Ratio:** `rate(hits[5m]) / (rate(hits[5m]) + rate(misses[5m]))` |\n| `redis_evicted_keys_total` | Số key bị đẩy ra do đầy RAM (`maxmemory`) | `rate(redis_evicted_keys_total[5m]) > 0` |\n\n---\n\n## 2. Application Instrumentation với `prom-client` (`16 - Prometheus Handout` p29–31)\n\nĐể thu thập **4 Golden Signals** (Latency, Traffic, Errors, Saturation) ở tầng ứng dụng, ta nhúng thư viện Prometheus Client vào code (Node.js dùng `prom-client`, Java Spring Boot dùng `micrometer-registry-prometheus`, Python dùng `prometheus_client`).\n\n```mermaid\nflowchart LR\n  Client[User] -->|HTTP Request| App[\"Node.js App (:3000)\"]\n  App -->|Middleware| Metrics[\"prom-client Registry (/metrics)\"]\n  App --> Redis[(Redis :6379)]\n  RE[\"redis_exporter (:9121)\"] --> Redis\n  Prom[Prometheus] -->|Scrape /metrics| App\n  Prom -->|Scrape :9121/metrics| RE\n```\n\n### 3 bước chuẩn trong Node.js (`prom-client`)\n1. Tạo `Registry` và bật `client.collectDefaultMetrics({ register })` (tự đo CPU, Heap RAM, Event Loop lag).\n2. Khai báo Custom Metrics (`Counter`, `Histogram`, `Gauge`) và đăng ký vào `register`.\n3. Gắn Express middleware đo mỗi request (status code, method, route template, duration) và mở route `GET /metrics`.",
+  "walkthroughMd": "## Demo từng bước: Instrument ứng dụng Express với `prom-client` & Scrape Redis\n\n### Bước 1: Code `server.js` với `prom-client`\n```javascript\nconst express = require('express');\nconst client = require('prom-client');\n\nconst app = express();\nconst register = new client.Registry();\nclient.collectDefaultMetrics({ register });\n\nconst httpReqCounter = new client.Counter({\n  name: 'http_requests_total',\n  help: 'Total HTTP requests',\n  labelNames: ['method', 'route', 'status'],\n  registers: [register],\n});\n\nconst httpDuration = new client.Histogram({\n  name: 'http_request_duration_seconds',\n  help: 'HTTP request latency in seconds',\n  labelNames: ['method', 'route', 'status'],\n  buckets: [0.05, 0.1, 0.3, 0.5, 1, 2],\n  registers: [register],\n});\n\napp.use((req, res, next) => {\n  if (req.path === '/metrics') return next();\n  const end = httpDuration.startTimer();\n  res.on('finish', () => {\n    const route = req.route ? req.route.path : req.path;\n    const labels = { method: req.method, route, status: res.statusCode };\n    httpReqCounter.inc(labels);\n    end(labels);\n  });\n  next();\n});\n\napp.get('/api/hello', (req, res) => res.json({ ok: true }));\napp.get('/metrics', async (req, res) => {\n  res.set('Content-Type', register.contentType);\n  res.end(await register.metrics());\n});\napp.listen(3000);\n```\n\n### Bước 2: Kiểm tra `redis_up` trên Prometheus API (đã chạy thử thật)\n```bash\ncurl -s \"http://localhost:9099/api/v1/query?query=redis_up\"\n# Output thuc te: redis_up => 1\n```",
+  "summaryMd": "- **`redis_exporter`** (`:9121`) giúp giám sát `redis_up`, RAM, kết nối và Cache Hit Ratio.\n- **`prom-client`** giúp Node.js xuất sẵn default metrics + custom Counter/Histogram tại `/metrics`.\n- **Kết hợp Kubernetes:** Dùng `ServiceMonitor` (khớp tên port `metrics`) để Prometheus tự động scrape cả ứng dụng Node.js lẫn `redis_exporter`.",
+  "nextDayNoteMd": "Ngày mai (Ngày 56) là ngày **Ôn tập & Kiểm tra tổng hợp Tuần 8** (kết hợp toàn bộ Module 13 Terraform + Module 14 Prometheus & Grafana).",
+  "lab": {
+    "title": "Lab M14-03 (Project cuối Module 14): Full-Stack Monitoring (Node.js `prom-client` + Redis Exporter + Prometheus + Alertmanager + Grafana)",
+    "objectiveMd": "Xây dựng trọn vẹn bộ cấu hình giám sát cho hệ thống gồm Redis + `redis_exporter` + ứng dụng Node.js (`prom-client`) trên Docker Compose (kèm bộ `ServiceMonitor` & `PrometheusRule` sẵn sàng cho Kubernetes).",
+    "requirementsMd": "1. Viết `docker-compose.yml` tích hợp `redis`, `redis_exporter`, `prometheus`, `alertmanager`, `grafana` (và service `node-app` port `3000`).\n2. Viết `prometheus.yml` scrape cả `node-app:3000` lẫn `redis-exporter:9121`.\n3. Viết `alert_rules.yml` chứa alert `RedisDown` (`redis_up == 0`) và `HighErrorRate` (`5xx > 5%`).\n4. Viết `ServiceMonitor` tương ứng cho Kubernetes Prometheus Operator.",
+    "verifyMd": "- Trên Docker Compose stack: `redis_up` trả về `1`, `prometheus.yml` hợp lệ qua `promtool check config`.\n- `ServiceMonitor` dùng đúng tên cổng `port: metrics` và label `release:`.",
+    "solutionMd": "### 1. `prometheus.yml`\n```yaml\nglobal:\n  scrape_interval: 5s\n  evaluation_interval: 5s\nrule_files:\n  - /etc/prometheus/alert_rules.yml\nalerting:\n  alertmanagers:\n    - static_configs:\n        - targets: ['alertmanager:9093']\nscrape_configs:\n  - job_name: 'redis-exporter'\n    static_configs:\n      - targets: ['redis-exporter:9121']\n  - job_name: 'node-app'\n    static_configs:\n      - targets: ['node-app:3000']\n```\n\n### 2. `alert_rules.yml`\n```yaml\ngroups:\n  - name: app_and_redis\n    rules:\n      - alert: RedisDown\n        expr: redis_up == 0\n        for: 30s\n        labels: { severity: critical }\n        annotations:\n          summary: \"Redis server mat ket noi!\"\n      - alert: High5xxErrorRate\n        expr: (sum(rate(http_requests_total{status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total[5m])) > 0.05\n        for: 2m\n        labels: { severity: critical }\n        annotations:\n          summary: \"Ty le loi 5xx vuot qua 5%\"\n```\n\n### 3. `k8s-servicemonitor.yaml`\n```yaml\napiVersion: monitoring.coreos.com/v1\nkind: ServiceMonitor\nmetadata:\n  name: node-app-sm\n  namespace: monitoring\n  labels:\n    release: prom-stack\nspec:\n  namespaceSelector:\n    matchNames: [\"app-prod\"]\n  selector:\n    matchLabels: { app: node-app }\n  endpoints:\n    - port: metrics\n      path: /metrics\n      interval: 15s\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Chạy `redis_exporter` với Docker Compose và kiểm tra `/metrics`",
+      "promptMd": "Viết đoạn `services` trong `docker-compose.yml` chạy `redis:7-alpine` (có mật khẩu `REDIS_PASSWORD` hoặc không mật khẩu cho lab) và `oliver006/redis_exporter:v1.62.0` trỏ tới `redis://redis:6379`. Viết lệnh kiểm tra metric `redis_up` từ exporter.",
+      "criteria": [
+        "Khai báo đúng `REDIS_ADDR: \"redis://redis:6379\"`.",
+        "Kiểm tra bằng `curl` hoặc Prometheus query `redis_up`."
+      ],
+      "hint1": "Port mặc định của `redis_exporter` là `9121`.",
+      "hint2": "Nếu Redis có mật khẩu, truyền thêm biến môi trường `REDIS_PASSWORD` cho `redis_exporter`.",
+      "solutionMd": "```yaml\nservices:\n  redis:\n    image: redis:7-alpine\n  redis-exporter:\n    image: oliver006/redis_exporter:v1.62.0\n    ports: [\"9121:9121\"]\n    environment:\n      REDIS_ADDR: \"redis://redis:6379\"\n    depends_on: [redis]\n```\n```bash\ncurl -s http://localhost:9121/metrics | grep -E '^redis_up|^redis_connected_clients'\n# Ket qua thuc te: redis_up 1\n```",
+      "explanationMd": "`redis_exporter` kết nối Redis qua giao thức RESP và dịch thông số `INFO` của Redis sang định dạng Prometheus trên HTTP port `9121`.",
+      "verifyMd": "Đã chạy thử thật với Docker Compose: `redis-exporter (redis-exporter:9121) => 1` và `redis_up => 1`.",
+      "pitfallsMd": "Đặt `REDIS_ADDR: \"redis://localhost:6379\"` bên trong container `redis-exporter` (phải dùng tên service `redis`).",
+      "alternativeMd": "Trên Kubernetes, có thể gắn `redis_exporter` làm **sidecar container** ngay trong cùng Pod với Redis (khi đó mới dùng `localhost:6379`).",
+      "extensionMd": "Thêm cấu hình `redis_exporter` cho Redis có bật TLS (`rediss://`).",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Tính Cache Hit Ratio của Redis bằng PromQL",
+      "promptMd": "Dựa trên 2 Counter của `redis_exporter` là `redis_keyspace_hits_total` và `redis_keyspace_misses_total`, hãy viết câu PromQL tính **Cache Hit Ratio (%)** trong 5 phút qua, và viết một Alert Rule cảnh báo nếu Hit Ratio tụt xuống dưới `70%` liên tục `10m`.",
+      "criteria": [
+        "Tính đúng tỷ lệ `hits / (hits + misses) * 100` dùng `rate(...[5m])`.",
+        "Viết Alert Rule đúng cú pháp."
+      ],
+      "hint1": "Cẩn thận trường hợp chưa có traffic nào (`hits + misses == 0`) gây chia cho 0 (`NaN`).",
+      "hint2": "Có thể thêm điều kiện `(rate(hits[5m]) + rate(misses[5m])) > 0` hoặc `> 1` trước khi alert.",
+      "solutionMd": "```promql\n# Cache Hit Ratio (%):\n(\n  sum(rate(redis_keyspace_hits_total[5m]))\n  /\n  (sum(rate(redis_keyspace_hits_total[5m])) + sum(rate(redis_keyspace_misses_total[5m])))\n) * 100\n```\n```yaml\n- alert: RedisLowCacheHitRatio\n  expr: |\n    (\n      sum(rate(redis_keyspace_hits_total[5m]))\n      /\n      (sum(rate(redis_keyspace_hits_total[5m])) + sum(rate(redis_keyspace_misses_total[5m])))\n    ) * 100 < 70\n    and (sum(rate(redis_keyspace_hits_total[5m])) + sum(rate(redis_keyspace_misses_total[5m]))) > 1\n  for: 10m\n  labels: { severity: warning }\n  annotations:\n    summary: \"Redis Cache Hit Ratio thap duoi 70%\"\n```",
+      "explanationMd": "Cache Hit Ratio thấp nghĩa là phần lớn truy vấn đang trượt cache và đánh thẳng xuống Database, làm tăng tải DB.",
+      "verifyMd": "`promtool check rules` hợp lệ.",
+      "pitfallsMd": "Không dùng `rate(...[5m])` mà chia trực tiếp 2 Counter tích lũy từ lúc khởi động (làm che giấu sự sụt giảm đột ngột hiện tại).",
+      "alternativeMd": "Theo dõi thêm `rate(redis_evicted_keys_total[5m])` để biết Redis có bị đầy RAM xóa key sớm không.",
+      "extensionMd": "Viết thêm alert khi `redis_memory_used_bytes / redis_memory_max_bytes > 0.9`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Khởi tạo `prom-client` mặc định trong ứng dụng Node.js",
+      "promptMd": "Viết một file `app.js` tối giản bằng Express + `prom-client` để: (1) thu thập toàn bộ default Node.js metrics (`collectDefaultMetrics`) vào Registry, (2) mở endpoint `GET /metrics` trả về đúng `Content-Type` của Prometheus.",
+      "criteria": [
+        "Dùng `new client.Registry()` và `client.collectDefaultMetrics({ register })`.",
+        "Set `res.set('Content-Type', register.contentType)`."
+      ],
+      "hint1": "`register.metrics()` trong `prom-client` v14+ trả về một **Promise**, nên cần `await register.metrics()`!",
+      "hint2": "Cài đặt gói bằng `npm install express prom-client`.",
+      "solutionMd": "```javascript\nconst express = require('express');\nconst client = require('prom-client');\n\nconst app = express();\nconst register = new client.Registry();\nclient.collectDefaultMetrics({ register, prefix: 'nodeapp_' });\n\napp.get('/metrics', async (req, res) => {\n  res.set('Content-Type', register.contentType);\n  res.end(await register.metrics());\n});\n\napp.listen(3000, () => console.log('Listening on :3000'));\n```",
+      "explanationMd": "`collectDefaultMetrics` tự động cung cấp `process_cpu_seconds_total`, `nodejs_heap_size_used_bytes`, `nodejs_eventloop_lag_seconds`, giúp theo dõi sức khỏe runtime Node.js ngay lập tức.",
+      "verifyMd": "`curl http://localhost:3000/metrics` trả về các dòng `# HELP nodeapp_process_cpu_user_seconds_total`.",
+      "pitfallsMd": "Quên `await` trước `register.metrics()` khiến response trả về `[object Promise]` thay vì text metrics!",
+      "alternativeMd": "Dùng `client.register` mặc định toàn cục nếu không cần tách Registry.",
+      "extensionMd": "Kiểm tra metric `nodejs_eventloop_lag_p99_seconds` để phát hiện code đồng bộ làm nghẽn Event Loop.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Tạo Custom `Counter`, `Gauge` và `Histogram` với `prom-client`",
+      "promptMd": "Trong ứng dụng xử lý đơn hàng Node.js, hãy khai báo 3 custom metrics bằng `prom-client`:\n1. `orders_created_total` (`Counter`, label `status`: `success`/`failed`).\n2. `orders_queue_size` (`Gauge`, không label — tăng khi nhận job, giảm khi xử lý xong).\n3. `order_processing_seconds` (`Histogram`, buckets `[0.1, 0.5, 1, 3, 5]`).\nViết hàm xử lý minh họa cập nhật cả 3 metric này.",
+      "criteria": [
+        "Khai báo đúng 3 class `client.Counter`, `client.Gauge`, `client.Histogram`.",
+        "Dùng `.inc()`, `.dec()`, `.startTimer()`."
+      ],
+      "hint1": "Với `Histogram`, dùng `const end = orderDuration.startTimer(); ... end();` để tự động đo thời gian thực thi bằng giây.",
+      "hint2": "Với `Gauge`, dùng `gauge.inc()` và `gauge.dec()` (hoặc `gauge.set(n)`).",
+      "solutionMd": "```javascript\nconst client = require('prom-client');\n\nconst ordersTotal = new client.Counter({\n  name: 'orders_created_total',\n  help: 'Tong so don hang da xu ly',\n  labelNames: ['status'],\n});\n\nconst queueSize = new client.Gauge({\n  name: 'orders_queue_size',\n  help: 'So don hang dang cho trong hang doi',\n});\n\nconst orderDuration = new client.Histogram({\n  name: 'order_processing_seconds',\n  help: 'Thoi gian xu ly don hang (giay)',\n  buckets: [0.1, 0.5, 1, 3, 5],\n});\n\nasync function processOrder(fn) {\n  queueSize.inc();\n  const end = orderDuration.startTimer();\n  try {\n    await fn();\n    ordersTotal.inc({ status: 'success' });\n  } catch (err) {\n    ordersTotal.inc({ status: 'failed' });\n    throw err;\n  } finally {\n    end();\n    queueSize.dec();\n  }\n}\n```",
+      "explanationMd": "Đặt `end()` và `queueSize.dec()` trong khối `finally` đảm bảo dù xử lý đơn hàng thành công hay ném lỗi thì Gauge và Histogram vẫn được cập nhật chính xác.",
+      "verifyMd": "Endpoint `/metrics` xuất hiện đầy đủ `orders_created_total`, `orders_queue_size`, `order_processing_seconds_bucket`.",
+      "pitfallsMd": "Quên đặt `queueSize.dec()` trong `finally` → khi hàm ném exception, Gauge tăng mãi không giảm dù queue đã rỗng!",
+      "alternativeMd": "Dùng `express-prom-bundle` nếu muốn tự động instrument mọi Express route mà không tự viết middleware.",
+      "extensionMd": "Viết câu PromQL tính p95 thời gian xử lý đơn hàng từ `order_processing_seconds_bucket`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Cài đặt `prometheus-redis-exporter` trên Kubernetes & Tạo `ServiceMonitor`",
+      "promptMd": "Viết lệnh Helm cài đặt `prometheus-community/prometheus-redis-exporter` vào namespace `monitoring` trỏ tới Redis tại `redis-headless.db.svc.cluster.local:6379` và bật sẵn `serviceMonitor.enabled=true` kèm nhãn `release: prom-stack`.",
+      "criteria": [
+        "Dùng `helm upgrade --install` với repo `prometheus-community`.",
+        "Cấu hình `redisAddress`, `serviceMonitor.enabled=true`, và `serviceMonitor.additionalLabels.release=prom-stack`."
+      ],
+      "hint1": "Tên chart chính thức là `prometheus-community/prometheus-redis-exporter`.",
+      "hint2": "Có thể truyền các tham số qua `--set` hoặc file `values-redis-exp.yaml`.",
+      "solutionMd": "```bash\nhelm upgrade --install redis-exporter prometheus-community/prometheus-redis-exporter \\\n  --namespace monitoring \\\n  --set redisAddress=\"redis://redis-headless.db.svc.cluster.local:6379\" \\\n  --set serviceMonitor.enabled=true \\\n  --set serviceMonitor.additionalLabels.release=prom-stack\n```",
+      "explanationMd": "Bật `serviceMonitor.enabled=true` giúp chart tự tạo luôn CRD `ServiceMonitor`, Prometheus Operator lập tức scrape Redis mà không cần sửa config thủ công.",
+      "verifyMd": "`kubectl get servicemonitor -n monitoring` hiển thị `redis-exporter`.",
+      "pitfallsMd": "Quên `serviceMonitor.additionalLabels.release=prom-stack` khiến `ServiceMonitor` được tạo ra nhưng Prometheus bỏ qua.",
+      "alternativeMd": "Nếu Redis có mật khẩu trong K8s Secret, dùng `--set auth.enabled=true` và `--set auth.secret.name=...`.",
+      "extensionMd": "Import Grafana Dashboard ID `763` (*Redis Dashboard for Prometheus Redis Exporter*) để có biểu đồ Redis ngay lập tức.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Viết Kubernetes `Service` + `ServiceMonitor` cho ứng dụng Node.js `prom-client`",
+      "promptMd": "Ứng dụng Node.js chạy trong namespace `shop`, Deployment gắn label `app: checkout-api`, mở `containerPort: 3000` (có `/metrics`). Viết manifest `Service` và `ServiceMonitor` để `kube-prometheus-stack` (release `prom-stack` ở namespace `monitoring`) tự động scrape mỗi 15 giây.",
+      "criteria": [
+        "`Service` có `ports[].name: metrics`.",
+        "`ServiceMonitor` có `endpoints[].port: metrics`, `selector.matchLabels`, `namespaceSelector.matchNames: [\"shop\"]`, và `labels.release: prom-stack`."
+      ],
+      "hint1": "Nhớ quy tắc vàng: `ServiceMonitor` khớp `Service` qua **tên port** (`metrics`), không phải số `3000`!",
+      "hint2": "Nếu đặt `ServiceMonitor` ở namespace `monitoring`, phải khai báo `namespaceSelector.matchNames: [\"shop\"]` để tìm Service ở namespace `shop`.",
+      "solutionMd": "```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: checkout-api-svc\n  namespace: shop\n  labels:\n    app: checkout-api\nspec:\n  selector:\n    app: checkout-api\n  ports:\n    - name: metrics\n      port: 3000\n      targetPort: 3000\n---\napiVersion: monitoring.coreos.com/v1\nkind: ServiceMonitor\nmetadata:\n  name: checkout-api-sm\n  namespace: monitoring\n  labels:\n    release: prom-stack\nspec:\n  namespaceSelector:\n    matchNames: [\"shop\"]\n  selector:\n    matchLabels:\n      app: checkout-api\n  endpoints:\n    - port: metrics\n      path: /metrics\n      interval: 15s\n```",
+      "explanationMd": "`Service.metadata.labels` (không phải `spec.selector`) là thứ mà `ServiceMonitor.spec.selector.matchLabels` dùng để tìm Service!",
+      "verifyMd": "Trên Prometheus UI → *Status → Targets*, xuất hiện job `serviceMonitor/monitoring/checkout-api-sm/0` ở trạng thái `UP`.",
+      "pitfallsMd": "Quên gắn `labels: { app: checkout-api }` lên chính `metadata` của `Service` (chỉ gắn trong `spec.selector` là chưa đủ cho `ServiceMonitor`!).",
+      "alternativeMd": "Đặt `ServiceMonitor` ngay trong namespace `shop` (vẫn gắn label `release: prom-stack`) để quản lý cùng với Helm chart của app.",
+      "extensionMd": "Thêm `relabelings:` vào `ServiceMonitor` nếu muốn đổi tên nhãn `pod` hoặc `app`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Xử lý chuẩn hóa `route` label trong Express `prom-client` tránh High Cardinality",
+      "promptMd": "Một app Express có route `app.get('/users/:id/orders/:orderId', ...)`. Nếu trong middleware bạn viết `const route = req.path;`, khi có 1 triệu user truy cập `/users/1/orders/99`, `/users/2/orders/100`..., điều gì xảy ra với Prometheus? Sửa middleware thế nào để lấy được route template `/users/:id/orders/:orderId` và xử lý luôn các URL `404` không khớp route nào?",
+      "criteria": [
+        "Giải thích High Cardinality khi dùng `req.path`.",
+        "Dùng `req.route ? (req.baseUrl + req.route.path) : 'UNMATCHED'`."
+      ],
+      "hint1": "Trong Express, `req.route` chỉ tồn tại nếu request khớp một route đã định nghĩa; còn request `404` (hoặc bot quét `/wp-login.php`, `/.env`) sẽ có `req.route === undefined`!",
+      "hint2": "Nếu rơi về `req.path` khi `req.route` là `undefined`, bot quét 100,000 URL rác 404 vẫn gây High Cardinality!",
+      "solutionMd": "**Vấn đề:** Dùng `req.path` biến mỗi ID người dùng thành 1 time-series riêng (High Cardinality). Tệ hơn nữa, nếu fallback sang `req.path` khi `req.route` bị `undefined` (như các bot quét lỗ hổng gửi hàng nghìn URL 404 ngẫu nhiên), Prometheus vẫn bị tràn RAM!\n\n**Cách sửa chuẩn:**\n```javascript\nres.on('finish', () => {\n  const route = req.route\n    ? `${req.baseUrl || ''}${req.route.path}`\n    : 'UNMATCHED_ROUTE';\n  httpReqCounter.inc({\n    method: req.method,\n    route,\n    status: res.statusCode,\n  });\n});\n```",
+      "explanationMd": "Nhóm toàn bộ các request 404/không khớp route vào chung nhãn `'UNMATCHED_ROUTE'` bảo vệ Prometheus khỏi cả người dùng lẫn bot quét lỗ hổng.",
+      "verifyMd": "Gọi `GET /users/123/orders/456` và `GET /random-404-url` → `/metrics` chỉ tạo đúng 2 series với `route=\"/users/:id/orders/:orderId\"` và `route=\"UNMATCHED_ROUTE\"`.",
+      "pitfallsMd": "Viết `const route = req.route ? req.route.path : req.path` — cái bẫy kinh điển khiến 404 bot làm sập Prometheus!",
+      "alternativeMd": "Dùng `express-prom-bundle` với tùy chọn `normalizePath`.",
+      "extensionMd": "Thêm regex loại trừ các static asset nếu cần.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Xây dựng Bộ 4 Biểu Đồ Golden Signals cho App Node.js trên Grafana",
+      "promptMd": "Dựa vào 2 metric từ `prom-client` là `http_requests_total{method, route, status}` và `http_request_duration_seconds_bucket{le, method, route, status}`, viết chính xác 4 câu PromQL cho 4 panel của Dashboard **4 Golden Signals**:\n1. **Traffic:** Tổng req/s theo từng `route`.\n2. **Errors:** Tỉ lệ % lỗi `5xx` trên tổng request.\n3. **Latency:** p95 latency (ms hoặc s) theo `route`.\n4. **Saturation:** RAM Heap đã dùng của Node.js (`nodejs_heap_size_used_bytes / nodejs_heap_size_total_bytes * 100`).",
+      "criteria": [
+        "Viết đúng cả 4 câu PromQL (có `or vector(0)` cho Errors và giữ `le` cho Latency)."
+      ],
+      "hint1": "Đừng quên `or vector(0)` cho phần tử số lỗi 5xx!",
+      "hint2": "Dùng `sum by (le, route)` cho `histogram_quantile`.",
+      "solutionMd": "1. **Traffic (req/s):**\n   `sum by (route) (rate(http_requests_total[5m]))`\n2. **Errors (% 5xx):**\n   `((sum(rate(http_requests_total{status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total[5m]))) * 100`\n3. **Latency (p95 seconds):**\n   `histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket[5m])))`\n4. **Saturation (Node.js Heap Used %):**\n   `(nodejs_heap_size_used_bytes / nodejs_heap_size_total_bytes) * 100`",
+      "explanationMd": "Đây là 4 câu PromQL chuẩn mực cho mọi microservice dashboard trên Production.",
+      "verifyMd": "Kiểm tra cú pháp PromQL hợp lệ trên Prometheus UI.",
+      "pitfallsMd": "Tính trung bình cộng `avg(http_request_duration_seconds)` thay vì phân vị `histogram_quantile(0.95, ...)` (trung bình che giấu 5% người dùng bị chậm 10 giây!).",
+      "alternativeMd": "Bổ sung thêm p99 latency cho các API thanh toán quan trọng.",
+      "extensionMd": "Thêm `Event Loop Lag` (`nodejs_eventloop_lag_p99_seconds`) vào nhóm Saturation.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: `redis_exporter` báo `redis_up 0` dù container Redis vẫn đang `Up`",
+      "promptMd": "Bạn triển khai `redis` và `redis_exporter` bằng Docker Compose. Prometheus scrape `redis-exporter:9121` thành công (`up == 1`), nhưng giá trị của metric `redis_up` lại bằng `0`! Xem logs của `redis_exporter` thấy:\n`NOAUTH Authentication required.` (hoặc `dial tcp 127.0.0.1:6379: connect: connection refused`).\nHãy giải thích cả 2 nguyên nhân và cách sửa.",
+      "criteria": [
+        "Giải thích `up` (Prometheus scrape được exporter) vs `redis_up` (exporter kết nối được Redis).",
+        "Sửa cả 2 trường hợp (`REDIS_PASSWORD` và `REDIS_ADDR`)."
+      ],
+      "hint1": "Chú ý phân biệt: `up == 1` nghĩa là Prometheus nói chuyện được với `redis_exporter`; `redis_up == 0` nghĩa là `redis_exporter` KHÔNG nói chuyện được với Redis!",
+      "hint2": "`NOAUTH` nghĩa là Redis có đặt mật khẩu `--requirepass` nhưng `redis_exporter` thiếu biến `REDIS_PASSWORD`.",
+      "solutionMd": "**1. `NOAUTH Authentication required`:**\n- *Nguyên nhân:* Redis server bật mật khẩu (`--requirepass`), nhưng container `redis_exporter` chưa được truyền mật khẩu.\n- *Cách sửa:* Truyền `REDIS_PASSWORD: \"<mat_khau_redis>\"` (hoặc `REDIS_ADDR: \"redis://:mat_khau@redis:6379\"`) cho `redis_exporter`.\n\n**2. `dial tcp 127.0.0.1:6379: connection refused`:**\n- *Nguyên nhân:* `redis_exporter` dùng `REDIS_ADDR` mặc định là `localhost:6379`, nhưng trong Docker Compose Redis nằm ở container khác.\n- *Cách sửa:* Đặt `REDIS_ADDR: \"redis://redis:6379\"`.",
+      "explanationMd": "Rất nhiều người thấy `up == 1` tưởng Redis khỏe, nhưng thực ra phải alert theo **`redis_up == 0`**!",
+      "verifyMd": "Sau khi sửa, truy vấn `redis_up` trên Prometheus trả về `1` và xuất hiện hàng trăm metric `redis_*`.",
+      "pitfallsMd": "Chỉ đặt alert `up{job=\"redis-exporter\"} == 0` mà quên đặt alert `redis_up == 0` — nếu Redis chết nhưng exporter còn sống thì `up` vẫn bằng `1`!",
+      "alternativeMd": "Kiểm tra logs bằng `docker logs <redis-exporter-container>`.",
+      "extensionMd": "Viết `PrometheusRule` alert cả 2 điều kiện: `up == 0 or redis_up == 0`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Endpoint `/metrics` của Node.js `prom-client` không tăng số liệu hoặc báo lỗi duplicate metric",
+      "promptMd": "Developer gặp 2 lỗi khi dùng `prom-client` trong Express:\n1. Khi reload/import module trong test hoặc tạo 2 route gọi `new client.Counter({ name: 'http_requests_total' })`, app crash ngay với lỗi: `Error: A metric with the name http_requests_total has already been registered.`\n2. Khi gọi `GET /api/orders`, `http_requests_total` không tăng nếu middleware gắn *sau* dòng `app.use('/api/orders', ordersRouter)`.\n\nGiải thích và sửa cả 2 lỗi.",
+      "criteria": [
+        "Lỗi 1: Singleton Registry hoặc truyền `registers: [register]` tách biệt / không đăng ký trùng tên metric.",
+        "Lỗi 2: Express thực thi middleware theo thứ tự khai báo từ trên xuống dưới."
+      ],
+      "hint1": "Mỗi tên metric chỉ được đăng ký 1 lần trong cùng một `Registry`.",
+      "hint2": "Middleware đo request phải đặt **trước** tất cả các route `app.get` / `app.use`!",
+      "solutionMd": "**Lỗi 1 (`already been registered`):**\n- *Nguyên nhân:* Khai báo `new client.Counter(...)` ở nhiều file/hàm mà dùng chung `client.register` mặc định dẫn đến đăng ký trùng tên.\n- *Cách sửa:* Tạo một module `metrics.js` duy nhất khởi tạo và export các metric (Singleton), hoặc dùng `client.register.getSingleMetric('name') || new client.Counter(...)`.\n\n**Lỗi 2 (Metric không tăng):**\n- *Nguyên nhân:* Trong Express, middleware khai báo *sau* route handler sẽ không bao giờ chạy nếu route handler đã `res.json()` kết thúc request.\n- *Cách sửa:* Đặt `app.use(metricsMiddleware)` lên **đầu file** `app.js`, ngay trước mọi `app.get` / `app.use('/api/...')`.",
+      "explanationMd": "Tách riêng file `metrics.js` (Singleton) và đặt middleware đo đạc ở đầu chuỗi Express là best practice chuẩn.",
+      "verifyMd": "App khởi động không lỗi duplicate và gọi `GET /api/orders` làm `http_requests_total` tăng lên `1`.",
+      "pitfallsMd": "Đặt `metricsMiddleware` sau `app.use(routes)` hoặc sau `errorHandler`.",
+      "alternativeMd": "Trong unit test Jest/Mocha, gọi `client.register.clear()` trong `beforeEach`.",
+      "extensionMd": "Loại trừ chính path `/metrics` khỏi middleware đếm request để Prometheus scrape mỗi 5s không làm nhiễu số liệu traffic thật của người dùng.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Đưa một ứng dụng legacy (không sửa được code) vào hệ thống giám sát Prometheus",
+      "promptMd": "Công ty có một dịch vụ Java/PHP cũ không có source code để nhúng thư viện Prometheus, và một dịch vụ PostgreSQL chạy trên VM. Bạn vẫn cần theo dõi xem dịch vụ đó có sống không (HTTP health check `/health`, thời gian phản hồi SSL/TLS hết hạn) và theo dõi số liệu PostgreSQL trên Grafana. Bạn dùng giải pháp kiến trúc nào của Prometheus?",
+      "criteria": [
+        "Đề xuất **Blackbox Exporter** cho HTTP/HTTPS/TCP/ICMP probing & SSL expiry.",
+        "Đề xuất **Postgres Exporter** (`postgres_exporter`) + `node_exporter` cho DB VM."
+      ],
+      "hint1": "Không sửa được code app → dùng **Blackbox Monitoring** (kiểm tra từ bên ngoài).",
+      "hint2": "Prometheus có bộ exporter chính thức: `prom/blackbox-exporter` và `prometheuscommunity/postgres-exporter`.",
+      "solutionMd": "**Giải pháp (Exporter Pattern):**\n1. **Cho ứng dụng legacy:** Triển khai **`blackbox_exporter`** (cổng `9115`). Cấu hình Prometheus gọi Blackbox Exporter probe endpoint `https://legacy.company.com/health` mỗi 15s → thu được `probe_success`, `probe_duration_seconds`, và **`probe_ssl_earliest_cert_expiry`** (cảnh báo trước khi chứng chỉ SSL hết hạn 14 ngày!).\n2. **Cho PostgreSQL trên VM:** Cài **`node_exporter`** (OS) và **`postgres_exporter`** (kết nối vào Postgres bằng user read-only `pg_monitor`) → thu được số connection, lock, replication lag mà không cần đụng tới code.",
+      "explanationMd": "Hệ sinh thái hàng trăm Exporters của Prometheus giúp bạn giám sát mọi hạ tầng/ứng dụng cũ mà không cần viết lại code.",
+      "verifyMd": "Prometheus scrape `blackbox` trả về `probe_success == 1` và `postgres_exporter` trả về `pg_up == 1`.",
+      "pitfallsMd": "Cố viết cronjob `curl` tự chế đẩy email rời rạc thay vì gom về Prometheus + Alertmanager + Grafana chung một chỗ.",
+      "alternativeMd": "Nếu chỉ cần thu thập logs lỗi của app legacy, kết hợp thêm **Promtail + Grafana Loki**.",
+      "extensionMd": "Viết PromQL cảnh báo chứng chỉ SSL sắp hết hạn trong 14 ngày: `(probe_ssl_earliest_cert_expiry - time()) / 86400 < 14`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Ngày 55: Viết Script Python tự động tạo HTTP Load & Kiểm tra Histogram p95 trên Prometheus",
+      "promptMd": "Viết một script Python `verify_prom_latency.py` thực hiện 2 việc với Prometheus đang chạy tại `http://localhost:9099` (đã kiểm chứng trên stack Docker Compose): (1) Gửi 20 request GET tới Prometheus `/api/v1/status/runtimeinfo` (hoặc app Node.js `/api/hello`) để tạo traffic thực tế, (2) Truy vấn PromQL tính **p95 latency** của Prometheus HTTP server bằng `histogram_quantile(0.95, sum by (le) (rate(prometheus_http_request_duration_seconds_bucket[1m])))` và in kết quả (tính bằng ms) cùng trạng thái `redis_up`. Chạy kiểm chứng thật!",
+      "criteria": [
+        "Gửi traffic tạo mẫu dữ liệu thực tế.",
+        "Truy vấn đúng `histogram_quantile(0.95, sum by (le) (...))` và `redis_up`."
+      ],
+      "hint1": "Prometheus tự xuất chính metric Histogram `prometheus_http_request_duration_seconds_bucket` của bản thân nó!",
+      "hint2": "Nhân kết quả giây với `1000` để đổi sang mili-giây (`ms`).",
+      "solutionMd": "```python\n#!/usr/bin/env python3\nimport json\nimport os\nimport urllib.parse\nimport urllib.request\n\nPROM_URL = os.getenv(\"PROM_URL\", \"http://localhost:9099\")\n\nfor _ in range(20):\n    with urllib.request.urlopen(f\"{PROM_URL}/api/v1/status/runtimeinfo\", timeout=5) as r:\n        r.read()\n\ndef prom_query(expr):\n    qs = urllib.parse.urlencode({\"query\": expr})\n    with urllib.request.urlopen(f\"{PROM_URL}/api/v1/query?{qs}\", timeout=5) as r:\n        return json.loads(r.read().decode(\"utf-8\")).get(\"data\", {}).get(\"result\", [])\n\np95_res = prom_query(\"histogram_quantile(0.95, sum by (le) (rate(prometheus_http_request_duration_seconds_bucket[1m])))\")\nif p95_res:\n    val = float(p95_res[0][\"value\"][1])\n    print(f\"Prometheus HTTP p95 latency: {val * 1000:.2f} ms\")\n\nredis_res = prom_query(\"redis_up\")\nif redis_res:\n    print(f\"Redis UP status: {redis_res[0]['value'][1]}\")\n```",
+      "explanationMd": "Tự động kiểm chứng Histogram p95 latency và Exporter metric bằng API giúp bạn hiểu sâu cách hoạt động thực tế của Prometheus thay vì chỉ học lý thuyết.",
+      "verifyMd": "Chạy trên stack Docker Compose `prom-lab` in ra p95 latency (ms) và `Redis UP status: 1`.",
+      "pitfallsMd": "Quên gửi traffic trước khi query `rate(...[1m])` khi container vừa mới bật 5 giây (cần ít nhất 2 điểm dữ liệu trong khoảng `[1m]`).",
+      "alternativeMd": "Áp dụng tương tự cho `http_request_duration_seconds_bucket` của ứng dụng Node.js `prom-client`.",
+      "extensionMd": "Tích hợp bước kiểm tra p95 < 200ms này thành Quality Gate sau khi chạy Load Test (k6/JMeter) trong Jenkins!",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao giám sát hạ tầng (`node_exporter`) + cơ sở dữ liệu (`redis_exporter`) vẫn chưa đủ nếu thiếu **Application Instrumentation** (`prom-client` / Micrometer)?",
+      "suggestedAnswerMd": "Hạ tầng và DB có thể hoàn toàn bình thường (CPU 10%, `redis_up == 1`) trong khi ứng dụng đang bị lỗi logic trả về HTTP 500, deadlock hoặc Event Loop lag 3 giây. Application Instrumentation cho phép đo trực tiếp trải nghiệm người dùng cuối (Traffic, Errors, Latency p95/p99) và cả các chỉ số nghiệp vụ (như số đơn hàng thành công/thất bại)."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi dùng `redis_exporter`, tại sao bạn phải alert theo `redis_up == 0` chứ không chỉ dựa vào `up{job=\"redis-exporter\"} == 0`?",
+      "suggestedAnswerMd": "`up` chỉ phản ánh Prometheus có scrape được container exporter hay không. Nếu Redis server bị crash hoặc sai mật khẩu, container `redis_exporter` vẫn sống (`up == 1`), nhưng `redis_up` sẽ tụt về `0`!"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Trong Express/Node.js, vì sao cần chuẩn hóa đường dẫn route (`req.route.path` + `'UNMATCHED_ROUTE'`) thay vì dùng `req.path` làm label?",
+      "suggestedAnswerMd": "Để ngăn chặn thảm họa **High Cardinality**: nếu dùng `req.path`, mỗi ID người dùng (`/users/1`, `/users/2`...) và mỗi URL rác 404 do bot quét sẽ sinh ra một time-series mới, làm Prometheus cạn RAM và sập."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Cổng (port) mặc định của `redis_exporter` (`oliver006/redis_exporter`) và biến môi trường dùng để trỏ tới địa chỉ Redis là gì?",
+      "payload": {
+        "options": [
+          "Port 6379, biến REDIS_HOST",
+          "Port 9121, biến REDIS_ADDR",
+          "Port 9100, biến REDIS_URL",
+          "Port 9090, biến TARGET_REDIS"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`redis_exporter` lắng nghe ở cổng `9121` và kết nối tới Redis thông qua `REDIS_ADDR` (vd `redis://redis:6379`).",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi `up{job=\"redis-exporter\"} == 1` nhưng `redis_up == 0`, tình trạng thực tế đang xảy ra là gì?",
+      "payload": {
+        "options": [
+          "Prometheus bị sập",
+          "Prometheus scrape được `redis_exporter`, nhưng `redis_exporter` KHÔNG kết nối được tới Redis Server (hoặc sai mật khẩu)",
+          "Redis đang chạy bình thường",
+          "Grafana mất kết nối"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`up` đo kết nối Prometheus ↔ Exporter; `redis_up` đo kết nối Exporter ↔ Redis.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Trong Node.js `prom-client` (v14+), hàm `register.metrics()` trả về trực tiếp một chuỗi đồng bộ (synchronous string) nên không cần `await`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! `register.metrics()` trả về một **Promise**, bắt buộc phải dùng `await register.metrics()` trong `async` route handler.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Hàm nào trong `prom-client` tự động thu thập các chỉ số mặc định của Node.js runtime (CPU, Heap RAM, Garbage Collection, Event Loop lag)?",
+      "payload": {
+        "options": [
+          "client.startRuntimeMetrics()",
+          "client.collectDefaultMetrics()",
+          "client.enableNodeExporter()",
+          "client.autoTrack()"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`client.collectDefaultMetrics({ register })` kích hoạt bộ thu thập mặc định của `prom-client`.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Công thức PromQL nào tính **Cache Hit Ratio** của Redis từ `redis_exporter`?",
+      "payload": {
+        "options": [
+          "redis_keyspace_hits_total / redis_up",
+          "rate(redis_keyspace_hits_total[5m]) / (rate(redis_keyspace_hits_total[5m]) + rate(redis_keyspace_misses_total[5m]))",
+          "redis_memory_used_bytes / redis_connected_clients",
+          "rate(redis_evicted_keys_total[5m])"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Cache Hit Ratio = số lần hit / (số lần hit + số lần miss) trong khoảng thời gian gần nhất (`[5m]`).",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Trong Express middleware đo metrics, viết `const route = req.route ? req.route.path : req.path` có lỗ hổng nguy hiểm gì?",
+      "payload": {
+        "options": [
+          "Không đo được phương thức POST",
+          "Các request 404 (hoặc bot quét hàng nghìn URL ngẫu nhiên) không có `req.route` sẽ rơi về `req.path`, gây bùng nổ High Cardinality làm sập Prometheus",
+          "Làm chậm tốc độ Redis",
+          "Sai `Content-Type` của `/metrics`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Luôn gán nhãn cố định (như `'UNMATCHED_ROUTE'`) khi `req.route` là `undefined`.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Để đo thời gian xử lý mỗi HTTP request trong `prom-client` bằng `Histogram`, phương thức tiện ích nào tự động bấm giờ và ghi nhận đơn vị giây?",
+      "payload": {
+        "options": ["histogram.measure()", "histogram.startTimer()", "histogram.clock()", "histogram.observeNow()"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`const end = histogram.startTimer();` và gọi `end(labels)` khi request kết thúc (`res.on('finish', ...)`).",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "remember",
+      "questionMd": "Những metric nào của `redis_exporter` phản ánh trực tiếp tình trạng bộ nhớ và hiệu quả cache của Redis?",
+      "payload": {
+        "options": [
+          "redis_memory_used_bytes",
+          "redis_evicted_keys_total",
+          "redis_keyspace_hits_total & redis_keyspace_misses_total",
+          "node_cpu_seconds_total"
+        ],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "`node_cpu_seconds_total` thuộc về `node_exporter`, không phải `redis_exporter`.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Để giám sát một ứng dụng legacy (hoặc kiểm tra chứng chỉ SSL sắp hết hạn) từ bên ngoài mà không sửa được code app, ta dùng exporter tên là `______`.",
+      "payload": {
+        "acceptedAnswers": ["blackbox_exporter", "blackbox exporter", "blackbox"]
+      },
+      "explanationMd": "`blackbox_exporter` (cổng `9115`) hỗ trợ probe HTTP, HTTPS, TCP, DNS, ICMP và xuất `probe_ssl_earliest_cert_expiry`.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi viết `ServiceMonitor` cho ứng dụng Node.js chạy ở namespace `shop`, điều kiện nào cần có ở `Service` của ứng dụng đó?",
+      "payload": {
+        "options": [
+          "Service bắt buộc phải là `type: LoadBalancer`",
+          "`Service.metadata.labels` khớp `ServiceMonitor.spec.selector.matchLabels` và `Service.spec.ports[].name` khớp `endpoints[].port`",
+          "Service phải nằm trong namespace `kube-system`",
+          "Service không cần `selector`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`ServiceMonitor` tìm `Service` qua `metadata.labels` của Service và lấy cổng qua **tên cổng** (`name: metrics`).",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Tại sao trong middleware đo HTTP request của Express, ta nên bỏ qua đường dẫn `/metrics` (`if (req.path === '/metrics') return next();`)?",
+      "payload": {
+        "options": [
+          "Vì `/metrics` không trả về HTTP 200",
+          "Để các lượt scrape định kỳ của Prometheus không làm sai lệch số liệu Traffic/Latency của người dùng thật",
+          "Vì `prom-client` cấm đo `/metrics`",
+          "Để tiết kiệm CPU cho Redis"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Tách biệt traffic giám sát nội bộ khỏi traffic ứng dụng giúp biểu đồ Traffic chính xác hơn.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Ứng dụng Node.js bị crash lúc khởi động với lỗi `A metric with the name http_requests_total has already been registered`. Nguyên nhân là gì?",
+      "payload": {
+        "options": [
+          "Prometheus server đang tắt",
+          "Khởi tạo trùng tên metric trong cùng một `Registry` (do gọi `new client.Counter` nhiều lần hoặc import lặp)",
+          "Thiếu `collectDefaultMetrics()`",
+          "Port 3000 bị chiếm"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Mỗi tên metric là duy nhất trong một `Registry`; nên khai báo metric ở một module Singleton dùng chung.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự triển khai giám sát ứng dụng Node.js mới lên Kubernetes với Prometheus Operator:",
+      "payload": {
+        "items": [
+          "Tạo `ServiceMonitor` (kèm label `release: prom-stack`) trỏ tới tên port `metrics` của Service",
+          "Nhúng `prom-client` vào code Node.js và mở route `GET /metrics`",
+          "Kiểm tra Target xuất hiện `UP` trên Prometheus UI và vẽ Dashboard trên Grafana",
+          "Tạo Deployment và Service có gắn `metadata.labels` và đặt tên port `name: metrics`"
+        ],
+        "correctOrder": [
+          "Nhúng `prom-client` vào code Node.js và mở route `GET /metrics`",
+          "Tạo Deployment và Service có gắn `metadata.labels` và đặt tên port `name: metrics`",
+          "Tạo `ServiceMonitor` (kèm label `release: prom-stack`) trỏ tới tên port `metrics` của Service",
+          "Kiểm tra Target xuất hiện `UP` trên Prometheus UI và vẽ Dashboard trên Grafana"
+        ]
+      },
+      "explanationMd": "Code `/metrics` → Deployment & Service (đặt tên port) → `ServiceMonitor` → Kiểm tra Targets & Grafana.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi công cụ/metric với mục đích sử dụng chính:",
+      "payload": {
+        "pairs": {
+          "redis_exporter": "Xuất metrics của Redis (memory, hits/misses, connected_clients)",
+          "prom-client": "Thư viện instrument ứng dụng Node.js xuất /metrics",
+          "blackbox_exporter": "Kiểm tra HTTP/HTTPS/SSL từ bên ngoài không cần sửa code",
+          "redis_evicted_keys_total": "Đếm số key bị Redis xóa bỏ do đầy bộ nhớ maxmemory"
+        }
+      },
+      "explanationMd": "4 thành phần cốt lõi trong giám sát ứng dụng và dịch vụ phụ trợ.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `prom-client`, khi dùng `Gauge` để đo số lượng kết nối hoặc job đang chạy (`gauge.inc()` lúc bắt đầu, `gauge.dec()` lúc kết thúc), nên đặt `gauge.dec()` ở đâu để không bị sai lệch số liệu khi có lỗi?",
+      "payload": {
+        "options": [
+          "Chỉ đặt ở cuối khối `try`",
+          "Đặt trong khối `finally` để luôn giảm dù tác vụ thành công hay ném lỗi",
+          "Không cần gọi `dec()`",
+          "Đặt trong `collectDefaultMetrics()`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Đặt trong `finally` đảm bảo `Gauge` luôn phản ánh đúng số lượng job thực sự đang chạy.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Cổng mặc định và biến môi trường chính của `redis_exporter`?",
+      "backMd": "Port `9121`; biến `REDIS_ADDR` (vd `redis://redis:6379`) và `REDIS_PASSWORD` (nếu có)."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Công thức tính Redis Cache Hit Ratio bằng PromQL?",
+      "backMd": "`rate(redis_keyspace_hits_total[5m]) / (rate(redis_keyspace_hits_total[5m]) + rate(redis_keyspace_misses_total[5m]))`"
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "3 bước gắn `prom-client` vào Node.js Express?",
+      "backMd": "1. `client.collectDefaultMetrics({ register })`\n2. Khai báo `Counter`/`Histogram`/`Gauge` & middleware đo request\n3. Mở `GET /metrics` trả `await register.metrics()`."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Làm sao tránh High Cardinality từ URL 404 trong Express `prom-client`?",
+      "backMd": "Dùng `req.route ? req.baseUrl + req.route.path : 'UNMATCHED_ROUTE'`, tuyệt đối không fallback về `req.path`."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Khác biệt giữa `up == 0` và `redis_up == 0`?",
+      "backMd": "`up == 0`: Prometheus không scrape được container `redis_exporter`.\n`redis_up == 0`: `redis_exporter` vẫn sống nhưng không kết nối được Redis Server."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Bạn đã từng instrument một ứng dụng (ví dụ Node.js) để đưa vào Prometheus chưa? Bạn theo dõi những metric nào?",
+      "answerMd": "Có. Với Node.js tôi dùng `prom-client` bật `collectDefaultMetrics()` (CPU, Heap RAM, Event Loop lag), và viết middleware đo **RED / Golden Signals**: `http_requests_total` (Counter với `method`, `route` đã chuẩn hóa, `status`) cho Traffic & Errors, và `http_request_duration_seconds` (Histogram) cho Latency p95/p99, xuất tại `/metrics` để Prometheus/ServiceMonitor scrape."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Để giám sát Redis trong Production, bạn cần chú ý những chỉ số nào từ `redis_exporter`?",
+      "answerMd": "1. `redis_up == 0` (mất kết nối Redis).\n2. `redis_memory_used_bytes / redis_memory_max_bytes` và `redis_evicted_keys_total` (Redis đầy RAM làm bay key).\n3. **Cache Hit Ratio** từ `redis_keyspace_hits_total` & `misses_total` (nếu tụt mạnh nghĩa là cache không hiệu quả, gây tải nặng lên DB).\n4. `redis_connected_clients`."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Nếu một ứng dụng không thể sửa code để thêm `/metrics`, bạn làm thế nào để giám sát nó với Prometheus?",
+      "answerMd": "Dùng mô hình **Exporter**: triển khai **`blackbox_exporter`** để probe HTTP/HTTPS/TCP/ICMP từ bên ngoài (đo `probe_success`, latency và hạn chứng chỉ SSL), kết hợp `node_exporter` (đo tài nguyên VM) hoặc exporter chuyên dụng cho database đi kèm (`postgres_exporter`, `mysqld_exporter`)."
+    }
+  ],
+  "resources": [
+    {
+      "title": "16 - Prometheus Handout (Trang 27–31: Redis Exporter, Node.js prom-client)",
+      "sourcePath": "NEW handouts + checklists/16 - Prometheus Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "16 - Prometheus Checklist (Trang 7–9)",
+      "sourcePath": "NEW handouts + checklists/16 - Prometheus Checklist.pdf",
+      "resourceType": "checklist"
+    }
+  ]
+}

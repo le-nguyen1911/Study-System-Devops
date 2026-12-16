@@ -1,0 +1,583 @@
+{
+  "dayNumber": 51,
+  "moduleCode": "M13",
+  "title": "Tự động hóa hạ tầng AWS (VPC, Subnet, SG, EC2), user_data vs Provisioners & Modules",
+  "type": "learn",
+  "week": 8,
+  "durationMinutes": 270,
+  "objectives": [
+    "Viết mã Terraform cấp phát trọn vẹn hạ tầng mạng AWS: VPC, Public Subnet, Internet Gateway, Route Table, Security Group và EC2",
+    "Phân biệt `user_data` (khuyến nghị) và Terraform Provisioners (`local-exec`, `remote-exec`, `file` — giải pháp cuối cùng)",
+    "Thiết kế và tái sử dụng **Terraform Modules** (`modules/network`, `modules/webserver`) với `variables.tf` và `outputs.tf`",
+    "Thực hành chạy thử Terraform Module miễn phí bằng `local` provider hoặc mô phỏng AWS với **LocalStack** (kèm `terraform destroy`)"
+  ],
+  "prerequisites": [
+    "Terraform Core, State, Workflow, Variables (Ngày 50)",
+    "AWS VPC, Subnet, IGW, Security Group, EC2 User Data (M11)"
+  ],
+  "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud Lab (theo ASSUMPTIONS.md):**\n> - **Lab miễn phí 0 đồng:** Sử dụng `local` Module (chạy thật trong Docker) hoặc **LocalStack** (`http://localhost:4566`) để test cấu trúc AWS VPC/EC2 mà không tốn phí.\n> - **Nếu chạy trên AWS thật:** EC2 `t2.micro`/`t3.micro` dùng Free Tier (750h/tháng năm đầu); VPC, Subnet, IGW, SG miễn phí. Nếu thêm NAT Gateway sẽ tốn ~$0.045/giờ. **BẮT BUỘC** chạy `terraform destroy -auto-approve` ngay sau khi thực hành xong!",
+  "theoryMd": "## 1. Hạ tầng AWS VPC + EC2 bằng Terraform (`12 - Terraform Handout` p15–17)\n\n```mermaid\nflowchart TB\n  VPC[aws_vpc: 10.0.0.0/16] --> Sub[aws_subnet: 10.0.10.0/24]\n  VPC --> IGW[aws_internet_gateway]\n  VPC --> RT[aws_route_table: 0.0.0.0/0 -> IGW]\n  RT -->|aws_route_table_association| Sub\n  Sub --> EC2[aws_instance + aws_security_group + aws_key_pair]\n```\n\nTerraform tự động tính toán **đồ thị phụ thuộc (Dependency Graph)** nhờ các tham chiếu như `vpc_id = aws_vpc.myapp_vpc.id` — khi `apply` sẽ tạo VPC trước, rồi tạo Subnet/IGW/SG, cuối cùng tạo EC2; khi `destroy` sẽ xóa ngược lại sạch sẽ.\n\n---\n\n## 2. `user_data` vs Provisioners (`12 - Terraform Handout` p18)\n\n| Tiêu chí | `user_data` (Khuyến nghị) | Provisioners (`remote-exec`, `local-exec`, `file`) |\n|---|---|---|\n| Bản chất | Tham số gốc của AWS EC2 (`cloud-init` chạy 1 lần lúc boot) | Chạy script/SSH từ máy chạy Terraform (imperative) |\n| Cần mở SSH / Public IP? | **Không** | `remote-exec` **cần SSH & Private Key** |\n| Theo dõi State? | Đổi `user_data` → Terraform biết để recreate | Terraform **không** biết lệnh bên trong đã chạy gì (`tainted` nếu fail) |\n| Khuyến nghị | **Ưu tiên dùng** (`file(\"entry.sh\")`) | HashiCorp coi là **Last Resort** (chỉ dùng khi không còn cách nào khác) |\n\n---\n\n## 3. Terraform Modules (`12 - Terraform Handout` p19–20)\n\nModule là một thư mục chứa tập hợp file `.tf` có thể tái sử dụng (`main.tf`, `variables.tf`, `outputs.tf`) giống như hàm/thư viện trong lập trình:\n\n```text\nproject/\n├── main.tf            # Root module gọi các child modules\n├── variables.tf\n├── outputs.tf\n└── modules/\n    ├── subnet/\n    │   ├── main.tf\n    │   ├── variables.tf\n    │   └── outputs.tf\n    └── webserver/\n        ├── main.tf\n        ├── variables.tf\n        └── outputs.tf\n```\n\n- Truyền dữ liệu từ `module.subnet` sang `module.webserver` qua `outputs.tf`: `subnet_id = module.subnet.subnet_id`.\n- Có thể dùng Module cộng đồng uy tín từ Terraform Registry (vd `terraform-aws-modules/vpc/aws`).",
+  "walkthroughMd": "## Demo từng bước: Gọi Child Module và Cấu hình LocalStack Endpoint\n\n### Bước 1: Gọi Child Module trong Root `main.tf`\n```hcl\nmodule \"myapp_subnet\" {\n  source              = \"./modules/subnet\"\n  vpc_id              = aws_vpc.myapp_vpc.id\n  subnet_cidr_block   = \"10.0.10.0/24\"\n  availability_zone   = \"ap-southeast-1a\"\n  env_prefix          = var.env_prefix\n}\n\nmodule \"myapp_server\" {\n  source              = \"./modules/webserver\"\n  vpc_id              = aws_vpc.myapp_vpc.id\n  subnet_id           = module.myapp_subnet.subnet.id\n  my_ip               = var.my_ip\n  env_prefix          = var.env_prefix\n}\n```\n\n### Bước 2: Chạy thử AWS Provider không tốn tiền với LocalStack\n```hcl\nprovider \"aws\" {\n  region                      = \"ap-southeast-1\"\n  access_key                  = \"test\"\n  secret_key                  = \"test\"\n  skip_credentials_validation = true\n  skip_metadata_api_check     = true\n  skip_requesting_account_id  = true\n\n  endpoints {\n    ec2 = \"http://localhost:4566\"\n    s3  = \"http://localhost:4566\"\n  }\n}\n```\n\n### Bước 3: Dọn dẹp sau khi chạy thật\n```bash\nterraform destroy -auto-approve\n```",
+  "summaryMd": "- **AWS Networking bằng Terraform:** VPC, Subnet, IGW, Route Table, SG liên kết qua reference ID tạo đồ thị phụ thuộc tự động.\n- **`user_data` > Provisioners:** Luôn ưu tiên `user_data` + `templatefile`/`file` hoặc Ansible/Packer thay cho `remote-exec`.\n- **Terraform Modules:** Tách `modules/<ten>` có `variables.tf` + `outputs.tf` giúp tái sử dụng giữa `dev`/`staging`/`prod` và tránh lặp code.",
+  "nextDayNoteMd": "Ngày mai (Ngày 52) là ngày cuối của Module 13: **Terraform + EKS, Jenkins + Terraform CI/CD, Ansible + Terraform, Remote State S3 & Project cuối Module 13**.",
+  "lab": {
+    "title": "Lab M13-02: Xây dựng & Kiểm thử Terraform Module đa môi trường (Chạy thật miễn phí 0đ)",
+    "objectiveMd": "Thực hành thiết kế kiến trúc Terraform Module chuẩn (`modules/service_config/` gồm `main.tf`, `variables.tf`, `outputs.tf`) và gọi lại 2 lần từ Root Module (`dev` và `prod`) bằng `local` provider, kèm kiểm chứng chạy thật `init` → `apply` → `destroy`.",
+    "requirementsMd": "1. Tạo `modules/service_config/variables.tf` (nhận `service_name`, `env`, `port`, `replicas`), `main.tf` (tạo file `out/${var.env}-${var.service_name}.conf`), `outputs.tf` (xuất `config_path`).\n2. Tại Root `main.tf`, gọi `module \"web_dev\"` (port `8080`, replicas `1`) và `module \"web_prod\"` (port `80`, replicas `3`).\n3. Chạy `terraform init`, `terraform validate`, `terraform apply -auto-approve`, kiểm tra `terraform state list` thấy tiền tố `module.web_dev...` và `module.web_prod...`, rồi chạy `terraform destroy -auto-approve`.",
+    "verifyMd": "- `terraform validate` báo `Success! The configuration is valid.`\n- Hai file `out/dev-web.conf` và `out/prod-web.conf` được tạo đúng nội dung rồi bị xóa sạch sau `terraform destroy`.",
+    "solutionMd": "```hcl\n# modules/service_config/variables.tf\nvariable \"service_name\" { type = string }\nvariable \"env\"          { type = string }\nvariable \"port\"         { type = number }\nvariable \"replicas\"     { type = number }\n\n# modules/service_config/main.tf\nresource \"local_file\" \"cfg\" {\n  filename = \"${path.root}/out/${var.env}-${var.service_name}.conf\"\n  content  = \"SERVICE=${var.service_name}\\nENV=${var.env}\\nPORT=${var.port}\\nREPLICAS=${var.replicas}\\n\"\n}\n\n# modules/service_config/outputs.tf\noutput \"config_path\" {\n  value = local_file.cfg.filename\n}\n\n# Root main.tf\nterraform {\n  required_providers {\n    local = { source = \"hashicorp/local\", version = \"~> 2.5\" }\n  }\n}\n\nmodule \"web_dev\" {\n  source       = \"./modules/service_config\"\n  service_name = \"web\"\n  env          = \"dev\"\n  port         = 8080\n  replicas     = 1\n}\n\nmodule \"web_prod\" {\n  source       = \"./modules/service_config\"\n  service_name = \"web\"\n  env          = \"prod\"\n  port         = 80\n  replicas     = 3\n}\n\noutput \"all_configs\" {\n  value = [module.web_dev.config_path, module.web_prod.config_path]\n}\n```\n```bash\nterraform init && terraform validate && terraform apply -auto-approve\nterraform state list\nterraform destroy -auto-approve\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Khai báo AWS VPC, Internet Gateway & Route Table bằng HCL",
+      "promptMd": "Viết đoạn HCL tạo một `aws_vpc` (`10.0.0.0/16`), một `aws_internet_gateway` gắn vào VPC đó, một `aws_subnet` Public (`10.0.1.0/24`, `map_public_ip_on_launch = true`), một `aws_route_table` có route `0.0.0.0/0` trỏ ra IGW, và gắn Route Table vào Subnet.",
+      "criteria": [
+        "Đủ 5 resource: `aws_vpc`, `aws_internet_gateway`, `aws_subnet`, `aws_route_table`, `aws_route_table_association`."
+      ],
+      "hint1": "Dùng `aws_route_table_association` để nối `subnet_id` với `route_table_id`.",
+      "hint2": "Bật `enable_dns_hostnames = true` trên `aws_vpc` nếu muốn EC2/EKS có DNS nội bộ.",
+      "solutionMd": "```hcl\nresource \"aws_vpc\" \"main\" {\n  cidr_block           = \"10.0.0.0/16\"\n  enable_dns_hostnames = true\n  tags = { Name = \"tf-main-vpc\" }\n}\n\nresource \"aws_internet_gateway\" \"igw\" {\n  vpc_id = aws_vpc.main.id\n}\n\nresource \"aws_subnet\" \"public_1\" {\n  vpc_id                  = aws_vpc.main.id\n  cidr_block              = \"10.0.1.0/24\"\n  availability_zone       = \"ap-southeast-1a\"\n  map_public_ip_on_launch = true\n}\n\nresource \"aws_route_table\" \"public_rt\" {\n  vpc_id = aws_vpc.main.id\n  route {\n    cidr_block = \"0.0.0.0/0\"\n    gateway_id = aws_internet_gateway.igw.id\n  }\n}\n\nresource \"aws_route_table_association\" \"pub_assoc\" {\n  subnet_id      = aws_subnet.public_1.id\n  route_table_id = aws_route_table.public_rt.id\n}\n```",
+      "explanationMd": "Chuỗi 5 resource này dựng nên một Public Subnet hoàn chỉnh trên AWS bằng mã IaC.",
+      "verifyMd": "Chạy `terraform validate` (hoặc `plan` với LocalStack) không báo lỗi.",
+      "pitfallsMd": "Quên `aws_route_table_association` khiến Subnet vẫn dùng Main Route Table của VPC và không ra được Internet.",
+      "alternativeMd": "Dùng module cộng đồng `terraform-aws-modules/vpc/aws` để tạo cả Multi-AZ Public/Private Subnets chỉ trong ~20 dòng.",
+      "extensionMd": "Thêm `terraform destroy -auto-approve` nếu chạy thử trên AWS thật.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Tạo `aws_security_group` mở port 22 (theo IP cá nhân) và port 8080",
+      "promptMd": "Viết `resource \"aws_security_group\" \"web_sg\"` trong `aws_vpc.main` với 2 rule `ingress`: cho phép SSH port `22` chỉ từ biến `var.my_ip` (vd `203.113.10.5/32`), cho phép TCP `8080` từ `0.0.0.0/0`, và rule `egress` cho phép toàn bộ traffic ra ngoài.",
+      "criteria": [
+        "Khai báo đúng `from_port`, `to_port`, `protocol`, `cidr_blocks`.",
+        "Egress dùng `from_port = 0`, `to_port = 0`, `protocol = \"-1\"`."
+      ],
+      "hint1": "`protocol = \"-1\"` nghĩa là mọi giao thức (All traffic).",
+      "hint2": "`cidr_blocks` nhận một danh sách `[var.my_ip]`.",
+      "solutionMd": "```hcl\nvariable \"my_ip\" {\n  type    = string\n  default = \"203.113.10.5/32\"\n}\n\nresource \"aws_security_group\" \"web_sg\" {\n  name        = \"web-sg\"\n  description = \"Allow SSH from my IP and HTTP 8080\"\n  vpc_id      = aws_vpc.main.id\n\n  ingress {\n    from_port   = 22\n    to_port     = 22\n    protocol    = \"tcp\"\n    cidr_blocks = [var.my_ip]\n  }\n\n  ingress {\n    from_port   = 8080\n    to_port     = 8080\n    protocol    = \"tcp\"\n    cidr_blocks = [\"0.0.0.0/0\"]\n  }\n\n  egress {\n    from_port   = 0\n    to_port     = 0\n    protocol    = \"-1\"\n    cidr_blocks = [\"0.0.0.0/0\"]\n  }\n}\n```",
+      "explanationMd": "Khác với AWS Console tự tạo rule Outbound `0.0.0.0/0`, Terraform xóa rule mặc định đó nên bạn **bắt buộc** phải khai báo `egress` nếu muốn EC2 tải gói từ Internet!",
+      "verifyMd": "`terraform validate` hợp lệ.",
+      "pitfallsMd": "Quên khai báo `egress` trong `aws_security_group` khiến EC2 không thể chạy `apt update` hay `docker pull` ra ngoài!",
+      "alternativeMd": "Dùng `aws_vpc_security_group_ingress_rule` và `aws_vpc_security_group_egress_rule` (cú pháp tách rời mới của AWS provider giúp tránh recreate SG).",
+      "extensionMd": "Thêm `tags = { Name = \"web-sg\" }`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Truyền script `user_data` vào `aws_instance` bằng `file()`",
+      "promptMd": "Bạn có file `entry-script.sh` cài Docker. Viết `resource \"aws_key_pair\"` (đọc từ `~/.ssh/id_ed25519.pub` bằng `file()`) và `resource \"aws_instance\"` (`t3.micro`) gắn key pair đó, Security Group `aws_security_group.web_sg.id`, Subnet `aws_subnet.public_1.id`, và truyền `user_data = file(\"entry-script.sh\")` kèm `user_data_replace_on_change = true`.",
+      "criteria": [
+        "Dùng `file(...)` cho `public_key` và `user_data`.",
+        "Đặt `user_data_replace_on_change = true`."
+      ],
+      "hint1": "Dùng `file(\"~/.ssh/id_ed25519.pub\")` hoặc truyền qua biến `var.public_key_path`.",
+      "hint2": "`vpc_security_group_ids` nhận list ID `[aws_security_group.web_sg.id]`.",
+      "solutionMd": "```hcl\nresource \"aws_key_pair\" \"deployer\" {\n  key_name   = \"tf-deployer-key\"\n  public_key = file(\"~/.ssh/id_ed25519.pub\")\n}\n\nresource \"aws_instance\" \"app\" {\n  ami                         = data.aws_ami.ubuntu.id\n  instance_type               = \"t3.micro\"\n  subnet_id                   = aws_subnet.public_1.id\n  vpc_security_group_ids      = [aws_security_group.web_sg.id]\n  key_name                    = aws_key_pair.deployer.key_name\n  user_data                   = file(\"${path.module}/entry-script.sh\")\n  user_data_replace_on_change = true\n\n  tags = { Name = \"tf-app-server\" }\n}\n```\n*(Lưu ý chi phí: `t3.micro` dùng Free Tier; luôn chạy `terraform destroy` khi xong).*",
+      "explanationMd": "`user_data_replace_on_change = true` đảm bảo khi bạn sửa `entry-script.sh`, Terraform sẽ thay thế EC2 mới để script mới được chạy lại.",
+      "verifyMd": "Sau khi apply (trên AWS hoặc LocalStack), `aws_instance.app.public_ip` được cấp phát và Docker tự cài qua `user_data`.",
+      "pitfallsMd": "Dùng `security_groups` (chỉ dành cho EC2-Classic/Default VPC) thay vì `vpc_security_group_ids` (dành cho VPC Subnet tùy chỉnh).",
+      "alternativeMd": "Dùng `templatefile(\"${path.module}/entry.sh.tftpl\", { app_port = 8080 })` để truyền biến động vào script `user_data`.",
+      "extensionMd": "Xuất `output \"ec2_public_ip\" { value = aws_instance.app.public_ip }`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Cấu trúc một Terraform Module tái sử dụng (`modules/network`)",
+      "promptMd": "Tách phần tạo VPC + Public Subnet + IGW + Route Table ở Bài 1 thành một Terraform Module nằm trong `./modules/network` (gồm 3 file `variables.tf`, `main.tf`, `outputs.tf`) nhận `vpc_cidr`, `subnet_cidr`, `az`, `env`, và xuất ra `vpc_id` và `public_subnet_id`.",
+      "criteria": [
+        "Đủ 3 file `variables.tf`, `main.tf`, `outputs.tf` trong `modules/network`.",
+        "Không hardcode `cidr_block` hay `Name` tag trong module."
+      ],
+      "hint1": "Mọi giá trị thay đổi giữa `dev` và `prod` phải đưa vào `variables.tf` của module.",
+      "hint2": "`outputs.tf` giúp Root Module lấy `module.network.vpc_id` truyền tiếp cho module webserver.",
+      "solutionMd": "```hcl\n# modules/network/variables.tf\nvariable \"vpc_cidr\"    { type = string }\nvariable \"subnet_cidr\" { type = string }\nvariable \"az\"          { type = string }\nvariable \"env\"         { type = string }\n\n# modules/network/main.tf\nresource \"aws_vpc\" \"this\" {\n  cidr_block           = var.vpc_cidr\n  enable_dns_hostnames = true\n  tags = { Name = \"${var.env}-vpc\" }\n}\nresource \"aws_internet_gateway\" \"this\" {\n  vpc_id = aws_vpc.this.id\n}\nresource \"aws_subnet\" \"public\" {\n  vpc_id                  = aws_vpc.this.id\n  cidr_block              = var.subnet_cidr\n  availability_zone       = var.az\n  map_public_ip_on_launch = true\n  tags = { Name = \"${var.env}-pub-subnet\" }\n}\nresource \"aws_route_table\" \"public\" {\n  vpc_id = aws_vpc.this.id\n  route {\n    cidr_block = \"0.0.0.0/0\"\n    gateway_id = aws_internet_gateway.this.id\n  }\n}\nresource \"aws_route_table_association\" \"public\" {\n  subnet_id      = aws_subnet.public.id\n  route_table_id = aws_route_table.public.id\n}\n\n# modules/network/outputs.tf\noutput \"vpc_id\"           { value = aws_vpc.this.id }\noutput \"public_subnet_id\" { value = aws_subnet.public.id }\n```",
+      "explanationMd": "Đóng gói thành module giúp tạo môi trường `dev`, `staging`, `prod` hoàn toàn đồng nhất chỉ bằng vài dòng gọi `module \"net_dev\" { ... }`.",
+      "verifyMd": "Gọi `module` từ Root `main.tf`, chạy `terraform init` (để cài local module vào `.terraform/modules/`) và `terraform validate`.",
+      "pitfallsMd": "Thêm/đổi `module` block trong code rồi quên chạy lại `terraform init` (hoặc `terraform get`) khiến Terraform báo `Module not installed`.",
+      "alternativeMd": "Lưu module vào một Git repository riêng và gọi qua `source = \"git::https://github.com/org/tf-modules.git//network?ref=v1.0.0\"`.",
+      "extensionMd": "Thêm danh sách `private_subnets` dùng `for_each` vào module.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Dùng `local-exec` Provisioner ghi file inventory tự động (không tốn phí)",
+      "promptMd": "Dùng `hashicorp/local` (hoặc `null_resource`) kết hợp `provisioner \"local-exec\"` để sau khi tạo `local_file.app_cfg`, tự động chạy một lệnh shell ghi dòng log `Applied at <timestamp>` vào file `audit.log` trên máy chạy Terraform. Giải thích khi nào nên tránh `remote-exec`.",
+      "criteria": [
+        "Khai báo đúng block `provisioner \"local-exec\" { command = ... }`.",
+        "Nêu lý do tránh `remote-exec` (cần SSH mở port, không idempotent, không track được trong State)."
+      ],
+      "hint1": "`local-exec` chạy trên chính máy đang chạy lệnh `terraform apply`, không cần SSH.",
+      "hint2": "Khi `provisioner` chạy lỗi, Terraform đánh dấu tài nguyên đó là `tainted` (sẽ bị phá đi xây lại ở lần `apply` sau).",
+      "solutionMd": "```hcl\nterraform {\n  required_providers {\n    local = { source = \"hashicorp/local\", version = \"~> 2.5\" }\n  }\n}\n\nresource \"local_file\" \"app_cfg\" {\n  filename = \"${path.module}/app.conf\"\n  content  = \"PORT=8080\\n\"\n\n  provisioner \"local-exec\" {\n    command = \"echo Applied ${self.filename} at $(date -u) >> ${path.module}/audit.log\"\n  }\n}\n```",
+      "explanationMd": "`local-exec` thường được dùng ở bước kết nối Terraform với công cụ ngoài (như gọi `ansible-playbook` ở Ngày 52) khi không có provider chính thức.",
+      "verifyMd": "Chạy `terraform init && terraform apply -auto-approve` trong Docker `hashicorp/terraform` tạo ra cả `app.conf` và `audit.log`.",
+      "pitfallsMd": "Dùng `self.*` không đúng — bên trong `provisioner` của một resource, phải dùng `self.id` / `self.filename` thay vì `local_file.app_cfg.filename` để tránh vòng lặp phụ thuộc.",
+      "alternativeMd": "Dùng `when = destroy` trong `provisioner \"local-exec\"` nếu muốn chạy lệnh dọn dẹp lúc `terraform destroy`.",
+      "extensionMd": "Kiểm tra điều gì xảy ra nếu sửa `content` của `app.conf`: `local_file` bị replace nên `local-exec` chạy lại.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Cấu hình AWS Provider trỏ vào **LocalStack** để test IaC 0 đồng",
+      "promptMd": "Viết file `provider-localstack.tf` cấu hình `hashicorp/aws` trỏ về LocalStack tại `http://localhost:4566` cho các dịch vụ `ec2`, `s3`, `iam`, `sts`, tắt kiểm tra credentials thật (`skip_credentials_validation`, `skip_metadata_api_check`, `skip_requesting_account_id`) và đặt `s3_use_path_style = true`.",
+      "criteria": [
+        "Có `endpoints` cho `ec2`, `s3`, `iam`, `sts`.",
+        "Bật đủ các cờ `skip_*` và `s3_use_path_style = true`."
+      ],
+      "hint1": "LocalStack S3 yêu cầu `s3_use_path_style = true` để gọi `http://localhost:4566/bucket` thay vì `bucket.localhost:4566`.",
+      "hint2": "Có thể dùng biến `var.use_localstack` để bật/tắt linh hoạt.",
+      "solutionMd": "```hcl\nprovider \"aws\" {\n  region                      = \"ap-southeast-1\"\n  access_key                  = \"test\"\n  secret_key                  = \"test\"\n  skip_credentials_validation = true\n  skip_metadata_api_check     = true\n  skip_requesting_account_id  = true\n  s3_use_path_style           = true\n\n  endpoints {\n    ec2 = \"http://localhost:4566\"\n    s3  = \"http://localhost:4566\"\n    iam = \"http://localhost:4566\"\n    sts = \"http://localhost:4566\"\n  }\n}\n```",
+      "explanationMd": "Với cấu hình này (hoặc công cụ wrapper `tflocal`), bạn có thể chạy `terraform apply` tạo VPC, Subnet, S3 Bucket, IAM Role trên container `localstack/localstack` hoàn toàn miễn phí.",
+      "verifyMd": "`terraform validate` pass; khi chạy với container LocalStack sẽ tạo được `aws_vpc` và `aws_s3_bucket` trong local.",
+      "pitfallsMd": "Quên `s3_use_path_style = true` làm tạo `aws_s3_bucket` trên LocalStack bị lỗi DNS lookup.",
+      "alternativeMd": "Cài CLI `tflocal` (`terraform-local`) của LocalStack để tự động sinh endpoint overrides mà không cần sửa file `provider.tf`.",
+      "extensionMd": "Khởi chạy LocalStack nhanh bằng `docker run -d --name localstack -p 4566:4566 localstack/localstack`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Sử dụng Terraform Registry Module (`terraform-aws-modules/vpc/aws`) cho Multi-AZ VPC",
+      "promptMd": "Thay vì tự viết hàng chục resource cho Multi-AZ VPC (2 AZ, 2 Public Subnets, 2 Private Subnets, 1 NAT Gateway, Route Tables), hãy viết đoạn HCL gọi module chính thức `terraform-aws-modules/vpc/aws` phiên bản `~> 5.0` để dựng kiến trúc VPC đó tại `ap-southeast-1`.",
+      "criteria": [
+        "Gọi đúng `source = \"terraform-aws-modules/vpc/aws\"` và `version = \"~> 5.0\"`.",
+        "Khai báo `azs`, `public_subnets`, `private_subnets`, `enable_nat_gateway`, `single_nat_gateway`."
+      ],
+      "hint1": "Đặt `single_nat_gateway = true` trong môi trường Lab/Staging để chỉ tạo 1 NAT Gateway (~$32/tháng) thay vì 2 NAT (~$64/tháng).",
+      "hint2": "Bật `enable_dns_hostnames = true` để dùng với EKS sau này.",
+      "solutionMd": "```hcl\nmodule \"vpc\" {\n  source  = \"terraform-aws-modules/vpc/aws\"\n  version = \"~> 5.0\"\n\n  name = \"devops-lab-vpc\"\n  cidr = \"10.0.0.0/16\"\n\n  azs             = [\"ap-southeast-1a\", \"ap-southeast-1b\"]\n  private_subnets = [\"10.0.1.0/24\", \"10.0.2.0/24\"]\n  public_subnets  = [\"10.0.101.0/24\", \"10.0.102.0/24\"]\n\n  enable_nat_gateway   = true\n  single_nat_gateway   = true\n  enable_dns_hostnames = true\n\n  tags = {\n    Terraform   = \"true\"\n    Environment = \"dev\"\n  }\n}\n```\n*(Cảnh báo chi phí: `enable_nat_gateway = true` tốn ~$0.045/giờ trên AWS thật; nhớ chạy `terraform destroy` ngay sau lab!).*",
+      "explanationMd": "Tận dụng Verified Modules trên Terraform Registry giúp giảm hàng trăm dòng code lặp lại và tích hợp sẵn các AWS Best Practices.",
+      "verifyMd": "Chạy `terraform init` tải được module `vpc` từ `registry.terraform.io` và `terraform validate` hợp lệ.",
+      "pitfallsMd": "Quên đặt `single_nat_gateway = true` khiến module mặc định tạo 1 NAT Gateway cho **mỗi AZ** (tốn gấp đôi chi phí!).",
+      "alternativeMd": "Với EKS trên Public Subnet lab siêu tiết kiệm, có thể đặt `enable_nat_gateway = false` nếu chỉ dùng Public Node.",
+      "extensionMd": "Thêm tag `\"kubernetes.io/role/elb\" = 1` cho `public_subnet_tags` để chuẩn bị cho AWS Load Balancer Controller trên EKS.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Xây dựng Docker Stack Multi-Container bằng Terraform Module (`kreuzwerker/docker`)",
+      "promptMd": "Thiết kế 1 project Terraform hoàn chỉnh không dùng AWS (chạy thật 100% với Docker local) gồm: 1 `docker_network` tên `tf-app-net`, 1 container `redis:7-alpine` (`tf-redis`), và 1 container `nginx:1.27-alpine` (`tf-web`) cùng nối vào `tf-app-net` (dùng `depends_on` hoặc tham chiếu `docker_network.app_net.name`). Kèm lệnh kiểm tra và `terraform destroy`.",
+      "criteria": [
+        "Tạo `docker_network` và nối cả 2 `docker_container` qua `networks_advanced { name = docker_network.app_net.name }`."
+      ],
+      "hint1": "Trong `kreuzwerker/docker` provider v3, gắn network bằng block `networks_advanced { name = ... }`.",
+      "hint2": "Dùng `docker exec tf-web getent hosts tf-redis` để kiểm chứng DNS nội bộ giữa 2 container.",
+      "solutionMd": "```hcl\nterraform {\n  required_providers {\n    docker = { source = \"kreuzwerker/docker\", version = \"~> 3.0\" }\n  }\n}\nprovider \"docker\" {}\n\nresource \"docker_network\" \"app_net\" {\n  name = \"tf-app-net\"\n}\n\nresource \"docker_image\" \"redis\" {\n  name = \"redis:7-alpine\"\n}\nresource \"docker_image\" \"nginx\" {\n  name = \"nginx:1.27-alpine\"\n}\n\nresource \"docker_container\" \"redis\" {\n  name  = \"tf-redis\"\n  image = docker_image.redis.image_id\n  networks_advanced { name = docker_network.app_net.name }\n}\n\nresource \"docker_container\" \"web\" {\n  name       = \"tf-web\"\n  image      = docker_image.nginx.image_id\n  depends_on = [docker_container.redis]\n  ports { internal = 80; external = 8091 }\n  networks_advanced { name = docker_network.app_net.name }\n}\n```",
+      "explanationMd": "Mô phỏng chính xác cách Terraform tạo mạng (`aws_vpc`) và các dịch vụ (`ec2`/DB) nối vào mạng đó, nhưng chạy ngay trên Docker Engine local không tốn phí.",
+      "verifyMd": "`terraform apply -auto-approve` tạo đủ network và 2 container; `terraform destroy -auto-approve` xóa sạch toàn bộ.",
+      "pitfallsMd": "Quên xóa container trùng tên tạo trước đó bằng `docker run` khiến Terraform báo `Conflict. The container name \"/tf-redis\" is already in use`.",
+      "alternativeMd": "Gắn thêm `docker_volume` cho container Redis để thực hành quản lý storage bằng Terraform.",
+      "extensionMd": "Thử sửa tên `tf-redis` thành `tf-redis-v2` và xem `terraform plan` xử lý replacement như thế nào.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Gọi Child Module bị lỗi `Module not installed` & `Unsupported argument`",
+      "promptMd": "Sau khi tách code vào `./modules/webserver`, bạn thêm block `module \"web\" { source = \"./modules/webserver\"; instance_type = \"t3.micro\" }` vào Root `main.tf` và chạy ngay `terraform plan`, gặp 2 lỗi:\n1. `Error: Module not installed: This module is not yet installed. Run \"terraform init\"...`\n2. Sau khi `init`, gặp tiếp: `Error: An argument named \"instance_type\" is not expected here.`\n\nGiải thích nguyên nhân và cách sửa cả 2 lỗi.",
+      "criteria": [
+        "Giải thích `terraform init` phải chạy lại mỗi khi thêm/đổi `source` của module.",
+        "Giải thích mọi tham số truyền vào `module` bắt buộc phải được khai báo `variable` bên trong module đó."
+      ],
+      "hint1": "Khác với file `.tf` cùng thư mục, mỗi khi thêm block `module` mới phải chạy `terraform init`.",
+      "hint2": "Child module là hộp đen: Root chỉ truyền được các biến đã khai báo trong `modules/webserver/variables.tf`.",
+      "solutionMd": "**Lỗi 1 (`Module not installed`):** Mỗi khi khai báo thêm một `module` mới (hoặc đổi `source`/`version`), phải chạy lại **`terraform init`** (hoặc `terraform get`) để Terraform đăng ký module vào `.terraform/modules/modules.json`.\n\n**Lỗi 2 (`Unsupported argument \"instance_type\"`):** Bên trong thư mục `./modules/webserver/variables.tf` chưa khai báo `variable \"instance_type\" {}`. Khắc phục bằng cách thêm khai báo `variable \"instance_type\" { type = string; default = \"t3.micro\" }` vào `modules/webserver/variables.tf` và sử dụng `var.instance_type` trong `modules/webserver/main.tf`.",
+      "explanationMd": "Child module có phạm vi biến (scope) hoàn toàn cô lập với Root module; mọi input/output đều phải khai báo tường minh.",
+      "verifyMd": "Chạy `terraform init && terraform validate` báo thành công.",
+      "pitfallsMd": "Tưởng biến ở Root `variables.tf` tự động truyền xuống được cho Child Module.",
+      "alternativeMd": "Chạy `terraform init -upgrade` nếu vừa nâng version của module từ Terraform Registry.",
+      "extensionMd": "Kiểm tra tương tự với lỗi `Unsupported attribute` khi đọc `module.net.subnet_id` nhưng quên khai báo `output \"subnet_id\"` trong module `net`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: EC2 chạy xong `terraform apply` nhưng không SSH hay `curl` được port 8080",
+      "promptMd": "Terraform chạy `apply` thành công tạo VPC, Subnet, IGW, Route Table, Security Group và EC2 (có Public IP). Nhưng khi SSH vào port `22` hoặc `curl` port `8080` đều bị **Timeout**. Xem lại đoạn code sau và tìm **2 lỗi**:\n```hcl\nresource \"aws_subnet\" \"pub\" {\n  vpc_id     = aws_vpc.main.id\n  cidr_block = \"10.0.1.0/24\"\n}\nresource \"aws_route_table\" \"rt\" {\n  vpc_id = aws_vpc.main.id\n  route {\n    cidr_block = \"0.0.0.0/0\"\n    gateway_id = aws_internet_gateway.igw.id\n  }\n}\nresource \"aws_security_group\" \"sg\" {\n  vpc_id = aws_vpc.main.id\n  ingress { from_port = 22; to_port = 22; protocol = \"tcp\"; cidr_blocks = [\"0.0.0.0/0\"] }\n}\n```",
+      "criteria": [
+        "Tìm đúng lỗi thiếu `aws_route_table_association` và thiếu `ingress` port `8080` + `egress`."
+      ],
+      "hint1": "`aws_route_table.rt` đã được tạo nhưng có gắn vào `aws_subnet.pub` chưa?",
+      "hint2": "Kiểm tra `ingress` của `aws_security_group.sg` xem có mở port `8080` không (và `egress` để `user_data` tải gói cài đặt!).",
+      "solutionMd": "**Các lỗi trong code:**\n1. **Thiếu `aws_route_table_association`:** `aws_route_table.rt` chưa được gắn vào `aws_subnet.pub`, nên Subnet vẫn dùng Route Table mặc định (chỉ có route `local`), không có đường ra IGW → SSH & HTTP đều Timeout.\n2. **Thiếu `ingress` port `8080` và thiếu `egress`:** Security Group mới mở port `22`, chưa mở port `8080`, và thiếu `egress` khiến `user_data` trên EC2 không thể tải Docker/app từ Internet.",
+      "explanationMd": "Trong Terraform, tạo resource thôi chưa đủ — phải tạo cả resource liên kết (`aws_route_table_association`) và rule tường lửa đầy đủ.",
+      "verifyMd": "Sau khi bổ sung `aws_route_table_association`, `ingress` 8080 và `egress`, SSH và `curl http://<IP>:8080` hoạt động bình thường.",
+      "pitfallsMd": "Quên `map_public_ip_on_launch = true` trên Subnet (hoặc `associate_public_ip_address = true` trên EC2) khiến EC2 không có Public IP.",
+      "alternativeMd": "Dùng `terraform-aws-modules/vpc/aws` để không bao giờ quên association giữa Subnet và Route Table.",
+      "extensionMd": "Luôn nhớ `terraform destroy` sau khi kiểm tra xong trên AWS.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Đang dùng `remote-exec` cài Docker trên EC2 và liên tục bị fail ngẫu nhiên",
+      "promptMd": "Team đang dùng `provisioner \"remote-exec\"` bên trong `aws_instance` để SSH vào chạy `apt update && apt install docker.io`. Pipeline thỉnh thoảng bị lỗi `timeout - last error: dial tcp ...:22: i/o timeout` hoặc để lại EC2 `tainted`. Bạn đề xuất cách thay thế ổn định hơn theo khuyến nghị của HashiCorp?",
+      "criteria": [
+        "Giải thích lý do `remote-exec` dễ lỗi (EC2 vừa tạo chưa kịp mở SSH, cần Public IP & key trên CI runner).",
+        "Đề xuất thay thế bằng `user_data` (hoặc Packer Golden AMI / Ansible)."
+      ],
+      "hint1": "EC2 `running` trên AWS API không có nghĩa là `sshd` bên trong Ubuntu đã khởi động xong!",
+      "hint2": "Dùng `user_data` hoặc tạo sẵn AMI bằng Packer, rồi dùng Ansible nếu cần cấu hình phức tạp.",
+      "solutionMd": "**Nguyên nhân:** `remote-exec` phụ thuộc vào SSH port 22 phải mở ra runner Terraform, cần giữ Private Key trong CI, và thường thất bại do xung đột `apt` lock lúc `cloud-init` đang chạy song song.\n\n**Giải pháp thay thế chuẩn:**\n1. **Cho bootstrap nhẹ:** Chuyển toàn bộ cài đặt ban đầu sang **`user_data`** (chạy nội bộ bởi `cloud-init`, không cần mở SSH port 22).\n2. **Cho cấu hình phức tạp:** Dùng **Packer** đóng gói sẵn Docker vào **Golden AMI**, hoặc để Terraform tạo xong EC2 rồi xuất IP cho **Ansible** chạy tách biệt khỏi vòng đời State của Terraform.",
+      "explanationMd": "Loại bỏ `remote-exec` giúp `terraform apply` chạy nhanh, ổn định hơn và không cần mở port 22 ra CI/CD.",
+      "verifyMd": "Hạ tầng không còn resource nào bị đánh dấu `tainted` do lỗi SSH transient.",
+      "pitfallsMd": "Cố tăng `timeout` của `remote-exec` lên 15 phút nhưng vẫn không giải quyết được gốc rễ vấn đề.",
+      "alternativeMd": "Nếu dùng Kubernetes/EKS thì không cần SSH vào node để cài app nữa.",
+      "extensionMd": "Tìm hiểu lệnh `terraform taint` (cũ) vs `terraform apply -replace=\"aws_instance.app\"` (mới).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Ngày 51: Bộ Terraform Modules tạo cấu hình Environment `dev` & `prod` (Đã kiểm chứng)",
+      "promptMd": "Xây dựng cấu trúc thư mục Terraform gồm: `modules/env_bundle/` (nhận `env`, `app_name`, `services` dạng `map(number)` là tên service → port; dùng `for_each` tạo file `out/<env>/<svc>.env` chứa `APP=...`, `ENV=...`, `PORT=...`, và xuất `output` số lượng file đã tạo), và Root `main.tf` gọi module này 2 lần cho `dev` (2 services: `api=8080, web=3000`) và `prod` (3 services: `api=8080, web=80, metrics=9090`). Chạy thử thật `init`, `validate`, `apply`, `destroy`.",
+      "criteria": [
+        "Dùng `for_each` bên trong Child Module.",
+        "Gọi Child Module 2 lần từ Root Module.",
+        "Chạy thật `init`, `apply`, `destroy` thành công 0đ."
+      ],
+      "hint1": "Kiểu biến `services` là `map(number)`.",
+      "hint2": "Dùng `length(local_file.svc)` trong `outputs.tf` của module.",
+      "solutionMd": "```hcl\n# modules/env_bundle/variables.tf\nvariable \"env\"      { type = string }\nvariable \"app_name\" { type = string }\nvariable \"services\" { type = map(number) }\n\n# modules/env_bundle/main.tf\nresource \"local_file\" \"svc\" {\n  for_each = var.services\n  filename = \"${path.root}/out/${var.env}/${each.key}.env\"\n  content  = \"APP=${var.app_name}\\nSERVICE=${each.key}\\nENV=${var.env}\\nPORT=${each.value}\\n\"\n}\n\n# modules/env_bundle/outputs.tf\noutput \"file_count\" {\n  value = length(local_file.svc)\n}\n\n# Root main.tf\nterraform {\n  required_providers {\n    local = { source = \"hashicorp/local\", version = \"~> 2.5\" }\n  }\n}\n\nmodule \"dev_env\" {\n  source   = \"./modules/env_bundle\"\n  env      = \"dev\"\n  app_name = \"shop\"\n  services = { api = 8080, web = 3000 }\n}\n\nmodule \"prod_env\" {\n  source   = \"./modules/env_bundle\"\n  env      = \"prod\"\n  app_name = \"shop\"\n  services = { api = 8080, web = 80, metrics = 9090 }\n}\n\noutput \"total_files\" {\n  value = module.dev_env.file_count + module.prod_env.file_count\n}\n```",
+      "explanationMd": "Kết hợp Module + `for_each` + `output` tổng hợp giúp bạn thiết kế hạ tầng đa môi trường sạch sẽ và tái sử dụng cao.",
+      "verifyMd": "Chạy `terraform apply -auto-approve` in `total_files = 5` và tạo 5 file trong `out/dev/` & `out/prod/`; `terraform destroy -auto-approve` xóa sạch cả 5 file.",
+      "pitfallsMd": "Dùng `${path.module}` thay vì `${path.root}` khi muốn ghi file ra thư mục gốc thay vì ghi vào bên trong thư mục `modules/env_bundle/`.",
+      "alternativeMd": "Áp dụng y hệt cấu trúc module này để truyền `subnet_cidrs` tạo hàng loạt AWS Subnets.",
+      "extensionMd": "Thêm `validation` vào `var.env` bên trong module.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao HashiCorp khuyến cáo coi Provisioners (`remote-exec`, `local-exec`) là giải pháp cuối cùng (Last Resort)?",
+      "suggestedAnswerMd": "Vì Provisioners phá vỡ tính **Declarative** của Terraform: Terraform không thể dự đoán lệnh bash bên trong sẽ làm gì ở bước `plan`, không thể theo dõi drift, và khi chạy lỗi sẽ để lại tài nguyên ở trạng thái `tainted`."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi nào bạn nên tự viết Terraform Module nội bộ vs dùng Module có sẵn trên Terraform Registry (như `terraform-aws-modules/vpc/aws`)?",
+      "suggestedAnswerMd": "Với các thành phần hạ tầng chuẩn và phức tạp như AWS VPC hoặc EKS, dùng Verified Module từ Terraform Registry tiết kiệm hàng trăm giờ bảo trì và có sẵn best practices từ cộng đồng. Chỉ tự viết module nội bộ khi cần đóng gói quy chuẩn bảo mật/tagging riêng của công ty hoặc bọc quanh module Registry."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tại sao mọi bài Lab Terraform trên Cloud thật đều phải kết hợp thói quen chạy `terraform destroy` hoặc test qua LocalStack/Docker trước?",
+      "suggestedAnswerMd": "Vì chỉ một lệnh `terraform apply` tạo VPC + NAT Gateway + EC2/EKS rồi quên xóa có thể tốn hàng chục đến hàng trăm USD cuối tháng. Test logic HCL bằng `validate` / `local` / `LocalStack` trước giúp giảm sai sót và đảm bảo chi phí Cloud gần như bằng 0."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Thứ tự xóa tài nguyên khi bạn chạy `terraform destroy` được Terraform xác định bằng cách nào?",
+      "payload": {
+        "options": [
+          "Theo thứ tự bảng chữ cái tên file `.tf`",
+          "Tự động đảo ngược đồ thị phụ thuộc (Dependency Graph) dựa trên tham chiếu ID giữa các tài nguyên",
+          "Xóa ngẫu nhiên cho tới khi hết",
+          "Bạn phải tự ghi thứ tự xóa trong file `destroy.tf`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Terraform phân tích tham chiếu (vd `vpc_id = aws_vpc.main.id`) để tạo EC2 sau VPC và xóa EC2 trước khi xóa VPC.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "So với `Provisioner remote-exec`, ưu điểm lớn nhất của `user_data` trên `aws_instance` là gì?",
+      "payload": {
+        "options": [
+          "`user_data` chạy được cả trên Windows lẫn Linux mà không cần mở port SSH 22 từ máy chạy Terraform",
+          "`user_data` không bao giờ có lỗi cú pháp",
+          "`user_data` giúp EC2 miễn phí",
+          "`remote-exec` không chạy được trên AWS"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`user_data` thực thi nội bộ qua `cloud-init` lúc EC2 boot, không cần mở SSH ra CI/CD runner và dễ theo dõi thay đổi trong State.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Khi bạn thêm một block `module` mới vào `main.tf`, bạn có thể chạy thẳng `terraform apply` mà không cần chạy lại `terraform init`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Mọi khi thêm hoặc thay đổi `source`/`version` của `module`, bắt buộc phải chạy `terraform init` (hoặc `terraform get`).",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong Terraform, để đọc giá trị trả về từ một Child Module tên `network` (đã khai báo `output \"vpc_id\"`), bạn dùng cú pháp tham chiếu nào?",
+      "payload": {
+        "options": [
+          "var.network.vpc_id",
+          "module.network.vpc_id",
+          "data.network.vpc_id",
+          "output.network.vpc_id"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Cú pháp truy cập output của module là `module.<MODULE_NAME>.<OUTPUT_NAME>`.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Bạn tạo EC2 bằng Terraform, đặt `aws_security_group` chỉ có block `ingress` port 22 và 8080 (không ghi block `egress`). Điều gì xảy ra khi EC2 chạy `user_data` gọi `apt update`?",
+      "payload": {
+        "options": [
+          "Chạy bình thường vì AWS mặc định mở hết Outbound",
+          "Bị Timeout vì Terraform xóa rule Egress mặc định của AWS SG nếu bạn không khai báo block `egress` trong HCL",
+          "EC2 tự động mở port 443 Outbound",
+          "`terraform validate` báo lỗi ngay"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Khác với AWS Console, Terraform yêu cầu khai báo rõ `egress` trong `aws_security_group` nếu muốn cho phép traffic đi ra.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi sử dụng module `terraform-aws-modules/vpc/aws` cho môi trường Lab/Staging, tham số nào giúp giảm một nửa chi phí NAT Gateway?",
+      "payload": {
+        "options": [
+          "single_nat_gateway = true",
+          "disable_vpc = true",
+          "nat_free_tier = true",
+          "private_nat = false"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`single_nat_gateway = true` chỉ tạo 1 NAT Gateway dùng chung cho mọi Private Subnets thay vì tạo 1 NAT mỗi AZ.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Thuộc tính nào trên `aws_instance` giúp Terraform tự động thay thế EC2 khi nội dung script `user_data` bị chỉnh sửa?",
+      "payload": {
+        "options": [
+          "recreate_on_user_data = true",
+          "user_data_replace_on_change = true",
+          "force_user_data = true",
+          "lifecycle.user_data = true"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`user_data_replace_on_change = true` ép replacement (`-/+`) khi `user_data` thay đổi thay vì chỉ sửa metadata tại chỗ.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những công cụ/phương pháp nào giúp kiểm thử mã Terraform mà KHÔNG phát sinh chi phí AWS thật?",
+      "payload": {
+        "options": [
+          "Chạy với `hashicorp/local` hoặc `kreuzwerker/docker` provider",
+          "Cấu hình AWS Provider trỏ `endpoints` vào **LocalStack** (`localhost:4566`)",
+          "Chạy `terraform validate` và `terraform plan` (không `apply`)",
+          "Tạo EKS + 3 NAT Gateway trên `ap-southeast-1` để test thử 1 tuần"
+        ],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "EKS + 3 NAT Gateway chạy 1 tuần sẽ tốn hàng chục USD; 3 cách đầu hoàn toàn miễn phí.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trong `provider \"aws\"`, block dùng để trỏ các API AWS về LocalStack (`http://localhost:4566`) là `______ { ... }`.",
+      "payload": {
+        "acceptedAnswers": ["endpoints"]
+      },
+      "explanationMd": "Block `endpoints { ec2 = \"http://localhost:4566\" ... }` ghi đè URL API của AWS Provider.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `local-exec` provisioner nằm bên trong một resource, từ khóa nào dùng để tham chiếu chính thuộc tính của resource đang tạo (như `self.public_ip` hoặc `self.filename`)?",
+      "payload": {
+        "options": ["this", "self", "parent", "current"],
+        "correctIndex": 1
+      },
+      "explanationMd": "Terraform bắt buộc dùng `self.<attribute>` trong `provisioner` và `connection` block.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Hàm HCL nào cho phép truyền biến động vào một file template script (ví dụ `entry.sh.tftpl`) trước khi gán vào `user_data`?",
+      "payload": {
+        "options": ["readfile()", "templatefile()", "render()", "envsubst()"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`templatefile(\"${path.module}/entry.sh.tftpl\", { port = 8080 })` render template và trả về chuỗi cho `user_data`.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong Child Module, biến `${path.module}` và `${path.root}` khác nhau như thế nào?",
+      "payload": {
+        "options": [
+          "`path.module` là đường dẫn thư mục chứa module hiện tại; `path.root` là đường dẫn thư mục gốc nơi chạy `terraform`",
+          "`path.root` chỉ dùng trên Linux",
+          "Cả hai luôn giống nhau",
+          "`path.module` trả về URL của Terraform Registry"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân biệt `path.module` (để đọc file nội bộ module) và `path.root` (để ghi file ra thư mục gốc project).",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự tạo và kết nối một Public Subnet ra Internet trong Terraform:",
+      "payload": {
+        "items": [
+          "Tạo `aws_route_table_association` nối Subnet với Route Table",
+          "Tạo `aws_vpc`",
+          "Tạo `aws_internet_gateway` và `aws_subnet` gắn vào VPC",
+          "Tạo `aws_route_table` với route `0.0.0.0/0` trỏ tới IGW"
+        ],
+        "correctOrder": [
+          "Tạo `aws_vpc`",
+          "Tạo `aws_internet_gateway` và `aws_subnet` gắn vào VPC",
+          "Tạo `aws_route_table` với route `0.0.0.0/0` trỏ tới IGW",
+          "Tạo `aws_route_table_association` nối Subnet với Route Table"
+        ]
+      },
+      "explanationMd": "VPC → IGW & Subnet → Route Table → Route Table Association.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi thành phần Terraform AWS với vai trò của nó:",
+      "payload": {
+        "pairs": {
+          "aws_key_pair": "Đăng ký SSH public key lên AWS để gắn vào EC2",
+          "aws_route_table_association": "Gắn Route Table vào một Subnet cụ thể",
+          "user_data": "Script bootstrap chạy lần đầu khi EC2 khởi động",
+          "modules/": "Thư mục đóng gói code HCL để tái sử dụng nhiều lần"
+        }
+      },
+      "explanationMd": "4 thành phần phổ biến khi tự động hóa hạ tầng AWS bằng Terraform.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi chạy `terraform apply`, nếu một `provisioner \"remote-exec\"` bên trong `aws_instance` bị lỗi giữa chừng, Terraform làm gì ở lần `apply` tiếp theo?",
+      "payload": {
+        "options": [
+          "Bỏ qua và coi như thành công",
+          "Đánh dấu EC2 đó là `tainted` và lên kế hoạch xóa đi tạo lại (`-/+`) ở lần apply sau",
+          "Tự động cài lại Docker",
+          "Chỉ chạy lại riêng provisioner mà không đụng EC2"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Resource bị taint sẽ bị destroy và recreate ở lần `apply` kế tiếp vì Terraform không đảm bảo trạng thái nửa vời bên trong OS.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "3 file chuẩn bên trong một Terraform Module?",
+      "backMd": "`main.tf` (resources), `variables.tf` (input variables), `outputs.tf` (giá trị xuất ra cho module cha)."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Cú pháp lấy output từ một Child Module?",
+      "backMd": "`module.<tên_module>.<tên_output>`"
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Vì sao `aws_security_group` trong Terraform hay làm EC2 mất kết nối ra Internet?",
+      "backMd": "Vì Terraform mặc định **xóa rule Egress Allow All** của AWS SG — phải tự khai báo block `egress { from_port = 0; to_port = 0; protocol = \"-1\"; cidr_blocks = [\"0.0.0.0/0\"] }`."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Ưu tiên `user_data` hay `remote-exec` khi tạo EC2 bằng Terraform?",
+      "backMd": "Luôn ưu tiên **`user_data`** (hoặc Packer/Ansible); HashiCorp coi `remote-exec` là **Last Resort**."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Cách chạy thử code Terraform AWS mà không tốn tiền?",
+      "backMd": "Dùng `hashicorp/local` / `kreuzwerker/docker` cho logic module, hoặc cấu hình `endpoints` trỏ tới **LocalStack** (`localhost:4566`)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Terraform Modules là gì và tại sao chúng quan trọng khi quản lý nhiều môi trường (dev, staging, prod)?",
+      "answerMd": "Terraform Module là nhóm các file `.tf` đóng gói thành một khối tái sử dụng có đầu vào (`variables.tf`) và đầu ra (`outputs.tf`). Thay vì copy-paste hàng trăm dòng code VPC/EC2 cho từng môi trường, ta chỉ viết 1 module chuẩn rồi gọi lại cho `dev`/`staging`/`prod` với các tham số khác nhau (như `instance_type`, `cidr_block`), giảm lỗi lệch cấu hình và dễ nâng cấp tập trung."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi tạo EC2 bằng Terraform, bạn chọn `user_data`, `Provisioner (remote-exec)` hay kết hợp `Ansible`? Tại sao?",
+      "answerMd": "Không nên dùng `remote-exec` vì phải mở SSH port 22 ra CI/CD runner, không theo dõi được idempotency trong State và dễ gây `tainted` resource. Tôi ưu tiên dùng **`user_data`** cho bước bootstrap nhẹ (cài Docker/SSM agent), hoặc đóng gói sẵn **Golden AMI bằng Packer**, hoặc để Terraform tạo EC2 rồi bàn giao IP cho **Ansible** chạy tách biệt."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Làm thế nào Terraform biết thứ tự tạo VPC trước Subnet, Subnet trước EC2 và xóa ngược lại khi `terraform destroy`?",
+      "answerMd": "Nhờ **Implicit Dependencies**: khi `aws_subnet` tham chiếu `vpc_id = aws_vpc.main.id` và `aws_instance` tham chiếu `subnet_id = aws_subnet.pub.id`, Terraform tự xây dựng đồ thị có hướng không chu trình (**DAG**). Khi `apply` sẽ duyệt từ gốc đến ngọn; khi `destroy` sẽ duyệt ngược lại (hoặc dùng `depends_on` cho các phụ thuộc ẩn)."
+    }
+  ],
+  "resources": [
+    {
+      "title": "12 - Terraform Handout (Trang 15–20: AWS VPC/EC2, user_data, Provisioners, Modules)",
+      "sourcePath": "NEW handouts + checklists/12 - Terraform Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "12 - Terraform Checklist (Trang 7–9)",
+      "sourcePath": "NEW handouts + checklists/12 - Terraform Checklist.pdf",
+      "resourceType": "checklist"
+    }
+  ]
+}

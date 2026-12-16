@@ -1,0 +1,527 @@
+{
+  "dayNumber": 56,
+  "moduleCode": "M14",
+  "title": "Ôn tập & Kiểm tra tổng hợp Tuần 8 (Terraform IaC & Prometheus/Grafana)",
+  "type": "review",
+  "week": 8,
+  "durationMinutes": 240,
+  "objectives": [
+    "Hệ thống hóa toàn bộ kiến thức Tuần 8: Module 13 (Terraform Core, Modules, Remote State S3, EKS, Ansible/Jenkins) và Module 14 (Prometheus, PromQL, Operator, Grafana, Alertmanager, Exporters, `prom-client`)",
+    "Kết nối quy trình từ cấp phát hạ tầng bằng Terraform cho đến giám sát và cảnh báo tự động bằng Prometheus Stack",
+    "Tự đánh giá qua bộ 8 bài tập tổng hợp và 18 câu trắc nghiệm Tuần 8"
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 50–55 (Tuần 8)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Ngày ôn tập Tuần 8 thực hành cấu hình cục bộ (`hashicorp/local`, Docker Compose Prometheus/Grafana/Alertmanager); nếu có chạy Terraform trên AWS thật nhớ chạy `terraform destroy`.",
+  "theoryMd": "## Tổng kết kiến thức Tuần 8 (Ngày 50–56)\n\nTuần 8 hoàn thiện **2 mảnh ghép cuối cùng trong 14 Module lõi** trước khi bước vào Mini-Projects (Tuần 9) và Capstone (Tuần 10):\n\n1. **Terraform Core & Workflow (Ngày 50):** `init` → `fmt` → `validate` → `plan` → `apply` → `destroy`; `tfstate`; `resource` vs `data`; `for_each` vs `count`; thứ tự ưu tiên biến (`-var` cao nhất).\n2. **Terraform AWS & Modules (Ngày 51):** VPC/Subnet/IGW/RouteTable/SG (`egress`!), `user_data` > Provisioners, Child Modules (`variables.tf`, `main.tf`, `outputs.tf`), test 0đ bằng `local`/`docker`/LocalStack.\n3. **Remote State, EKS, Jenkins & Ansible (Ngày 52):** S3 Backend + DynamoDB `LockID`, `init -migrate-state`, `terraform_remote_state`, Jenkins `plan -out=tfplan` + `input` approval, sinh `inventory.ini` cho Ansible.\n4. **Prometheus & PromQL (Ngày 53):** 4 Golden Signals, Pull model, `node_exporter`, Pushgateway, Federation, 4 Metric types (`Counter`, `Gauge`, `Histogram`, `Summary`), `rate()`, `histogram_quantile(0.95, sum by (le) (...))`, tránh High Cardinality.\n5. **K8s Monitoring, Grafana & Alertmanager (Ngày 54):** `kube-prometheus-stack`, `ServiceMonitor`, `PrometheusRule`, `AlertmanagerConfig`, `for:`, `inhibit_rules`, Grafana Provisioning & Variables (`=~\"$instance\"`).\n6. **Redis Exporter & App Instrumentation (Ngày 55):** `redis_up`, Cache Hit Ratio, `prom-client` (`collectDefaultMetrics`, Custom metrics, chuẩn hóa `req.route.path` tránh 404 cardinality).",
+  "walkthroughMd": "## Checklist kiểm tra nhanh Tuần 8\n\n- **Terraform:** Đã có `.gitignore` loại `*.tfstate*` & `.terraform/` chưa? Đã bật S3 Versioning + DynamoDB LockID chưa? Đã xóa LoadBalancer K8s trước khi `terraform destroy` EKS chưa?\n- **Prometheus:** Đã dùng `rate()` cho `Counter` chưa? Đã giữ `le` trong `histogram_quantile` chưa? Đã gắn nhãn `release:` và dùng **tên port** trong `ServiceMonitor` chưa? Đã kiểm tra `redis_up == 0` thay vì chỉ `up == 0` chưa?",
+  "summaryMd": "- Đã hoàn thành toàn bộ **14 Module nền tảng & nâng cao** (DevOps Fundamentals → Linux → Vagrant → Git → Ansible → Python → Databases → Docker → Build Tools/Nexus → Jenkins → Cloud/AWS → Kubernetes/EKS → Terraform → Prometheus/Grafana).\n- Tuần 9 sẽ ghép nối tất cả thành **2 Mini-Project tích hợp liên module**!",
+  "nextDayNoteMd": "Tuần sau (Ngày 57–59) là **Mini-Project 1**: *On-Prem / Multi-VM CI/CD & Artifact Platform* tích hợp Vagrant + Linux + Git + Ansible + Maven + Nexus + Docker + Jenkins!",
+  "lab": {
+    "title": "Lab Tổng hợp Tuần 8: Kiểm chứng Pipeline IaC + Monitoring Rules (Terraform & Promtool)",
+    "objectiveMd": "Kết hợp kiểm tra tĩnh và chạy thật: viết một bộ cấu hình gồm (1) Terraform `local` module sinh file `scrape_targets.json` (File Service Discovery cho Prometheus) và (2) bộ `alert_rules.yml` kiểm chứng bằng `promtool check rules`.",
+    "requirementsMd": "1. Viết `main.tf` dùng `hashicorp/local` nhận map `targets` (`web-1`, `web-2`) và sinh file `targets.json` đúng chuẩn Prometheus `file_sd_configs` (`[{\"targets\": [\"...\"], \"labels\": {\"env\": \"prod\"}}]`).\n2. Viết `alert_rules.yml` chứa 2 rule: `TargetDown` (`up == 0`) và `RedisDown` (`redis_up == 0`).\n3. Kiểm chứng cả `terraform init/validate/apply/destroy` và `promtool check rules`.",
+    "verifyMd": "- `terraform apply` tạo `targets.json` hợp lệ JSON; `terraform destroy` xóa sạch.\n- `promtool check rules alert_rules.yml` báo `SUCCESS: 2 rules found`.",
+    "solutionMd": "```hcl\n# main.tf\nterraform {\n  required_providers {\n    local = { source = \"hashicorp/local\", version = \"~> 2.5\" }\n  }\n}\n\nvariable \"targets\" {\n  type    = list(string)\n  default = [\"10.0.1.10:9100\", \"10.0.1.11:9100\"]\n}\n\nresource \"local_file\" \"prom_targets\" {\n  filename = \"${path.module}/targets.json\"\n  content = jsonencode([{\n    targets = var.targets\n    labels  = { env = \"prod\", managed_by = \"terraform\" }\n  }])\n}\n```\n```yaml\n# alert_rules.yml\ngroups:\n  - name: week8_review\n    rules:\n      - alert: TargetDown\n        expr: up == 0\n        for: 1m\n        labels: { severity: critical }\n      - alert: RedisDown\n        expr: redis_up == 0\n        for: 30s\n        labels: { severity: critical }\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Tổng hợp Terraform: Đọc `terraform plan` & Chọn đúng lệnh State",
+      "promptMd": "Trả lời nhanh 3 tình huống Terraform:\n1. Khi đổi `ami` của `aws_instance`, `terraform plan` hiện ký hiệu gì? Điều đó nghĩa là gì?\n2. Muốn đưa 1 S3 bucket đã tạo tay trước đó trên AWS Console vào quản lý bằng Terraform mà không xóa đi tạo lại, dùng lệnh/block nào?\n3. Muốn bỏ qua không xóa một RDS Database khi đồng nghiệp chạy `terraform destroy`, thêm thuộc tính gì vào resource?",
+      "criteria": [
+        "Trả lời chính xác cả 3 câu (`-/+`, `terraform import` / `import {}`, `lifecycle { prevent_destroy = true }`)."
+      ],
+      "hint1": "Câu 2 dùng `terraform import` (hoặc `import` block từ TF 1.5+).",
+      "hint2": "Câu 3 nằm trong block `lifecycle`.",
+      "solutionMd": "1. Hiện ký hiệu **`-/+` (destroy and then create replacement)** — Terraform sẽ xóa EC2 cũ và tạo lại EC2 mới với AMI mới.\n2. Dùng **`terraform import <resource_address> <bucket_name>`** (hoặc block `import { to = ... id = ... }` trong Terraform 1.5+).\n3. Thêm **`lifecycle { prevent_destroy = true }`** vào `aws_db_instance`.",
+      "explanationMd": "3 kỹ năng bảo vệ và kiểm soát State quan trọng nhất khi làm việc với Terraform.",
+      "verifyMd": "Đối chiếu tài liệu `12 - Terraform Handout`.",
+      "pitfallsMd": "Quên viết block `resource` tương ứng trong `.tf` trước khi chạy `terraform import`.",
+      "alternativeMd": "Dùng `terraform plan -generate-config-out=generated.tf` cùng block `import` (TF 1.5+) để Terraform tự sinh luôn code HCL.",
+      "extensionMd": "Tìm hiểu thêm `terraform apply -replace=...`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Tổng hợp PromQL: Phân biệt `rate()` vs `increase()` vs giá trị Gauge thô",
+      "promptMd": "Cho Counter `http_requests_total` và Gauge `node_memory_MemAvailable_bytes`. Chỉ ra câu PromQL nào đúng/sai và giải thích ngắn gọn:\n(a) `rate(node_memory_MemAvailable_bytes[5m])`\n(b) `increase(http_requests_total[1h])`\n(c) `histogram_quantile(0.95, sum by (job) (rate(http_request_duration_seconds_bucket[5m])))`",
+      "criteria": [
+        "Xác định đúng (a) sai về mặt ngữ nghĩa, (b) đúng, (c) sai vì thiếu `le`."
+      ],
+      "hint1": "`rate()` chỉ có ý nghĩa với `Counter`, không dùng cho `Gauge` (như RAM còn lại).",
+      "hint2": "`histogram_quantile` bắt buộc giữ nhãn `le` trong `sum by (...)`.",
+      "solutionMd": "- **(a) Sai ngữ nghĩa:** `node_memory_MemAvailable_bytes` là `Gauge` (tăng giảm tùy ý); không dùng `rate()` cho Gauge (nếu muốn biết mức thay đổi dùng `delta()` hoặc đọc trực tiếp).\n- **(b) Đúng:** `increase(http_requests_total[1h])` tính tổng số request tăng thêm trong 1 giờ qua cho Counter.\n- **(c) Sai:** Thiếu nhãn **`le`** trong `sum by (le, job)` nên `histogram_quantile()` không tính được.",
+      "explanationMd": "Dùng đúng hàm cho đúng loại Metric là nền tảng để vẽ dashboard và viết alert chính xác.",
+      "verifyMd": "Kiểm chứng câu (c) trên Prometheus: thiếu `le` trả về kết quả rỗng.",
+      "pitfallsMd": "Dùng `rate()` cho Gauge hoặc quên `le` trong Histogram.",
+      "alternativeMd": "Dùng `irate()` cho biểu đồ biến động nhanh trong khoảng ngắn, giữ `rate()` cho Alerting.",
+      "extensionMd": "Viết câu PromQL đúng cho (c).",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 3,
+      "level": "medium",
+      "title": "Tổng hợp Terraform + Monitoring: Cấp phát Grafana & Alerting Variables qua HCL",
+      "promptMd": "Viết một Terraform file dùng `hashicorp/local` để tự động sinh file `provisioning/datasources/prometheus.yml` cho Grafana từ biến `var.prometheus_url` (mặc định `http://prometheus:9090`) và `var.retention_days` (mặc định `30d` ghi vào comment/env). Chạy kiểm chứng cú pháp HCL.",
+      "criteria": [
+        "Dùng `yamlencode()` hoặc heredoc trong `local_file`.",
+        "Có `variables` và `output`."
+      ],
+      "hint1": "Hàm `yamlencode({...})` của Terraform tự động xuất YAML chuẩn không bao giờ sai thụt lề!",
+      "hint2": "Cấu trúc `datasources` của Grafana gồm `apiVersion: 1` và mảng `datasources: [...]`.",
+      "solutionMd": "```hcl\nterraform {\n  required_providers {\n    local = { source = \"hashicorp/local\", version = \"~> 2.5\" }\n  }\n}\n\nvariable \"prometheus_url\" {\n  type    = string\n  default = \"http://prometheus:9090\"\n}\n\nresource \"local_file\" \"grafana_ds\" {\n  filename = \"${path.module}/provisioning/datasources/prometheus.yml\"\n  content = yamlencode({\n    apiVersion = 1\n    datasources = [{\n      name      = \"Prometheus\"\n      type      = \"prometheus\"\n      access    = \"proxy\"\n      url       = var.prometheus_url\n      isDefault = true\n    }]\n  })\n}\n```",
+      "explanationMd": "Dùng `yamlencode()` trong Terraform đảm bảo file YAML sinh ra luôn hợp lệ cú pháp.",
+      "verifyMd": "`terraform validate` pass; `terraform apply` tạo file YAML đúng chuẩn Grafana Provisioning.",
+      "pitfallsMd": "Tự ghép chuỗi YAML bằng tay dễ bị lệch dấu cách thụt lề.",
+      "alternativeMd": "Dùng Terraform `helm_release` provider truyền trực tiếp cấu hình vào chart `kube-prometheus-stack`.",
+      "extensionMd": "Thêm trường `jsonData = { timeInterval = \"15s\" }` vào datasource.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Tổng hợp K8s Monitoring: Viết cặp `Service` + `ServiceMonitor` + `PrometheusRule`",
+      "promptMd": "Cho ứng dụng `billing-api` chạy trên port `8080` (có `/metrics`) trong namespace `billing`, label Pod là `app: billing`. Viết manifest gồm: (1) `Service` mở port `8080` tên `http-metrics`, (2) `ServiceMonitor` (`release: prom-stack`) scrape mỗi `15s`, (3) `PrometheusRule` (`release: prom-stack`) cảnh báo nếu `up{job=\"billing-api-svc\"} == 0` trong `1m`.",
+      "criteria": [
+        "`Service` có `metadata.labels` và `ports[].name: http-metrics`.",
+        "`ServiceMonitor` khớp đúng `port: http-metrics` và `namespaceSelector`.",
+        "`PrometheusRule` có label `release: prom-stack`."
+      ],
+      "hint1": "Đừng quên gắn label lên `Service.metadata.labels` (không chỉ `spec.selector`)!",
+      "hint2": "`ServiceMonitor` và `PrometheusRule` đều thuộc `apiVersion: monitoring.coreos.com/v1`.",
+      "solutionMd": "```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: billing-api-svc\n  namespace: billing\n  labels:\n    app: billing\nspec:\n  selector: { app: billing }\n  ports:\n    - name: http-metrics\n      port: 8080\n      targetPort: 8080\n---\napiVersion: monitoring.coreos.com/v1\nkind: ServiceMonitor\nmetadata:\n  name: billing-api-sm\n  namespace: monitoring\n  labels: { release: prom-stack }\nspec:\n  namespaceSelector:\n    matchNames: [\"billing\"]\n  selector:\n    matchLabels: { app: billing }\n  endpoints:\n    - port: http-metrics\n      path: /metrics\n      interval: 15s\n---\napiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: billing-alerts\n  namespace: monitoring\n  labels: { release: prom-stack }\nspec:\n  groups:\n    - name: billing.rules\n      rules:\n        - alert: BillingApiDown\n          expr: up{job=\"billing-api-svc\"} == 0\n          for: 1m\n          labels: { severity: critical }\n          annotations:\n            summary: \"Billing API mat ket noi scrape\"\n```",
+      "explanationMd": "Bộ 3 YAML này là mẫu chuẩn hoàn chỉnh để đưa bất kỳ microservice nào trên Kubernetes vào hệ thống giám sát & cảnh báo.",
+      "verifyMd": "Kiểm tra `Service.metadata.labels` khớp `ServiceMonitor.spec.selector.matchLabels` và `port: http-metrics` khớp nhau.",
+      "pitfallsMd": "Quên `namespaceSelector.matchNames: [\"billing\"]` khi đặt `ServiceMonitor` ở namespace `monitoring`.",
+      "alternativeMd": "Đặt cả `ServiceMonitor` và `PrometheusRule` trong namespace `billing` (vẫn giữ label `release: prom-stack`).",
+      "extensionMd": "Thêm alert `BillingHighLatency` dùng `histogram_quantile(0.95, ...)`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "debug",
+      "title": "Debug tổng hợp: `terraform apply` trong Jenkins báo lỗi `State Lock` & `Credentials`",
+      "promptMd": "Jenkins chạy Terraform với S3 Remote Backend gặp 2 lỗi sau:\n1. `Error: error configuring S3 Backend: no valid credential sources found for S3 Backend.`\n2. Sau khi cấp credentials, chạy tiếp gặp `Error acquiring the state lock: ConditionalCheckFailedException`.\nNêu nguyên nhân và cách xử lý cả 2 lỗi.",
+      "criteria": [
+        "Giải thích thiếu IAM Role / AWS credentials cho Jenkins Agent.",
+        "Giải thích `ConditionalCheckFailedException` do DynamoDB đang giữ LockID và cách `force-unlock` an toàn."
+      ],
+      "hint1": "Lỗi 1 xảy ra ngay bước `terraform init` khi Jenkins chưa có `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` hoặc EC2 IAM Role.",
+      "hint2": "Lỗi 2 xảy ra khi một build trước bị hủy ngang (Abort) chưa kịp xóa item `LockID` trong DynamoDB.",
+      "solutionMd": "**Lỗi 1 (`no valid credential sources`):** Jenkins Agent chạy `terraform init` không tìm thấy AWS credentials (chưa gắn IAM Role cho Jenkins EC2/Pod, hoặc chưa bọc trong `withCredentials([aws(...)])`). Khắc phục bằng cách gắn IAM Role hoặc nạp biến môi trường AWS credentials vào Jenkins.\n\n**Lỗi 2 (`ConditionalCheckFailedException`):** Bảng DynamoDB đang có sẵn bản ghi `LockID` từ một job trước bị Abort giữa chừng. Xác nhận **không có job Terraform nào khác đang chạy**, lấy `ID` từ thông báo lỗi và chạy `terraform force-unlock -force <LOCK_ID>`.",
+      "explanationMd": "Biết cách xử lý lỗi Remote State Lock trong Jenkins giúp khôi phục pipeline CI/CD nhanh chóng mà không làm hỏng State.",
+      "verifyMd": "Sau khi `force-unlock`, `terraform plan` chạy lại thành công.",
+      "pitfallsMd": "Xóa nhầm cả bảng DynamoDB hoặc chạy `apply -lock=false` thường xuyên.",
+      "alternativeMd": "Nếu dùng Terraform 1.10+, cân nhắc S3 native `use_lockfile = true`.",
+      "extensionMd": "Cấu hình `post { aborted { ... } }` trong Jenkinsfile cảnh báo nếu job bị hủy giữa lúc `apply`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "debug",
+      "title": "Debug tổng hợp: Grafana Dashboard hiện `No data` hoặc `NaN` trên biểu đồ Latency",
+      "promptMd": "Trên Grafana, panel biểu đồ Latency p95 dùng câu PromQL:\n`histogram_quantile(0.95, sum by (route) (rate(http_request_duration_seconds_bucket[5m])))`\nhiện trống trơn `No data` (hoặc `NaN`). Còn panel Error Rate `%` dùng `sum(rate(http_requests_total{status=\"500\"}[5m]))` cũng hiện `No data` dù app đang chạy 200 OK bình thường! Sửa cả 2 câu PromQL.",
+      "criteria": [
+        "Sửa panel Latency: thêm `le` vào `sum by (le, route)`.",
+        "Sửa panel Error Rate: thêm `or vector(0)`."
+      ],
+      "hint1": "`histogram_quantile` luôn cần `le`.",
+      "hint2": "Không có lỗi 500 nào thì series `status=\"500\"` chưa tồn tại.",
+      "solutionMd": "1. **Sửa Latency p95:** Thêm `le` vào `sum by`:\n   `histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket[5m])))`\n2. **Sửa Error Rate:** Thêm `or vector(0)` để hiện `0` khi không có lỗi 500:\n   `sum(rate(http_requests_total{status=\"500\"}[5m])) or vector(0)`",
+      "explanationMd": "Đây là 2 lỗi PromQL phổ biến nhất khiến kỹ sư mới dùng Grafana tưởng hệ thống thu thập metric bị hỏng.",
+      "verifyMd": "Cả 2 panel đều hiển thị đường biểu đồ số thực (và `0` khi không có lỗi).",
+      "pitfallsMd": "Đổi khung thời gian trên Grafana xuống `Last 5 minutes` nhưng `scrape_interval` lại là `1m` và dùng `rate(...[1m])` (không đủ 2 điểm dữ liệu trong 1 phút!).",
+      "alternativeMd": "Dùng biến Grafana `$__rate_interval` thay cho `[5m]` cố định.",
+      "extensionMd": "Kiểm tra nguyên tắc: khoảng thời gian trong `rate([...])` phải **lớn hơn hoặc bằng 4 lần `scrape_interval`** (vd `scrape_interval: 15s` → dùng tối thiểu `[1m]`).",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 7,
+      "level": "scenario",
+      "title": "Tình huống tổng hợp: Thiết kế Kiến trúc IaC + Monitoring cho Hệ thống Production mới trên AWS",
+      "promptMd": "Công ty chuẩn bị ra mắt sản phẩm mới trên AWS với yêu cầu: toàn bộ hạ tầng (VPC, RDS, EKS) quản lý bằng Terraform; CI/CD chạy trên Jenkins; ứng dụng Node.js + Redis chạy trên EKS; giám sát và cảnh báo Slack đầy đủ. Hãy tóm tắt kiến trúc tổng thể nối liền **M10 → M11 → M12 → M13 → M14** (nêu rõ công cụ phụ trách từng tầng).",
+      "criteria": [
+        "Kết nối mạch lạc 5 tầng: IaC (Terraform) → CI/CD (Jenkins + ECR) → Orchestration (EKS + Helm) → App/Cache → Observability (Prometheus + Alertmanager + Grafana)."
+      ],
+      "hint1": "Phân tách ranh giới: Terraform dựng hạ tầng nền; Jenkins build/push ECR & deploy Helm; Prometheus Operator tự động giám sát.",
+      "hint2": "Nhớ yếu tố bảo mật (S3 Remote State, IRSA, RBAC) và chi phí (FinOps).",
+      "solutionMd": "1. **Tầng Hạ tầng (M11 + M13 — Terraform):** Dùng Terraform Modules + S3/DynamoDB Remote State cấp phát Multi-AZ VPC, AWS RDS, ECR Repositories, và cụm Amazon EKS (bật OIDC cho IRSA). CI chạy qua Jenkins (`plan` + manual `input` + `apply`).\n2. **Tầng CI/CD & Đóng gói (M08 + M10 + M12):** Jenkins build multi-stage Docker image cho Node.js app (đã nhúng `prom-client`), đẩy lên AWS ECR với tag `$GIT_SHA-$BUILD_NUMBER`, rồi chạy `helm upgrade --install --atomic` triển khai lên EKS (cùng Redis + `redis_exporter` hoặc ElastiCache).\n3. **Tầng Giám sát & Cảnh báo (M14):** Cài `kube-prometheus-stack` qua Helmfile; dùng `ServiceMonitor` tự động scrape Node.js `/metrics` và `redis_exporter`; cấu hình `PrometheusRule` + `Alertmanager` (tách `warning`/`critical` với `inhibit_rules`) bắn về Slack; dùng Grafana Provisioning vẽ Dashboard 4 Golden Signals.",
+      "explanationMd": "Đây chính là bức tranh toàn cảnh của Capstone Project (Tuần 10) mà bạn sẽ tự tay lắp ráp.",
+      "verifyMd": "Mỗi tầng đều có công cụ phù hợp nhất, không chồng chéo và có cơ chế rollback/alert đầy đủ.",
+      "pitfallsMd": "Trộn lẫn code tạo EKS với code deploy Helm app vào chung 1 Terraform State khổng lồ (dễ gây xung đột khi app deploy liên tục).",
+      "alternativeMd": "Thay bước Jenkins `helm upgrade` bằng ArgoCD GitOps Pull-based.",
+      "extensionMd": "Bổ sung Grafana Loki thu thập logs và Trivy quét lỗ hổng image.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "project",
+      "title": "Mini-Project Tuần 8: Script kiểm tra chất lượng tổng hợp IaC & Monitoring Rules",
+      "promptMd": "Viết một script Bash `week8_ci_check.sh` đóng vai trò Pre-commit / CI Gate kiểm tra thư mục dự án gồm code Terraform (`*.tf`) và file Prometheus rules (`*rules*.yml`): (1) Chạy `terraform fmt -check -recursive` và `terraform validate` (qua Docker `hashicorp/terraform:1.9` hoặc local), (2) Chạy `promtool check rules` (qua Docker `prom/prometheus:v2.54.1`) cho mọi file `*rules*.yml`. In kết quả `[PASS]` / `[FAIL]` rõ ràng.",
+      "criteria": [
+        "Kiểm tra được cả Terraform lẫn Prometheus rules.",
+        "Dùng `set -euo pipefail` và xử lý trường hợp chạy qua Docker image chuẩn."
+      ],
+      "hint1": "Trong `prom/prometheus`, `promtool` là entrypoint thay thế: `docker run --rm --entrypoint promtool ... check rules ...`.",
+      "hint2": "Chạy `terraform init -backend=false` trước khi `terraform validate`.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nWORKDIR=\"$(pwd)\"\necho \"=== 1. Checking Terraform ===\"\ndocker run --rm -v \"$WORKDIR:/work\" -w /work --entrypoint sh hashicorp/terraform:1.9 -c \"\n  terraform fmt -check -recursive && terraform init -backend=false -input=false >/dev/null && terraform validate\n\"\necho \"[PASS] Terraform check OK!\"\n\necho \"=== 2. Checking Prometheus Rules ===\"\nfor f in *rules*.yml; do\n  [ -e \"$f\" ] || continue\n  docker run --rm -v \"$WORKDIR/$f:/tmp/rules.yml:ro\" --entrypoint promtool prom/prometheus:v2.54.1 check rules /tmp/rules.yml\ndone\necho \"[PASS] Prometheus rules check OK!\"\n```",
+      "explanationMd": "Đóng gói các công cụ kiểm tra chính chủ (`terraform`, `promtool`) dưới dạng Docker container giúp CI chạy đồng nhất trên mọi máy mà không cần cài sẵn từng CLI.",
+      "verifyMd": "Chạy `bash -n week8_ci_check.sh` hợp lệ; chạy trong thư mục chứa `main.tf` + `alert_rules.yml` in `[PASS]`.",
+      "pitfallsMd": "Quên `-backend=false` khi `terraform init` trong bước CI check tĩnh (sẽ báo lỗi nếu chưa cấu hình S3 credentials).",
+      "alternativeMd": "Bổ sung kiểm tra `amtool check-config alertmanager.yml` bằng image `prom/alertmanager`.",
+      "extensionMd": "Đưa script này thành stage `Lint & Validate` trong `Jenkinsfile`.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Sau Tuần 8, bạn thấy sự tương đồng nào về tư duy giữa **Terraform (IaC)** và **Prometheus Operator + Grafana Provisioning**?",
+      "suggestedAnswerMd": "Cả hai đều áp dụng triết lý **Everything as Code (Declarative)**: hạ tầng Cloud khai báo bằng HCL lưu Git (`tfstate` đối chiếu), còn cấu hình giám sát, alert rules, datasources và dashboards khai báo bằng YAML (`ServiceMonitor`, `PrometheusRule`, Provisioning) lưu Git — giúp toàn bộ hệ thống có thể tái dựng từ đầu một cách tự động và nhất quán."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Nếu một hệ thống chạy cực ổn định nhưng KHÔNG có Monitoring & Alerting, rủi ro lớn nhất là gì?",
+      "suggestedAnswerMd": "Khi sự cố xảy ra (ổ đĩa đầy, memory leak, SSL hết hạn, DB chậm), người biết đầu tiên sẽ là **khách hàng** gọi điện phàn nàn thay vì kỹ sư DevOps. Monitoring giúp phát hiện xu hướng bất thường trước khi hệ thống sập và cung cấp dữ liệu thực tế để tìm nguyên nhân gốc nhanh chóng."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Lệnh nào trong Terraform dùng để kiểm tra lỗi cú pháp và tham chiếu biến trong cấu hình HCL sau khi đã chạy `terraform init`?",
+      "payload": {
+        "options": ["terraform check", "terraform validate", "terraform verify", "terraform lint"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`terraform validate` kiểm tra tính hợp lệ về cú pháp và kiểu dữ liệu của các file `.tf`.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi chuyển State từ Local (`terraform.tfstate`) lên AWS S3 Backend mà không muốn mất hoặc tạo lại các tài nguyên đang chạy, ta chạy lệnh nào?",
+      "payload": {
+        "options": [
+          "terraform init -migrate-state",
+          "terraform state destroy",
+          "terraform apply -force-s3",
+          "terraform reset"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`terraform init -migrate-state` sao chép State hiện tại lên Remote Backend mới an toàn.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Khi chạy `terraform apply` trên một `aws_security_group` không khai báo block `egress`, AWS vẫn tự động giữ lại rule Outbound Allow All mặc định.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Terraform xóa rule Egress mặc định nếu bạn không khai báo block `egress` trong `aws_security_group`.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong Terraform, vì sao HashiCorp khuyến nghị dùng `user_data` (hoặc Packer/Ansible) thay cho `provisioner \"remote-exec\"`?",
+      "payload": {
+        "options": [
+          "Vì `remote-exec` không hỗ trợ Linux",
+          "Vì `remote-exec` đòi hỏi mở SSH ra runner, phá vỡ tính Declarative và dễ làm resource bị `tainted` nếu lỗi mạng",
+          "Vì `user_data` miễn phí tiền EC2",
+          "Vì `remote-exec` chỉ chạy được với Docker"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`remote-exec` là giải pháp cuối cùng (Last Resort) vì không theo dõi được trạng thái idempotent trong `tfstate`.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Để đọc giá trị `output` từ một layer Terraform khác đã lưu trên S3 (ví dụ đọc `vpc_id` từ layer Network), ta dùng Data Source nào?",
+      "payload": {
+        "options": ["data.aws_state", "data.terraform_remote_state", "data.s3_output", "module.remote_state"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`data \"terraform_remote_state\"` cho phép chia sẻ outputs giữa các State file độc lập.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong Jenkins Pipeline cho Terraform, cặp lệnh và step nào đảm bảo an toàn nhất trước khi thay đổi hạ tầng Production?",
+      "payload": {
+        "options": [
+          "`terraform apply -auto-approve` chạy ngay khi có commit mới",
+          "`terraform plan -out=tfplan` → step `input` duyệt thủ công → `terraform apply tfplan`",
+          "`terraform destroy` → `terraform apply`",
+          "Chỉ chạy `terraform fmt`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Lưu kế hoạch vào `tfplan` và yêu cầu người duyệt (`input`) trước khi `apply tfplan` tránh rủi ro xóa nhầm hạ tầng.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi chạy `terraform destroy` cụm EKS nhưng bị kẹt không xóa được VPC/Subnet, nguyên nhân phổ biến nhất là gì?",
+      "payload": {
+        "options": [
+          "Quên chạy `terraform fmt`",
+          "Các AWS Load Balancer (ELB/ALB) hoặc EBS do Kubernetes tạo động chưa được xóa bằng `kubectl delete` trước khi `destroy`",
+          "S3 Bucket bị khóa",
+          "AWS không hỗ trợ xóa EKS"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Luôn xóa K8s `Ingress` và `Service` (`LoadBalancer`) trước khi chạy `terraform destroy`.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong 4 Golden Signals của Google SRE, tín hiệu nào đo độ đầy tài nguyên hệ thống (CPU, RAM, Disk I/O, Connection Pool)?",
+      "payload": {
+        "options": ["Latency", "Traffic", "Errors", "Saturation"],
+        "correctIndex": 3
+      },
+      "explanationMd": "**Saturation** đo mức độ bão hòa/cạn kiệt tài nguyên.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Thành phần trong hệ sinh thái Prometheus dùng để nhận metric đẩy lên từ các batch job hoặc cronjob có vòng đời ngắn là `______`.",
+      "payload": {
+        "acceptedAnswers": ["Pushgateway", "pushgateway"]
+      },
+      "explanationMd": "Batch job đẩy metric vào Pushgateway (:9091) trước khi thoát, sau đó Prometheus sẽ scrape Pushgateway.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Vì sao không nên dùng `req.path` làm label cho Prometheus Counter trong ứng dụng web?",
+      "payload": {
+        "options": [
+          "Vì `req.path` không chứa tên miền",
+          "Vì mỗi ID người dùng hoặc URL 404 ngẫu nhiên sẽ tạo một time-series mới (High Cardinality), làm Prometheus tràn RAM và OOMKilled",
+          "Vì Prometheus chỉ hỗ trợ nhãn số",
+          "Vì Grafana không vẽ được chuỗi ký tự"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Luôn chuẩn hóa thành route template (`/users/:id`) và nhóm các URL không khớp vào `'UNMATCHED_ROUTE'`.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Câu PromQL nào đúng để tính **p95 latency** theo từng `route` từ Histogram `http_request_duration_seconds_bucket`?",
+      "payload": {
+        "options": [
+          "histogram_quantile(0.95, sum by (route) (rate(http_request_duration_seconds_bucket[5m])))",
+          "histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket[5m])))",
+          "avg by (route) (http_request_duration_seconds_bucket)",
+          "rate(http_request_duration_seconds_bucket[5m]) * 0.95"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Bắt buộc giữ lại nhãn `le` trong `sum by (le, route)` khi gọi `histogram_quantile()`.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi truy vấn tỉ lệ lỗi `5xx` trên Grafana hiển thị `No data` lúc hệ thống không có lỗi nào, bạn thêm gì vào tử số để hiển thị `0`?",
+      "payload": {
+        "options": ["or default(0)", "or vector(0)", "if null 0", "coalesce(0)"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`... or vector(0)` trả về scalar/vector 0 khi không có series lỗi `5xx` nào tồn tại.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những điều kiện nào giúp `ServiceMonitor` hoạt động đúng với `kube-prometheus-stack`?",
+      "payload": {
+        "options": [
+          "`ServiceMonitor` có nhãn khớp `serviceMonitorSelector` (ví dụ `release: prom-stack`)",
+          "`endpoints[].port` điền **tên** của port (`name: metrics`) trong `Service`, không điền số",
+          "`ServiceMonitor.spec.selector.matchLabels` khớp `Service.metadata.labels`",
+          "`Service` bắt buộc phải dùng `type: NodePort`"
+        ],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "`ClusterIP` Service hoạt động hoàn toàn bình thường với `ServiceMonitor`, không cần `NodePort`.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `PrometheusRule`, vai trò của tham số `for: 5m` là gì?",
+      "payload": {
+        "options": [
+          "Gửi lặp lại cảnh báo mỗi 5 phút",
+          "Yêu cầu điều kiện lỗi phải duy trì đúng liên tục trong 5 phút (trạng thái `Pending`) trước khi chuyển sang `Firing`, giúp tránh nhiễu spikes",
+          "Tự động xóa alert sau 5 phút",
+          "Chỉ scrape metric 5 phút một lần"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`for:` lọc bỏ các đỉnh tải ngắn hạn và giảm Alert Fatigue.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Prometheus báo `up{job=\"redis-exporter\"} == 1`, nhưng metric `redis_up` lại có giá trị `0`. Kết luận chính xác là gì?",
+      "payload": {
+        "options": [
+          "Container `redis-exporter` đang tắt",
+          "Prometheus kết nối được `redis-exporter`, nhưng `redis-exporter` không kết nối được tới Redis Server (sai `REDIS_ADDR`, sai password hoặc Redis sập)",
+          "Redis đang chạy quá nhanh",
+          "Alertmanager bị lỗi"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Phải đặt alert trên cả `redis_up == 0` để phát hiện Redis chết hoặc lỗi xác thực.",
+      "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Tính năng `inhibit_rules` trong Alertmanager giải quyết vấn đề gì?",
+      "payload": {
+        "options": [
+          "Tăng dung lượng ổ cứng TSDB",
+          "Tự động ẩn/triệt tiêu các alert phụ (`warning`) khi đã có alert gốc nghiêm trọng (`critical`) đang firing trên cùng đối tượng",
+          "Tự động restart Pod bị lỗi",
+          "Vẽ biểu đồ Grafana đẹp hơn"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`inhibit_rules` giúp chống bão cảnh báo (Alert Storm) khi một sự cố lớn kéo theo nhiều hệ quả nhỏ.",
+      "error": null
+    },
+    {
+      "orderIndex": 17,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự chuỗi công việc từ cấp phát hạ tầng đến giám sát hoàn chỉnh cho một hệ thống mới:",
+      "payload": {
+        "items": [
+          "Cài đặt `kube-prometheus-stack` và tạo `ServiceMonitor` / `PrometheusRule` / Grafana Dashboards",
+          "Dùng Terraform (với S3 Remote State) cấp phát VPC, RDS, ECR và Amazon EKS",
+          "Jenkins Pipeline build Docker image (có `prom-client`), push ECR và `helm upgrade` lên EKS",
+          "Kiểm tra Alertmanager nhận alert và Grafana hiển thị đủ 4 Golden Signals"
+        ],
+        "correctOrder": [
+          "Dùng Terraform (với S3 Remote State) cấp phát VPC, RDS, ECR và Amazon EKS",
+          "Jenkins Pipeline build Docker image (có `prom-client`), push ECR và `helm upgrade` lên EKS",
+          "Cài đặt `kube-prometheus-stack` và tạo `ServiceMonitor` / `PrometheusRule` / Grafana Dashboards",
+          "Kiểm tra Alertmanager nhận alert và Grafana hiển thị đủ 4 Golden Signals"
+        ]
+      },
+      "explanationMd": "IaC (Terraform) → CI/CD & App (Jenkins + ECR + Helm) → Observability (Prometheus + Grafana + Alertmanager).",
+      "error": null
+    },
+    {
+      "orderIndex": 18,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi công cụ Tuần 8 với vai trò cốt lõi của nó:",
+      "payload": {
+        "pairs": {
+          "Terraform": "Cấp phát & quản lý vòng đời hạ tầng Cloud bằng HCL và State",
+          "Prometheus": "Thu thập metrics (Pull model) vào TSDB và đánh giá PromQL",
+          "Alertmanager": "Gom nhóm, triệt tiêu nhiễu và định tuyến cảnh báo ra Slack/Email",
+          "Grafana": "Trực quan hóa dữ liệu thành Dashboards tương tác từ Prometheus"
+        }
+      },
+      "explanationMd": "4 trụ cột chính của Tuần 8.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "3 điểm cốt lõi của Remote State Terraform trên AWS?",
+      "backMd": "1. S3 Bucket (Versioning + Encryption + Block Public).\n2. DynamoDB Lock Table (`LockID`).\n3. Migrate bằng `terraform init -migrate-state`."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Khoảng thời gian `[...]` trong `rate()` nên chọn tối thiểu bao nhiêu lần `scrape_interval`?",
+      "backMd": "Tối thiểu **4× `scrape_interval`** (ví dụ `scrape_interval: 15s` → dùng tối thiểu `[1m]`) để luôn có đủ điểm dữ liệu tính tốc độ."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "4 thành phần chính trong vòng đời Alerting Prometheus?",
+      "backMd": "`PrometheusRule` (`expr` + `for:`) → `Pending` → `Firing` → `Alertmanager` (Group/Inhibit/Silence/Route) → Slack/PagerDuty."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Quy tắc kết hợp Terraform + K8s + Monitoring an toàn?",
+      "backMd": "Tách State theo layer (Network / EKS / Apps); dùng `ServiceMonitor` + `prom-client`; xóa K8s LoadBalancer trước khi `terraform destroy`."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Làm sao bạn thiết kế một hệ thống từ con số 0 có khả năng tự động dựng hạ tầng, deploy ứng dụng và tự động cảnh báo khi gặp sự cố?",
+      "answerMd": "1. **IaC:** Dùng Terraform + S3 Remote State để dựng VPC, RDS, ECR, EKS qua Jenkins (`plan` + manual approval + `apply`).\n2. **CI/CD:** Jenkins build Docker image (có `prom-client` `/metrics`), push lên ECR và deploy qua Helm (`--atomic`).\n3. **Observability:** Cài `kube-prometheus-stack` qua Helmfile; dùng `ServiceMonitor` thu thập metrics từ `node_exporter`, `redis_exporter`, và app; cấu hình `PrometheusRule` + `Alertmanager` (với `for:` và `inhibit_rules`) gửi cảnh báo về Slack kèm Runbook."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi vừa triển khai xong một phiên bản mới lên EKS, làm thế nào để biết ngay phiên bản đó có gây lỗi hay chậm hệ thống không?",
+      "answerMd": "Theo dõi 4 Golden Signals trên Grafana ngay sau khi rollout: kiểm tra **Errors** (`5xx` rate), **Latency** (p95/p99 từ `histogram_quantile`), **Traffic** (req/s có tụt bất thường không), và **Saturation** (CPU/RAM/Pod restarts). Nếu `PrometheusRule` phát hiện `5xx > 5%` hoặc `PodCrashLooping`, Alertmanager lập tức báo Slack để chạy `helm rollback`."
+    }
+  ],
+  "resources": [
+    {
+      "title": "12 - Terraform Handout & Checklist",
+      "sourcePath": "NEW handouts + checklists/12 - Terraform Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "16 - Prometheus Handout & Checklist",
+      "sourcePath": "NEW handouts + checklists/16 - Prometheus Handout.pdf",
+      "resourceType": "handout"
+    }
+  ]
+}

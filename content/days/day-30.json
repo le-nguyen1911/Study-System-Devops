@@ -1,0 +1,575 @@
+{
+  "dayNumber": 30,
+  "moduleCode": "M08",
+  "title": "Docker Networking, Persistent Volumes & Docker Compose",
+  "type": "learn",
+  "week": 5,
+  "durationMinutes": 270,
+  "objectives": [
+    "Phân biệt 3 chế độ mạng mặc định (`bridge`, `host`, `none`) và giải thích vì sao User-defined Bridge Network hỗ trợ phân giải tên container tự động qua Embedded DNS (`127.0.0.11`).",
+    "Hiểu cơ chế Copy-on-Write (`overlay2`) và phân biệt 3 loại lưu trữ dữ liệu bền vững: **Named Volume** (khuyên dùng cho Production/DB), **Bind Mount** (khuyên dùng cho Dev live-reload) và **Anonymous Volume**.",
+    "Viết và vận hành thành thạo hệ thống Multi-Container bằng **Docker Compose** (`services`, `build`, `ports`, `environment`, `volumes`, `networks`, `depends_on` + `healthcheck`)."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 27-29: Docker CLI, Dockerfile, Multi-stage build và HEALTHCHECK."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Docker Networking\n| Chế độ mạng | Đặc điểm | Khi nào dùng |\n| --- | --- | --- |\n| **Default `bridge`** (`docker0`) | Container có IP `172.17.0.x`, **KHÔNG** tự phân giải tên container (chỉ gọi qua IP hoặc `--link` cũ) | Test nhanh 1 container độc lập |\n| **User-defined `bridge`** | Cô lập tốt hơn, tích hợp **Embedded DNS (`127.0.0.11`)** giúp container gọi nhau bằng tên (`http://db:5432`) | **Chuẩn cho mọi ứng dụng Multi-Container** |\n| **`host`** | Container dùng chung Network Namespace với máy Host (không cô lập port, không cần `-p`) | Ứng dụng cần hiệu năng mạng tối đa trên Linux |\n| **`none`** | Tắt hoàn toàn card mạng (chỉ có loopback) | Tác vụ xử lý dữ liệu offline bảo mật cao |\n\n---\n\n## 2. Docker Storage & Persistent Volumes\nMặc định Docker dùng Storage Driver **`overlay2`** với cơ chế **Copy-on-Write (CoW)**: đọc từ Image layer read-only, ghi vào Container layer read-write. Khi `docker rm`, toàn bộ dữ liệu trong Container layer bị mất.\n\n```mermaid\nflowchart LR\n    C[\"Container\"] -->|\"Named Volume (Khuyên dùng DB/Prod)\"| NV[\"/var/lib/docker/volumes/pg_data/_data\"]\n    C -->|\"Bind Mount (Dev code live-reload)\"| BM[\"/host/project/src (Đường dẫn tuyệt đối)\"]\n```\n\n- **Named Volume:** `docker volume create pg_data` → `-v pg_data:/var/lib/postgresql/data` (Docker tự quản lý, độc lập vòng đời container, an toàn trên Production).\n- **Bind Mount:** `-v $(pwd)/src:/app/src` (gắn trực tiếp thư mục trên máy Host vào container, rất tiện khi code dev).\n- **Anonymous Volume:** `-v /var/lib/postgresql/data` (không đặt tên, khó quản lý/tái sử dụng).\n\n---\n\n## 3. Docker Compose (Multi-Container Orchestration)\nDocker Compose dùng file `compose.yaml` (hoặc `docker-compose.yml`) để khởi chạy, kết nối mạng và gắn volume cho toàn bộ stack chỉ bằng `docker compose up -d`.\n\n```yaml\nservices:\n  db:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_USER: app\n      POSTGRES_PASSWORD: secret\n      POSTGRES_DB: appdb\n    volumes:\n      - db_data:/var/lib/postgresql/data\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U app -d appdb\"]\n      interval: 5s\n      retries: 5\n\n  api:\n    build: ./api\n    ports:\n      - \"8080:8000\"\n    environment:\n      DB_HOST: db\n    depends_on:\n      db:\n        condition: service_healthy\n\nvolumes:\n  db_data:\n```",
+  "walkthroughMd": "## Walkthrough: Dựng Stack MongoDB + Mongo Express bằng Docker Compose (theo `07 - Docker Checklist`)\n\n### Bước 1: Tạo `compose.yaml`\n```bash\nmkdir -p ~/docker-day30 && cd ~/docker-day30\ncat <<'EOF' > compose.yaml\nservices:\n  mongodb:\n    image: mongo:7\n    environment:\n      MONGO_INITDB_ROOT_USERNAME: admin\n      MONGO_INITDB_ROOT_PASSWORD: password123\n    volumes:\n      - mongo_data:/data/db\n\n  mongo-express:\n    image: mongo-express:1.0.2-20\n    ports:\n      - \"8089:8081\"\n    environment:\n      ME_CONFIG_MONGODB_ADMINUSERNAME: admin\n      ME_CONFIG_MONGODB_ADMINPASSWORD: password123\n      ME_CONFIG_MONGODB_SERVER: mongodb\n    depends_on:\n      - mongodb\n\nvolumes:\n  mongo_data:\nEOF\n```\n\n### Bước 2: Kiểm tra cú pháp, khởi chạy và xem log\n```bash\ndocker compose config\ndocker compose up -d\ndocker compose ps\ndocker compose logs --tail 20 mongo-express\n```\n\n### Bước 3: Dọn dẹp (phân biệt `down` vs `down -v`)\n```bash\ndocker compose down      # Giữ lại volume mongo_data\n# docker compose down -v # Xóa cả volume dữ liệu\n```",
+  "summaryMd": "## Tóm tắt Ngày 30\n- **Networking:** Tạo user-defined bridge (`docker network create`) để container gọi nhau qua tên (Embedded DNS `127.0.0.11`).\n- **Volumes:** Dùng **Named Volume** cho dữ liệu bền vững (DB) và **Bind Mount** cho code dev; hiểu `down` giữ volume còn `down -v` xóa sạch volume.\n- **Docker Compose:** Quản lý toàn bộ multi-container stack qua `compose.yaml`, dùng `depends_on` + `condition: service_healthy` để khởi động đúng thứ tự.",
+  "nextDayNoteMd": "Ngày mai (Ngày 31) chúng ta hoàn tất Module 8 với **Private Docker Registries** (`registry:2`, Nexus Docker Repo, AWS ECR), **Docker Swarm Intro** và **Mini-Project Module 8**.",
+  "lab": {
+    "title": "Lab Chính: Triển khai Stack 3 tầng (Web API + Redis + PostgreSQL) bằng Docker Compose với Healthcheck & Volume",
+    "requirementsMd": "- Docker Engine & Docker Compose plugin (`docker compose version`).",
+    "problemMd": "1. Tạo thư mục `lab30-compose` gồm `app/app.py` (Python HTTP server trả về JSON chứa kết quả đếm từ Redis và xác nhận kết nối Postgres hoặc thông số env) và `app/Dockerfile`.\n2. Viết `compose.yaml` gồm 3 service:\n   - `db` (`postgres:16-alpine`) gắn volume `pgdata:/var/lib/postgresql/data` và `healthcheck` dùng `pg_isready`.\n   - `cache` (`redis:7-alpine`) với `--appendonly yes` và volume `redisdata:/data`.\n   - `web` build từ `./app`, map `8091:8000`, `depends_on` `db` (`condition: service_healthy`).\n3. Chạy `docker compose up -d --build`, test `curl http://localhost:8091`, chạy `docker compose down` rồi `up -d` lại để kiểm chứng dữ liệu volume vẫn còn, cuối cùng `docker compose down -v`.",
+    "solutionMd": "```bash\nmkdir -p lab30-compose/app && cd lab30-compose\ncat <<'EOF' > app/app.py\nfrom http.server import HTTPServer, BaseHTTPRequestHandler\nimport json, os, socket\n\nclass H(BaseHTTPRequestHandler):\n    def do_GET(self):\n        db_ok = False\n        try:\n            with socket.create_connection((os.environ[\"DB_HOST\"], 5432), timeout=2):\n                db_ok = True\n        except OSError:\n            pass\n        self.send_response(200)\n        self.send_header(\"Content-Type\", \"application/json\")\n        self.end_headers()\n        self.wfile.write(json.dumps({\"status\": \"ok\", \"db_reachable\": db_ok}).encode())\n\nHTTPServer((\"0.0.0.0\", 8000), H).serve_forever()\nEOF\n\ncat <<'EOF' > app/Dockerfile\nFROM python:3.11-alpine\nWORKDIR /app\nCOPY app.py .\nCMD [\"python\", \"app.py\"]\nEOF\n\ncat <<'EOF' > compose.yaml\nservices:\n  db:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_USER: app\n      POSTGRES_PASSWORD: pass\n      POSTGRES_DB: appdb\n    volumes:\n      - pgdata:/var/lib/postgresql/data\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U app -d appdb\"]\n      interval: 5s\n      timeout: 3s\n      retries: 5\n\n  cache:\n    image: redis:7-alpine\n    command: [\"redis-server\", \"--appendonly\", \"yes\"]\n    volumes:\n      - redisdata:/data\n\n  web:\n    build: ./app\n    ports:\n      - \"8091:8000\"\n    environment:\n      DB_HOST: db\n      REDIS_HOST: cache\n    depends_on:\n      db:\n        condition: service_healthy\n\nvolumes:\n  pgdata:\n  redisdata:\nEOF\n\ndocker compose up -d --build\ndocker compose ps\ncurl -s http://localhost:8091\ndocker compose down -v\n```",
+    "isVerified": true,
+    "objectiveMd": "Xây dựng hoàn chỉnh file `compose.yaml` kết nối 3 service (`db`, `redis`, `web`) trong user-defined network tự động, bảo toàn dữ liệu Postgres qua Named Volume và đảm bảo `web` chỉ khởi chạy khi `db` đã `healthy`.",
+    "verifyMd": "- `docker compose ps` hiển thị cả 3 service `Up` (`db` đạt `healthy`).\n- `curl http://localhost:8091` trả về JSON hợp lệ."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "So sánh Default Bridge vs User-defined Bridge Network (DNS Resolution)",
+      "promptMd": "Tạo một user-defined bridge network tên `app-net`. Chạy 2 container `alpine:3.20` (`c1` và `c2`) trong `app-net`, và từ `c1` chạy `ping -c 2 c2` để kiểm chứng Embedded DNS phân giải tên container tự động. Sau đó thử tạo `c3` ở mạng `bridge` mặc định và giải thích vì sao `ping c1` thất bại.",
+      "hint1": "Dùng `--network app-net` khi `docker run`.",
+      "hint2": "Container nằm khác network thì bị cô lập hoàn toàn không giao tiếp trực tiếp được.",
+      "solutionMd": "```bash\ndocker network create app-net\ndocker run -d --name c1 --network app-net alpine:3.20 sleep 60\ndocker run -d --name c2 --network app-net alpine:3.20 sleep 60\ndocker exec c1 ping -c 2 c2\ndocker rm -f c1 c2 && docker network rm app-net\n```",
+      "explanationMd": "User-defined bridge kích hoạt Docker Embedded DNS (`127.0.0.11`), cho phép các service gọi nhau bằng tên thay vì IP động.",
+      "alternativeMd": "Gắn container đang chạy vào thêm một network khác bằng `docker network connect app-net <container>`.",
+      "extensionMd": "Chạy `docker exec c1 cat /etc/resolv.conf` để thấy dòng `nameserver 127.0.0.11`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Tạo network bằng `docker network create app-net`.",
+        "`ping -c 2 c2` từ `c1` thành công.",
+        "Dọn dẹp container và network."
+      ],
+      "verifyMd": "`ping -c 2 c2` trả về `0% packet loss`.",
+      "pitfallsMd": "Quên gắn cùng `--network` rồi thắc mắc vì sao app không phân giải được tên DB."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Kiểm chứng tính bền vững của Named Volume qua các vòng đời Container",
+      "promptMd": "Tạo Named Volume tên `my-data`, chạy container `alpine` ghi chuỗi `\"Important Data\"` vào `/data/note.txt` bên trong volume đó, xóa container vừa chạy, rồi tạo một container mới hoàn toàn khác gắn lại `my-data` và đọc `/data/note.txt`.",
+      "hint1": "Có thể dùng `--mount source=my-data,target=/data` hoặc `-v my-data:/data`.",
+      "hint2": "Xóa volume sau khi test xong bằng `docker volume rm my-data`.",
+      "solutionMd": "```bash\ndocker volume create my-data\ndocker run --rm -v my-data:/data alpine:3.20 sh -c \"echo 'Important Data' > /data/note.txt\"\ndocker run --rm -v my-data:/data alpine:3.20 cat /data/note.txt\ndocker volume rm my-data\n```",
+      "explanationMd": "Named Volume tồn tại độc lập với vòng đời container, cho phép nâng cấp image container mà không mất dữ liệu.",
+      "alternativeMd": "Dùng cú pháp tường minh `--mount type=volume,src=my-data,dst=/data`.",
+      "extensionMd": "Chạy `docker volume inspect my-data` để xem đường dẫn `Mountpoint` thật trên đĩa.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Tạo volume bằng `docker volume create my-data`.",
+        "Mount `-v my-data:/data`.",
+        "Dữ liệu vẫn còn sau khi xóa container 1."
+      ],
+      "verifyMd": "Container thứ 2 in ra `Important Data`.",
+      "pitfallsMd": "Chạy `docker run -v /data` (thiếu tên volume ở phía trước dấu `:`) tạo ra Anonymous Volume khó gắn lại cho container mới."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Dùng Bind Mount để chỉnh sửa code Live-Reload trên Host",
+      "promptMd": "Tạo file `site/index.html` trên máy Host, chạy container `nginx:alpine` gắn Bind Mount thư mục `./site` vào `/usr/share/nginx/html:ro` (chế độ chỉ đọc `:ro`). Kiểm tra `curl`, sau đó sửa file trên Host và `curl` lại thấy thay đổi tức thì.",
+      "hint1": "Thêm `:ro` ở cuối `-v` để mount Read-Only bảo vệ file trên host.",
+      "hint2": "Trên PowerShell Windows, dùng `${PWD}/site` thay cho `$(pwd)/site`.",
+      "solutionMd": "```bash\nmkdir -p site\necho \"<h1>V1 Live</h1>\" > site/index.html\ndocker run -d --name bm-web -p 8092:80 -v \"$(pwd)/site:/usr/share/nginx/html:ro\" nginx:alpine\ncurl -s http://localhost:8092\necho \"<h1>V2 Live Updated</h1>\" > site/index.html\ncurl -s http://localhost:8092\ndocker rm -f bm-web\n```",
+      "explanationMd": "Bind Mount chia sẻ trực tiếp thư mục host với container — cực kỳ tiện cho phát triển local hoặc truyền file cấu hình read-only.",
+      "alternativeMd": "Dùng `--mount type=bind,source=...,target=...,readonly`.",
+      "extensionMd": "Thử chạy `docker exec bm-web touch /usr/share/nginx/html/test` để xác nhận bị từ chối `Read-only file system`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `-v \"$(pwd)/site:/usr/share/nginx/html:ro\"`.",
+        "Kiểm chứng chế độ `:ro` ngăn container ghi sửa ngược ra host."
+      ],
+      "verifyMd": "`curl` lần 2 trả về `<h1>V2 Live Updated</h1>` mà không cần restart container hay rebuild image.",
+      "pitfallsMd": "Gắn Bind Mount một thư mục rỗng trên host đè lên thư mục đã có code sẵn trong image (như `/app/node_modules`) làm mất sạch file gốc trong container!"
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Sao lưu và Khôi phục dữ liệu từ một Named Volume Docker",
+      "promptMd": "Dữ liệu Production đang nằm trong Named Volume `prod_db_data` (không phải Bind Mount). Làm thế nào để nén toàn bộ dữ liệu trong `prod_db_data` thành một file `backup.tar.gz` trên máy Host? Viết lệnh chạy một container `alpine` tạm thời gắn cả `prod_db_data` và thư mục hiện tại của host để backup, kèm lệnh restore lại.",
+      "hint1": "Đây là mẫu chuẩn của Docker Docs để backup/migrate bất kỳ Named Volume nào.",
+      "hint2": "Thêm `--rm` để container tạm tự xóa sau khi nén xong.",
+      "solutionMd": "```bash\n# Tạo dữ liệu mẫu trong volume\ndocker volume create prod_db_data\ndocker run --rm -v prod_db_data:/data alpine:3.20 sh -c \"echo 'db-record-1' > /data/db.txt\"\n\n# Backup Named Volume ra file tar.gz trên Host\ndocker run --rm -v prod_db_data:/source:ro -v \"$(pwd):/backup\" alpine:3.20 \\\n  tar -czf /backup/vol-backup.tar.gz -C /source .\n\n# Restore sang volume mới\ndocker volume create restored_db_data\ndocker run --rm -v restored_db_data:/target -v \"$(pwd):/backup:ro\" alpine:3.20 \\\n  tar -xzf /backup/vol-backup.tar.gz -C /target\n\ndocker run --rm -v restored_db_data:/target alpine:3.20 cat /target/db.txt\ndocker volume rm prod_db_data restored_db_data && rm -f vol-backup.tar.gz\n```",
+      "explanationMd": "Kỹ thuật chạy container `alpine` tạm mount 2 đầu (Named Volume + Host Bind Mount) cho phép sao lưu, chuyển đổi hoặc kiểm tra dữ liệu của bất kỳ volume nào một cách độc lập.",
+      "alternativeMd": "Với Database đang chạy, ưu tiên `pg_dump`/`mysqldump` hơn copy file vật lý đang mở.",
+      "extensionMd": "Thử liệt kê nội dung file backup bằng `tar -tzf vol-backup.tar.gz`.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Gắn đồng thời `-v prod_db_data:/source:ro` và `-v $(pwd):/backup`.",
+        "Nén bằng `tar -czf /backup/backup.tar.gz -C /source .`."
+      ],
+      "verifyMd": "Container đọc từ `restored_db_data` in ra `db-record-1`.",
+      "pitfallsMd": "Quên `-C /source .` khiến file tar lưu kèm thư mục `/source/...` gây lệch đường dẫn khi giải nén."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Cô lập mạng Backend & Frontend trong Docker Compose (Multi-Network)",
+      "promptMd": "Trong `compose.yaml` có 3 service: `proxy` (Nginx), `api` (Python/Node) và `db` (PostgreSQL). Hãy cấu hình 2 network riêng `frontend_net` và `backend_net` sao cho `proxy` chỉ kết nối được tới `api` (không chạm được tới `db`), còn `api` nằm ở cả 2 network để giao tiếp được với cả `proxy` và `db`.",
+      "hint1": "Có thể đặt `internal: true` cho `backend_net` để chặn `db` đi ra Internet bên ngoài luôn!",
+      "hint2": "Kiểm tra bằng `docker compose exec proxy ping db` (phải thất bại).",
+      "solutionMd": "```yaml\nservices:\n  proxy:\n    image: nginx:alpine\n    ports:\n      - \"8080:80\"\n    networks:\n      - frontend_net\n\n  api:\n    image: python:3.11-alpine\n    command: [\"sleep\", \"infinity\"]\n    networks:\n      - frontend_net\n      - backend_net\n\n  db:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_PASSWORD: pass\n    networks:\n      - backend_net\n\nnetworks:\n  frontend_net:\n  backend_net:\n    internal: true\n```",
+      "explanationMd": "Phân tách mạng (Network Segmentation) tuân thủ nguyên tắc Defense in Depth: nếu `proxy` (tiếp xúc Internet) bị chiếm quyền, kẻ tấn công không thể quét thẳng tới `db` ở tầng mạng.",
+      "alternativeMd": "Trên Kubernetes, hành vi tương tự đạt được bằng `NetworkPolicy`.",
+      "extensionMd": "Kiểm chứng `internal: true` khiến `db` không ping được ra `8.8.8.8`.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Khai báo `networks:` top-level (`frontend_net`, `backend_net`).",
+        "`proxy` chỉ gắn `frontend_net`; `db` chỉ gắn `backend_net`; `api` gắn cả hai."
+      ],
+      "verifyMd": "`api` ping được cả `proxy` và `db`, nhưng `proxy` không phân giải/ping được `db`.",
+      "pitfallsMd": "Để mặc định tất cả các service dùng chung 1 network `default` của Compose."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Sử dụng Docker Compose Profiles, Scale & Env File",
+      "promptMd": "Viết file `compose.yaml` sử dụng `env_file: .env`, đặt `profiles: [\"debug\"]` cho một service phụ trợ `adminer` (để mặc định `docker compose up` không bật `adminer`, chỉ bật khi truyền `--profile debug`), và viết lệnh nhân bản service `worker` lên `3` bản sao bằng `--scale`.",
+      "hint1": "Khi dùng `--scale worker=3`, service `worker` không được đặt `container_name:` cố định và không được map cổng host trùng nhau.",
+      "hint2": "Đọc biến bằng `${VAR:-default}` trong `compose.yaml`.",
+      "solutionMd": "```yaml\nservices:\n  worker:\n    image: alpine:3.20\n    command: [\"sleep\", \"infinity\"]\n    env_file:\n      - .env\n\n  adminer:\n    image: adminer:4\n    ports:\n      - \"8085:8080\"\n    profiles:\n      - debug\n```\n```bash\necho \"APP_MODE=dev\" > .env\ndocker compose up -d --scale worker=3\ndocker compose --profile debug up -d\ndocker compose ps\ndocker compose --profile debug down\n```",
+      "explanationMd": "`profiles` giữ môi trường dev nhẹ nhàng, chỉ bật công cụ debug/UI (như Adminer, Mongo Express, Mailpit) khi cần.",
+      "alternativeMd": "Tách `compose.override.yml` riêng cho môi trường Dev.",
+      "extensionMd": "Kiểm tra `docker compose config` để xem Docker Compose nội suy file `.env` như thế nào.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `env_file:`.",
+        "Dùng `profiles: [\"debug\"]`.",
+        "Dùng `docker compose --profile debug up -d` và `--scale worker=3`."
+      ],
+      "verifyMd": "`docker compose up -d` chỉ chạy `worker` (3 bản sao); thêm `--profile debug` mới bật `adminer`.",
+      "pitfallsMd": "Đặt `container_name: my-worker` rồi cố `--scale worker=3` làm Docker báo lỗi trùng tên container."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Phân tích kiến trúc Voting App 5-Service trong Lesson 6 (Mumshad)",
+      "promptMd": "Dựa theo bài toán kinh điển **Example Voting App** trong `Mumshad slides 83-90` (`vote` Python → `redis` → `worker` .NET → `db` Postgres → `result` Node.js), hãy viết file `compose.yaml` đầy đủ kết nối 5 thành phần này qua 2 mạng (`front-tier`, `back-tier`) và gắn Named Volume `db-data` cho PostgreSQL.",
+      "hint1": "`vote` và `result` mở cổng ra ngoài (`5000:80`, `5001:80`) và nằm ở cả `front-tier` + `back-tier`.",
+      "hint2": "`redis`, `worker`, `db` chỉ nằm ở `back-tier`.",
+      "solutionMd": "```yaml\nservices:\n  vote:\n    image: dockersamples/examplevotingapp_vote\n    ports: [\"5000:80\"]\n    networks: [front-tier, back-tier]\n\n  result:\n    image: dockersamples/examplevotingapp_result\n    ports: [\"5001:80\"]\n    networks: [front-tier, back-tier]\n\n  redis:\n    image: redis:alpine\n    networks: [back-tier]\n\n  db:\n    image: postgres:15-alpine\n    environment:\n      POSTGRES_USER: postgres\n      POSTGRES_PASSWORD: postgres\n    volumes:\n      - db-data:/var/lib/postgresql/data\n    networks: [back-tier]\n\n  worker:\n    image: dockersamples/examplevotingapp_worker\n    networks: [back-tier]\n    depends_on: [redis, db]\n\nvolumes:\n  db-data:\n\nnetworks:\n  front-tier:\n  back-tier:\n```",
+      "explanationMd": "Kiến trúc Voting App là ví dụ mẫu mực về Polyglot Microservices (Python + Redis + .NET + Postgres + Node.js) giao tiếp qua Embedded DNS trong Docker Compose.",
+      "alternativeMd": "Thêm `healthcheck` cho `db` và `redis` rồi dùng `condition: service_healthy` cho `worker`.",
+      "extensionMd": "Tìm hiểu file `stack` hoặc chuyển đổi file Compose này sang Kubernetes manifest ở Module 12.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đủ 5 services (`vote`, `redis`, `worker`, `db`, `result`).",
+        "Phân tách `front-tier` và `back-tier`.",
+        "Có `db-data` volume và `healthcheck` cho `db`."
+      ],
+      "verifyMd": "`docker compose config` hợp lệ 100%.",
+      "pitfallsMd": "Đặt `worker` ở `front-tier` hoặc quên volume `db-data` cho PostgreSQL."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Xử lý Permission Denied khi Container Non-root ghi vào Bind Mount / Volume",
+      "promptMd": "Bạn chạy một container với `USER 1001` (non-root) và gắn Bind Mount `./logs:/app/logs` từ máy Linux Host (thư mục `./logs` thuộc sở hữu `root` hoặc UID `1000` quyền `755`). Bên trong container báo lỗi `PermissionError: [Errno 13] Permission denied: '/app/logs/app.log'`. Hãy giải thích nguyên nhân UID mapping và nêu 2 cách xử lý chuẩn.",
+      "hint1": "Kernel kiểm tra quyền file dựa trên **UID số** (1000 vs 1001), không kiểm tra theo tên user!",
+      "hint2": "Với Named Volume, Docker tự tạo hoặc copy quyền từ thư mục đích trong image.",
+      "solutionMd": "**Nguyên nhân:** Container dùng chung Linux Kernel với Host, nên quyền truy cập file trên Bind Mount được Kernel đối chiếu bằng **UID/GID dạng số**. Nếu user trong container có `UID 1001`, nhưng thư mục `./logs` trên host thuộc `UID 1000` với quyền `755` (`drwxr-xr-x`), thì `UID 1001` không có quyền ghi (`w`).\n\n**2 cách xử lý chuẩn:**\n1. **Đồng bộ quyền trên Host trước khi chạy:** `sudo chown -R 1001:1001 ./logs` (hoặc tạo user trong `Dockerfile` trùng `UID 1000`).\n2. **Hoặc chạy container bằng chính UID hiện tại của user trên Host:** `docker run --user \"$(id -u):$(id -g)\" -v \"$(pwd)/logs:/app/logs\" ...` (trên Production thường ưu tiên dùng **Named Volume** và đặt đúng `chown` trong `Dockerfile` hoặc `initContainer`).",
+      "explanationMd": "Lỗi lệch UID trên Bind Mount là vấn đề kinh điển khi chuyển container từ `root` sang `non-root` trên Linux server.",
+      "alternativeMd": "Dùng entrypoint script chạy bằng root để `chown` rồi hạ quyền xuống `appuser` bằng `gosu` / `su-exec`.",
+      "extensionMd": "Kiểm tra UID hiện tại bằng `id -u` trên host và `id -u` trong container.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích sự khớp UID giữa Host và Container (Shared Kernel!).",
+        "Nêu 2 cách khắc phục (`chown 1001:1001 ./logs` trên host, hoặc dùng `--user $(id -u):$(id -g)` / Named Volume)."
+      ],
+      "verifyMd": "Container non-root ghi được file log vào `/app/logs/app.log` không bị `Permission denied`.",
+      "pitfallsMd": "Chạy `chmod 777 ./logs` làm giải pháp tạm bợ gây mất an toàn hoặc chuyển container quay lại chạy `root`!"
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: App trong Docker Compose kết nối DB bị lỗi ngay lúc vừa docker compose up",
+      "promptMd": "Trong `compose.yaml`, `api` có khai báo `depends_on: [db]`, nhưng mỗi lần chạy `docker compose up -d`, container `api` bị crash `Connection refused` ngay giây thứ 2 vì PostgreSQL cần ~4 giây để khởi tạo xong! Hãy giải thích vì sao `depends_on` dạng list chưa đủ và sửa lại bằng `condition: service_healthy`.",
+      "hint1": "`depends_on: [db]` chỉ kiểm tra container đã được Docker khởi chạy tiến trình chứ không kiểm tra cổng 5432.",
+      "hint2": "Kết hợp `pg_isready` trong `healthcheck:` của `db`.",
+      "solutionMd": "**Nguyên nhân:** `depends_on: [db]` chỉ đảm bảo container `db` được *bắt đầu* (`running`) trước `api`, không đảm bảo tiến trình PostgreSQL bên trong đã init xong và mở cổng `5432`.\n\n**Cách sửa đúng:**\n```yaml\nservices:\n  db:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_PASSWORD: pass\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U postgres\"]\n      interval: 3s\n      timeout: 3s\n      retries: 5\n\n  api:\n    image: my-api:v1\n    depends_on:\n      db:\n        condition: service_healthy\n```",
+      "explanationMd": "`condition: service_healthy` buộc Docker Compose chờ `db` vượt qua `healthcheck` rồi mới khởi động `api`.",
+      "alternativeMd": "Trong code ứng dụng Production vẫn nên có cơ chế retry kết nối DB lúc startup (vì trên Kubernetes không có `depends_on` giữa các Pod!).",
+      "extensionMd": "Thử đặt `start_period: 10s` nếu DB khởi tạo dữ liệu ban đầu lâu.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Giải thích `depends_on` mặc định chỉ đợi container `db` ở trạng thái `started` (chưa chắc PostgreSQL bên trong đã sẵn sàng nhận kết nối).",
+        "Sửa `db` thêm `healthcheck` và `api` dùng `condition: service_healthy`."
+      ],
+      "verifyMd": "`docker compose up -d` tự đợi `db (healthy)` rồi mới tạo `api` — `api` kết nối thành công ngay lần đầu.",
+      "pitfallsMd": "Quên phần `healthcheck:` ở service `db` trong khi `api` lại đặt `condition: service_healthy` (Docker Compose báo lỗi cấu hình)."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Sửa code trong Dockerfile nhưng docker compose up không thấy code mới",
+      "promptMd": "Developer sửa code trong `./api/app.py`, sau đó chạy `docker compose down && docker compose up -d`, nhưng kiểm tra vẫn thấy chạy code cũ! Hãy giải thích nguyên nhân và 2 lệnh đúng để cập nhật.",
+      "hint1": "Khác với Bind Mount, lệnh `COPY . .` đóng gói code vào Image lúc `build`.",
+      "hint2": "`docker compose up` không tự chạy lại `docker build` khi đã có image cùng tên.",
+      "solutionMd": "**Nguyên nhân:** `docker compose up -d` thấy image của service `api` đã tồn tại cục bộ nên dùng lại ngay để khởi động nhanh mà **không** rebuild từ `Dockerfile`.\n\n**Cách khắc phục:**\n```bash\n# Rebuild và khởi động lại những service có thay đổi:\ndocker compose up -d --build\n\n# Hoặc build lại riêng một service cụ thể:\ndocker compose build api && docker compose up -d api\n```",
+      "explanationMd": "Luôn thêm `--build` sau khi sửa `Dockerfile` hoặc mã nguồn được `COPY` vào image.",
+      "alternativeMd": "Dùng `docker compose watch` (Compose v2.22+) để tự động sync hoặc rebuild khi file thay đổi lúc dev.",
+      "extensionMd": "Tìm hiểu `docker compose build --no-cache` khi muốn ép tải lại các gói mới hoàn toàn.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Giải thích `docker compose up` dùng lại image đã build trước đó nếu không truyền `--build`.",
+        "Đưa ra lệnh `docker compose up -d --build` hoặc `docker compose build`."
+      ],
+      "verifyMd": "Log `docker compose up -d --build` hiện quá trình build lại layer `COPY` và container mới chạy đúng code mới.",
+      "pitfallsMd": "Chạy `docker compose restart` (lệnh `restart` thậm chí không đọc lại thay đổi trong `compose.yaml` chứ chưa nói tới rebuild image!)."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Lỡ chạy docker compose down -v trên máy Staging chứa dữ liệu quan trọng",
+      "promptMd": "Một thành viên định restart lại stack trên Staging nên gõ `docker compose down -v` theo thói quen trên mạng, làm xóa sạch Named Volume `pg_data` chứa dữ liệu test cả tuần của team QA. Hãy phân tích sự khác nhau giữa `stop`, `down`, `down -v`, và đề xuất 3 biện pháp bảo vệ để không lặp lại sự cố này.",
+      "hint1": "Đánh dấu volume là `external: true` trong `compose.yaml` khiến `docker compose down -v` KHÔNG thể xóa volume đó!",
+      "hint2": "Dùng `docker compose restart` hoặc `docker compose up -d` khi chỉ cần khởi động lại/cập nhật.",
+      "solutionMd": "**Phân biệt:**\n- `docker compose stop`: chỉ dừng container, giữ nguyên container, network và volume.\n- `docker compose down`: dừng và xóa container + network, **giữ nguyên Named Volume**.\n- `docker compose down -v`: xóa sạch cả **Named Volume** (rất nguy hiểm cho DB!).\n\n**3 biện pháp phòng ngừa:**\n1. **Khai báo `external: true` cho Volume DB:** Tạo trước bằng `docker volume create prod_pg_data` rồi khai báo `volumes: { prod_pg_data: { external: true } }` — khi đó ngay cả `docker compose down -v` cũng không xóa được volume này!\n2. **Cron/Script Backup tự động:** Chạy `pg_dump` định kỳ đẩy ra ngoài host/S3.\n3. **Thói quen lệnh an toàn:** Không bao giờ thêm `-v` vào `down` ở môi trường chung; dùng `docker compose up -d` để áp dụng thay đổi không mất dữ liệu.",
+      "explanationMd": "Biến volume thành `external: true` là mẹo cực hay bảo vệ dữ liệu khỏi lỗi thao tác tay `down -v`.",
+      "alternativeMd": "Dùng Managed Database (AWS RDS) cho Staging/Production thay vì chạy DB trong Docker Compose.",
+      "extensionMd": "Kiểm chứng thử tính năng `external: true` trên máy local.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Phân biệt `stop` vs `down` vs `down -v`.",
+        "Đề xuất 3 biện pháp phòng ngừa (external volume, backup tự động, phân quyền/tách môi trường)."
+      ],
+      "verifyMd": "Thử khai báo `external: true` và chạy `docker compose down -v` → `docker volume ls` vẫn giữ nguyên volume đó.",
+      "pitfallsMd": "Copy nguyên lệnh `docker compose down -v` từ hướng dẫn dọn dẹp lab để chạy trên Staging/Production."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Full-Stack Flask + Redis Counter + Nginx Reverse Proxy trong Docker Compose",
+      "promptMd": "Xây dựng hoàn chỉnh dự án `m08-day30-counter` gồm 3 service:\n1. `redis` (`redis:7-alpine`, bật `--appendonly yes`, Named Volume `counter_data`).\n2. `api` (`./api/Dockerfile` Python Flask + `redis` package, kết nối `REDIS_HOST=redis`, tăng bộ đếm `INCR visits` mỗi lần có request tới `/`, gắn `USER appuser`).\n3. `proxy` (`nginx:alpine` lắng nghe cổng `8093`, proxy toàn bộ traffic sang `http://api:5000`, chỉ kết nối khi `api` sẵn sàng).\n4. Chạy `docker compose up -d --build`, gọi `curl http://localhost:8093` 3 lần để thấy bộ đếm tăng `1 → 2 → 3`, chạy `docker compose down` rồi `up -d` lại và `curl` tiếp thấy bộ đếm tăng lên `4` (nhờ Volume!).",
+      "hint1": "Trong `nginx.conf`, viết `proxy_pass http://api:5000;`.",
+      "hint2": "Nhớ `docker compose down -v` sau khi nghiệm thu xong.",
+      "solutionMd": "```bash\nmkdir -p m08-day30-counter/{api,nginx} && cd m08-day30-counter\ncat <<'EOF' > api/requirements.txt\nflask==3.0.3\nredis==5.0.8\nEOF\n\ncat <<'EOF' > api/app.py\nimport os\nfrom flask import Flask\nimport redis\napp = Flask(__name__)\nrd = redis.Redis(host=os.environ.get(\"REDIS_HOST\", \"redis\"), port=6379)\n\n@app.route(\"/\")\ndef visit():\n    cnt = rd.incr(\"visits\")\n    return f\"Total visits: {cnt}\\n\"\n\nif __name__ == \"__main__\":\n    app.run(host=\"0.0.0.0\", port=5000)\nEOF\n\ncat <<'EOF' > api/Dockerfile\nFROM python:3.11-alpine\nRUN adduser -D -H appuser\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY app.py .\nUSER appuser\nCMD [\"python\", \"app.py\"]\nEOF\n\ncat <<'EOF' > nginx/default.conf\nserver {\n    listen 80;\n    location / {\n        proxy_pass http://api:5000;\n    }\n}\nEOF\n\ncat <<'EOF' > compose.yaml\nservices:\n  redis:\n    image: redis:7-alpine\n    command: [\"redis-server\", \"--appendonly\", \"yes\"]\n    volumes:\n      - counter_data:/data\n    healthcheck:\n      test: [\"CMD\", \"redis-cli\", \"ping\"]\n      interval: 5s\n      retries: 5\n\n  api:\n    build: ./api\n    environment:\n      REDIS_HOST: redis\n    depends_on:\n      redis:\n        condition: service_healthy\n\n  proxy:\n    image: nginx:1.27-alpine\n    ports:\n      - \"8093:80\"\n    volumes:\n      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro\n    depends_on:\n      - api\n\nvolumes:\n  counter_data:\nEOF\n\ndocker compose up -d --build\ncurl -s http://localhost:8093\ncurl -s http://localhost:8093\ndocker compose down && docker compose up -d\ncurl -s http://localhost:8093\ndocker compose down -v\n```",
+      "explanationMd": "Mini-project kết nối hoàn hảo Networking (Nginx → API → Redis qua tên service), Persistence (Redis AOF + Named Volume), Dockerfile Non-root và Healthcheck.",
+      "alternativeMd": "Dùng Gunicorn thay cho Flask dev server.",
+      "extensionMd": "Tách `redis` và `api` vào `backend_net`, còn `proxy` và `api` vào `frontend_net`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Đủ 3 service, custom `Dockerfile`, `nginx.conf` (Bind Mount `:ro`), Named Volume `counter_data`, multi-network hoặc user-defined network.",
+        "Bộ đếm giữ nguyên sau `docker compose down && docker compose up -d`."
+      ],
+      "verifyMd": "`curl` lần 1, 2 ra `1`, `2`; sau `down` + `up -d`, `curl` lần 3 ra `3`.",
+      "pitfallsMd": "Quên gắn `counter_data:/data` hoặc quên `--appendonly yes` làm mất số đếm sau `down`."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Dùng Docker Compose làm tài liệu sống cho hệ thống Dev Local",
+      "scenarioMd": "Mỗi thành viên mới vào team phải mất 1 ngày để cài PostgreSQL, Redis, Nginx và cấu hình cổng kết nối trên máy cá nhân.",
+      "reflectionMd": "Docker Compose biến việc onboarding từ 1 ngày xuống 2 phút như thế nào?",
+      "suggestedAnswerMd": "Chỉ cần một file `compose.yaml` đặt trong Git repo, thành viên mới chạy đúng 1 lệnh `docker compose up -d` là có toàn bộ database, cache, message broker và backend kết nối sẵn sàng y hệt nhau trên mọi hệ điều hành."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Tư duy Resilience: Đừng phụ thuộc hoàn toàn vào depends_on",
+      "scenarioMd": "`depends_on` giải quyết thứ tự khởi động trong Docker Compose, nhưng khi đưa lên Kubernetes hoặc Production thật, DB có thể restart bất cứ lúc nào sau khi app đã chạy.",
+      "reflectionMd": "Ứng dụng cần thiết kế thêm gì bên cạnh `depends_on`?",
+      "suggestedAnswerMd": "Ứng dụng nên có cơ chế retry kết nối DB lúc khởi động và tự reconnect khi mất kết nối tạm thời; đồng thời dùng `healthcheck` để orchestrator (Docker/K8s) tự phát hiện và không định tuyến traffic vào instance lỗi."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Bảo vệ dữ liệu Volume khỏi sai sót con người",
+      "scenarioMd": "Nhiều người có thói quen gõ `docker compose down -v` cho sạch mọi thứ.",
+      "reflectionMd": "Khi nào được dùng `-v` và khi nào tuyệt đối cấm dùng `-v`?",
+      "suggestedAnswerMd": "Chỉ dùng `down -v` ở môi trường dev/CI tạm thời khi cố tình muốn xóa trắng DB để test lại từ đầu. Với môi trường chứa dữ liệu thực hoặc Staging lâu dài, không dùng `-v` và luôn đặt `external: true` cho volume quan trọng."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao trong Docker, bạn nên tạo **User-defined Bridge Network** thay vì dùng mạng `bridge` mặc định (`docker0`) cho ứng dụng nhiều container?",
+      "payload": {
+        "options": [
+          "Vì User-defined Bridge hỗ trợ Embedded DNS giúp các container gọi nhau trực tiếp bằng tên container/service",
+          "Vì mạng `bridge` mặc định không kết nối được Internet",
+          "Vì User-defined Bridge tự động mã hóa HTTPS",
+          "Vì mạng mặc định chỉ chạy được 1 container"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Docker Embedded DNS (`127.0.0.11`) chỉ hoạt động trên user-defined networks (kể cả mạng mặc định do Docker Compose tự tạo).",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Storage Driver mặc định hiện đại được Docker sử dụng để quản lý các lớp Image và Copy-on-Write là gì?",
+      "payload": {
+        "options": [
+          "FAT32",
+          "overlay2",
+          "NFS",
+          "LVM"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`overlay2` là storage driver mặc định chuẩn trên các distro Linux hiện đại.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Ghép mỗi loại lưu trữ Docker với đúng trường hợp sử dụng khuyến nghị:",
+      "payload": {
+        "pairs": {
+          "Named Volume": "Lưu dữ liệu Database bền vững trên Production (Docker quản lý)",
+          "Bind Mount": "Gắn thư mục source code trên Host vào Container để dev live-reload",
+          "tmpfs Mount": "Lưu dữ liệu nhạy cảm tạm thời chỉ nằm trên RAM (Linux)"
+        }
+      },
+      "explanationMd": "Chọn đúng kiểu mount theo tính chất dữ liệu.",
+      "type": "match",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Đúng hay Sai: Chạy lệnh `docker compose down` (không có cờ `-v`) sẽ xóa luôn toàn bộ các Named Volume dữ liệu đã khai báo trong `compose.yaml`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. `docker compose down` giữ nguyên Named Volume; chỉ `docker compose down -v` mới xóa các Named Volume (trừ volume có `external: true`).",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Khi khai báo `depends_on: [db]` dạng ngắn trong `compose.yaml`, điều gì KHÔNG được đảm bảo?",
+      "payload": {
+        "options": [
+          "Container `db` được tạo trước `api`",
+          "Tiến trình Database bên trong container `db` đã khởi tạo xong và sẵn sàng nhận kết nối SQL",
+          "Cả hai container dùng chung network mặc định của Compose",
+          "Tên service `db` có thể dùng làm hostname"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`depends_on` dạng list chỉ đợi container `db` start; muốn đợi DB sẵn sàng phải kết hợp `healthcheck` + `condition: service_healthy`.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Sau khi bạn chỉnh sửa mã nguồn được `COPY` vào `Dockerfile` của một service trong `compose.yaml`, bạn chạy `docker compose up -d ______` để ép rebuild lại image rồi khởi chạy.",
+      "payload": {
+        "acceptedAnswers": [
+          "--build"
+        ]
+      },
+      "explanationMd": "`docker compose up -d --build` vừa build lại image thay đổi vừa recreate container.",
+      "type": "fill",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Chế độ mạng `--network host` trên Linux có đặc điểm gì?",
+      "payload": {
+        "options": [
+          "Container chia sẻ trực tiếp Network Namespace của máy Host (không cần `-p` map cổng)",
+          "Container hoàn toàn không có card mạng",
+          "Container tự động nhận IP trong dải `172.17.0.x`",
+          "Container chỉ nói chuyện được với Docker Hub"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Mạng `host` bỏ qua lớp cô lập mạng NAT/bridge; app lắng nghe cổng 8080 trong container sẽ mở thẳng cổng 8080 trên máy Host.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Chọn TẤT CẢ các nguyên nhân khiến lệnh `docker compose up -d --scale worker=3` bị lỗi:",
+      "payload": {
+        "options": [
+          "Service `worker` khai báo `container_name:` cố định",
+          "Service `worker` map cứng một cổng host như `ports: [\"8080:80\"]`",
+          "Service `worker` không khai báo `ports:`",
+          "Service `worker` dùng biến môi trường từ `env_file`"
+        ],
+        "correctIndices": [
+          0,
+          1
+        ]
+      },
+      "explanationMd": "Nhiều bản sao container trên cùng 1 host không thể giữ cùng `container_name` hoặc chiếm cùng 1 cổng host `8080`.",
+      "type": "multi",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Để gắn một file cấu hình `./nginx.conf` từ máy Host vào trong container ở chế độ **chỉ đọc** (ngăn container sửa file này), ta viết thế nào?",
+      "payload": {
+        "options": [
+          "-v ./nginx.conf:/etc/nginx/nginx.conf:ro",
+          "-v ./nginx.conf:/etc/nginx/nginx.conf:rw",
+          "-v ./nginx.conf:/etc/nginx/nginx.conf:lock",
+          "-v ./nginx.conf:/etc/nginx/nginx.conf:readonly-true"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Hậu tố `:ro` (read-only) ở cuối `-v` ngăn tiến trình trong container ghi đè file/thư mục mount.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Địa chỉ IP của Embedded DNS server nội bộ bên trong các container thuộc User-defined Bridge Network là gì?",
+      "payload": {
+        "options": [
+          "8.8.8.8",
+          "127.0.0.11",
+          "172.17.0.1",
+          "192.168.1.1"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Docker cấu hình `nameserver 127.0.0.11` trong `/etc/resolv.conf` của các container trên user-defined network.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Sắp xếp đúng thứ tự kiểm tra trước khi triển khai một file `compose.yaml` mới viết:",
+      "payload": {
+        "items": [
+          "Kiểm tra trạng thái và health bằng docker compose ps",
+          "Kiểm tra cú pháp và nội suy biến bằng docker compose config",
+          "Khởi chạy stack bằng docker compose up -d --build",
+          "Xem log các service bằng docker compose logs -f"
+        ],
+        "correctOrder": [
+          "Kiểm tra cú pháp và nội suy biến bằng docker compose config",
+          "Khởi chạy stack bằng docker compose up -d --build",
+          "Kiểm tra trạng thái và health bằng docker compose ps",
+          "Xem log các service bằng docker compose logs -f"
+        ]
+      },
+      "explanationMd": "`config` kiểm tra cú pháp → `up -d --build` khởi chạy → `ps` kiểm tra trạng thái → `logs` theo dõi.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Đúng hay Sai: Khi cấu hình `internal: true` cho một network trong Docker Compose, các container chỉ thuộc network đó vẫn có thể truy cập Internet bình thường.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. `internal: true` cô lập hoàn toàn network đó khỏi định tuyến ra mạng ngoài/Internet, rất tốt để bảo vệ Database.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Khi gắn Bind Mount `./app:/app` cho một container vốn đã cài sẵn `/app/node_modules` lúc `docker build`, điều gì xảy ra nếu thư mục `./app` trên máy Host chưa có `node_modules`?",
+      "payload": {
+        "options": [
+          "Thư mục `./app` trên Host sẽ che đè toàn bộ `/app` trong container, khiến app báo lỗi thiếu `node_modules`",
+          "Docker tự động copy `node_modules` từ image ra máy Host",
+          "Container chạy nhanh gấp đôi",
+          "Không có ảnh hưởng gì"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Bind Mount ghi đè nội dung thư mục đích trong container bằng nội dung trên Host (cách tránh: thêm 1 anonymous volume `- /app/node_modules` hoặc dùng `compose watch`).",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Để bảo vệ một Named Volume quan trọng không bị xóa nhầm ngay cả khi ai đó chạy `docker compose down -v`, bạn đánh dấu thuộc tính nào cho volume đó trong `compose.yaml`?",
+      "payload": {
+        "options": [
+          "protected: true",
+          "external: true",
+          "readonly: true",
+          "persistent: true"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Volume khai báo `external: true` được coi là tài nguyên ngoài Compose quản lý, nên `down -v` sẽ không xóa nó.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Để tắt hoàn toàn mọi giao tiếp mạng (kể cả mạng nội bộ và Internet) cho một container bảo mật chạy xử lý dữ liệu offline, ta truyền `--network ______`.",
+      "payload": {
+        "acceptedAnswers": [
+          "none"
+        ]
+      },
+      "explanationMd": "`--network none` chỉ giữ lại giao diện loopback `lo`.",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "3 mạng mặc định của Docker",
+      "back": "bridge (docker0), host (chia sẻ mạng host), none (tắt mạng). User-defined bridge hỗ trợ Embedded DNS (127.0.0.11)."
+    },
+    {
+      "front": "Named Volume vs Bind Mount",
+      "back": "Named Volume do Docker quản lý (dùng cho DB/Prod); Bind Mount gắn trực tiếp đường dẫn Host (dùng cho code dev/config)."
+    },
+    {
+      "front": "docker compose down vs down -v",
+      "back": "down xóa container + network (giữ volume); down -v xóa cả Named Volume (trừ external: true)."
+    },
+    {
+      "front": "depends_on với condition: service_healthy",
+      "back": "Bắt buộc Docker Compose đợi container phụ thuộc vượt qua healthcheck trước khi khởi chạy container hiện tại."
+    },
+    {
+      "front": "docker compose up -d --build",
+      "back": "Ép rebuild lại image khi có thay đổi Dockerfile/source code trước khi khởi động lại container."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Sự khác biệt giữa Bind Mount và Named Volume trong Docker? Khi nào dùng cái nào?",
+      "sampleAnswer": "**Named Volume** (`-v db_data:/var/lib/postgresql/data`) do Docker tự quản lý trong `/var/lib/docker/volumes/`, độc lập với cấu trúc thư mục Host, dễ sao lưu và là chuẩn cho dữ liệu Database/Production. **Bind Mount** (`-v ./src:/app`) gắn trực tiếp một đường dẫn trên Host vào container, lý tưởng cho môi trường Dev cần sửa code live-reload hoặc gắn file config đơn lẻ `:ro`."
+    },
+    {
+      "question": "Làm thế nào để các container trong Docker Compose giao tiếp được với nhau và làm sao cô lập Database không cho truy cập từ ngoài?",
+      "sampleAnswer": "Docker Compose tự động tạo user-defined bridge network với Embedded DNS (`127.0.0.11`), nên các service gọi nhau qua tên service (`db:5432`). Để cô lập Database, không khai báo `ports:` cho `db`, đồng thời tách 2 network (`frontend_net` cho proxy+api, `backend_net` với `internal: true` cho api+db)."
+    },
+    {
+      "question": "Tại sao `depends_on: [db]` đôi khi vẫn khiến container `api` bị lỗi `Connection refused` lúc khởi động?",
+      "sampleAnswer": "Vì `depends_on` mặc định chỉ đợi container `db` chuyển sang trạng thái `running`, chứ không đợi tiến trình Database bên trong khởi tạo xong và mở cổng. Giải pháp là thêm `healthcheck` (như `pg_isready`) cho `db` và cấu hình `depends_on: db: condition: service_healthy` cho `api`, kết hợp cơ chế retry kết nối ở tầng ứng dụng."
+    }
+  ],
+  "resources": [
+    {
+      "title": "Lesson 6: Docker Networking, Storage & Compose (Mumshad slides 69-90)",
+      "sourcePath": "Lesson 6. Docker/Docker+for+Beginners-Mumshad+Mannambeth.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "NEW Handouts: 07 - Docker Handout (s19-20, 27-30)",
+      "sourcePath": "NEW handouts + checklists/07 - Docker Handout.pdf",
+      "resourceType": "pdf"
+    }
+  ]
+}

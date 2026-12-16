@@ -1,0 +1,425 @@
+{
+  "dayNumber": 8,
+  "moduleCode": "M02",
+  "title": "Quản lý Gói phần mềm (`rpm`/`yum`/`dnf` vs `dpkg`/`apt`/`snap`), Phần cứng & Lưu trữ (`LVM`)",
+  "type": "learn",
+  "week": 2,
+  "durationMinutes": 270,
+  "objectives": [
+    "Phân biệt Low-level (`rpm`, `dpkg`) vs High-level Package Managers (`yum`/`dnf`, `apt`/`apt-get`) và Snap packages.",
+    "Cài đặt, tìm kiếm, nâng cấp và gỡ bỏ phần mềm thành thạo trên cả CentOS/RHEL lẫn Ubuntu/Debian.",
+    "Kiểm tra thiết bị phần cứng (`lscpu`, `lsblk`, `lsmem`, `lspci`, `lshw`, `dmesg`) và phân biệt MBR (tối đa 2TB, 4 primary) vs GPT.",
+    "Thực hành tạo phân vùng (`gdisk`), format (`mkfs.ext4`), mount (`/etc/fstab`, `UUID`), NFS và quản lý **LVM** (`pvcreate`, `vgcreate`, `lvcreate`, `lvresize`, `resize2fs`)."
+  ],
+  "prerequisites": [
+    "Hoàn thành Tuần 1 (Ngày 1–7).",
+    "Thời lượng: Lý thuyết + Demo (90p) · Lab chính (60p) · 12 Bài tập (90p) · Mindset + Trắc nghiệm + Flashcards (30p)."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Quản lý Gói phần mềm (Package Management)\nTheo `Study Guide` (Ch 4 trang 85–111), `LinuxQuickstartV5.pdf` (Slides 28–38), `02 - Linux Handout.pdf` (Slides 33–49) và `9, 13. linux commands.txt`:\n\n| Hệ điều hành | Low-level (cài file lẻ, không tự tải phụ thuộc) | High-level (tự giải quyết dependencies qua Repo) | Vị trí cấu hình Repo |\n|---|---|---|---|\n| **RHEL / CentOS / Fedora** | `rpm -ivh pkg.rpm`, `rpm -qa`, `rpm -e`, `rpm -qf <file>` | `yum install/update/remove/search` (CentOS 7), `dnf` (CentOS 8+/Fedora) | `/etc/yum.repos.d/*.repo` |\n| **Ubuntu / Debian** | `dpkg -i pkg.deb`, `dpkg -l`, `dpkg -r` | `apt update`, `apt upgrade`, `apt install`, `apt remove`, `apt purge`, `apt search` | `/etc/apt/sources.list` |\n\n- **Snap (`snapcraft.io`):** Định dạng `.snap` tự chứa dependencies, tự động cập nhật, an toàn hơn PPA nhưng kích thước lớn hơn `.deb`.\n- **Tải file CLI:** `curl -O <url>` hoặc `wget <url>`.\n\n---\n\n## 2. Phần cứng, Phân vùng (MBR vs GPT) & Filesystem\nTheo `Study Guide` (Ch 3 & Ch 8 trang 56–66, 215–246):\n- **Kiểm tra phần cứng:** `lscpu` (`Sockets x Cores x Threads`), `lsblk`, `lsmem --summary`, `free -m`, `lspci`, `dmesg | grep -i usb`, `sudo lshw`.\n- **MBR vs GPT:**\n  - **MBR:** Tối đa **2 TB**, tối đa **4 Primary partitions** (hoặc 3 Primary + 1 Extended chứa Logical).\n  - **GPT (`gdisk`):** Không giới hạn 2TB, số phân vùng không giới hạn (mặc định 128).\n- **Filesystems:** `EXT2` → `EXT3` (có journaling) → `EXT4` (file tới 16TB, volume tới 1EB). Format bằng `mkfs.ext4 /dev/sdb1`.\n- **Mount & `/etc/fstab`:** `mount /dev/sdb1 /mnt/data`, xem UUID bằng `blkid`. Định dạng `/etc/fstab`: `<UUID=...> <mount_point> <type> <options> <dump> <pass>`.\n- **DAS / NAS / SAN & NFS:** DAS (gắn trực tiếp), NAS (chia sẻ file qua mạng như **NFS** `/etc/exports` + `exportfs -a`), SAN (chia sẻ block tốc độ cao qua FC/iSCSI).\n\n---\n\n## 3. Logical Volume Manager (LVM)\n```mermaid\nflowchart LR\n  Disk[\"Ổ đĩa / Phân vùng<br/>(/dev/sdb, /dev/sdc)\"] -->|\"pvcreate\"| PV[\"Physical Volumes (PV)\"]\n  PV -->|\"vgcreate\"| VG[\"Volume Group (VG)<br/>(Gộp dung lượng)\"]\n  VG -->|\"lvcreate\"| LV[\"Logical Volume (LV)<br/>(/dev/vg_data/lv_app)\"]\n  LV -->|\"mkfs.ext4 & mount\"| FS[\"Filesystem linh hoạt<br/>(Resize nóng: lvresize + resize2fs)\"]\n```\n- **Mở rộng nóng (Online Resize):** `sudo lvresize -L +1G /dev/vg_data/lv_app` rồi `sudo resize2fs /dev/vg_data/lv_app` (hoặc dùng cờ `-r` trong `lvresize -r -L +1G ...`).",
+  "walkthroughMd": "### Walkthrough: Cài đặt phần mềm trên CentOS 7 & Ubuntu (`9 & 13. linux commands.txt`)\n```bash\n# === Trên Ubuntu/Debian ===\nsudo apt update\nsudo apt search tree\nsudo apt install -y tree\ndpkg -l | grep tree\n\n# Tháo bỏ giữ config vs xóa sạch config:\nsudo apt remove apache2\nsudo apt purge apache2\n\n# === Trên CentOS 7 ===\nsudo yum install -y httpd\nrpm -qa | grep httpd\n```",
+  "summaryMd": "- `rpm`/`dpkg` cài file gói trực tiếp nhưng hay vướng lỗi dependency; `yum`/`dnf` và `apt` tự động giải quyết dependency từ repository.\n- `apt remove` giữ lại file cấu hình, `apt purge` xóa sạch cả file cấu hình.\n- MBR giới hạn 2TB và 4 primary partitions; GPT vượt qua cả 2 giới hạn đó.\n- **LVM** (`PV → VG → LV`) cho phép gộp nhiều đĩa và mở rộng dung lượng nóng (`lvresize` + `resize2fs`).",
+  "nextDayNoteMd": "Ngày mai (**Ngày 9**), bạn sẽ học **Quản lý Tiến trình (`ps`, `top`, `kill`), `systemd` Services (`systemctl`, `journalctl`), Cron (`crontab`) và Mạng Linux (`ip`, `ss`, `dig`, DNS, Firewall)**.",
+  "lab": {
+    "title": "Lab 08: Cài đặt Gói phần mềm & Thiết kế Mô hình Lưu trữ LVM",
+    "objectiveMd": "Thực hành cài/gỡ gói phần mềm bằng `apt` (hoặc `yum`), kiểm tra phần cứng (`lscpu`, `lsblk`) và nắm vững quy trình tạo + mở rộng LVM.",
+    "requirementsMd": "1. Cập nhật danh sách gói và cài đặt gói `tree` và `curl` (trên Ubuntu dùng `apt`, trên CentOS dùng `yum`), sau đó kiểm tra bằng `dpkg -l` hoặc `rpm -qa`.\n2. Thu thập thông tin phần cứng: `lscpu`, `lsblk`, `df -hP`.\n3. Viết bộ lệnh hoàn chỉnh tạo LVM từ 2 ổ đĩa `/dev/sdb` và `/dev/sdc`: tạo PV → tạo VG tên `app_vg` → tạo LV tên `data_lv` dung lượng `5G` → format `ext4` → mount vào `/opt/appdata` → mở rộng thêm `2G`.",
+    "verifyMd": "Lệnh `tree --version` chạy thành công; chuỗi lệnh LVM đủ đủ 6 bước từ `pvcreate` đến `resize2fs`.",
+    "solutionMd": "```bash\n# 1. Cài đặt gói trên Ubuntu (CentOS thay bằng sudo yum install -y tree curl)\nsudo apt update && sudo apt install -y tree curl\ndpkg -l | grep -E \"tree|curl\"\n\n# 2. Kiểm tra phần cứng\nlscpu | head -n 15\nlsblk\ndf -hP\n\n# 3. Chuỗi lệnh LVM (chạy trên VM có đĩa phụ /dev/sdb, /dev/sdc)\nsudo pvcreate /dev/sdb /dev/sdc\nsudo vgcreate app_vg /dev/sdb /dev/sdc\nsudo lvcreate -L 5G -n data_lv app_vg\nsudo mkfs.ext4 /dev/app_vg/data_lv\nsudo mkdir -p /opt/appdata\nsudo mount /dev/app_vg/data_lv /opt/appdata\n\n# Mở rộng thêm 2G không downtime\nsudo lvresize -L +2G /dev/app_vg/data_lv\nsudo resize2fs /dev/app_vg/data_lv\n```"
+  },
+  "exercises": [
+    {
+      "level": "basic",
+      "title": "Phân biệt `rpm`/`dpkg` và `yum`/`apt`",
+      "promptMd": "Giải thích tại sao khi chạy `rpm -ivh httpd.rpm` hoặc `dpkg -i app.deb` thường báo lỗi thiếu thư viện, còn `yum install httpd` và `apt install app` thì cài được ngay?",
+      "criteria": ["Giải thích đúng Low-level vs High-level và vai trò của Repository"],
+      "hint1": "Xem lại `LinuxQuickstartV5.pdf` Slides 28–31 và `Study Guide` trang 90–94.",
+      "hint2": "High-level package manager đọc metadata từ repo để tự tải các gói phụ thuộc.",
+      "solutionMd": "- `rpm` và `dpkg` là trình quản lý cấp thấp (low-level): chỉ cài đúng file gói cục bộ được chỉ định, không biết tải các thư viện phụ thuộc (dependencies) từ mạng.\n- `yum`/`dnf` và `apt` là trình quản lý cấp cao (high-level): kết nối tới repository (`/etc/yum.repos.d/` hoặc `/etc/apt/sources.list`), tự động tính toán cây phụ thuộc, tải và cài đặt toàn bộ gói cần thiết.",
+      "explanationMd": "Chỉ dùng `rpm -ivh` hoặc `dpkg -i` khi cài gói đóng gói độc lập hoặc trong môi trường offline đã tải sẵn đủ dependencies.",
+      "verifyMd": "Đối chiếu `Study Guide` Ch 4 trang 90–111.",
+      "pitfallsMd": "Cài đặt `apt install` mà quên chạy `apt update` trước làm báo lỗi `Unable to locate package`.",
+      "alternativeMd": "Dùng `sudo apt install ./file.deb` (hoặc `dnf install ./file.rpm`) để high-level manager tự kéo dependency cho file tải về.",
+      "extensionMd": "Kiểm tra file `.deb` đã cài những file nào vào hệ thống bằng `dpkg -L <pkg>` (hoặc `rpm -ql <pkg>`).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "basic",
+      "title": "Phân biệt `apt remove` và `apt purge` (`13. linux commands.txt`)",
+      "promptMd": "Nêu sự khác nhau giữa `sudo apt remove apache2` và `sudo apt purge apache2`. Khi nào nên dùng `purge`?",
+      "criteria": ["Chỉ rõ `remove` giữ config trong `/etc`, `purge` xóa cả config"],
+      "hint1": "Xem lại `13. linux commands.txt` dòng 202–205.",
+      "hint2": "Nếu bạn sửa hỏng file cấu hình `/etc/apache2/apache2.conf` và muốn cài lại mới tinh từ đầu, dùng lệnh nào?",
+      "solutionMd": "- `apt remove apache2`: Gỡ bỏ file thực thi của gói nhưng **giữ lại** các file cấu hình (trong `/etc/apache2/`).\n- `apt purge apache2`: Gỡ bỏ gói **và xóa sạch** cả các file cấu hình.\n- **Khi nào dùng `purge`:** Khi cấu hình bị lỗi nặng muốn cài lại sạch hoàn toàn từ đầu, hoặc khi dọn dẹp triệt để dịch vụ không dùng nữa.",
+      "explanationMd": "Sau khi gỡ gói, có thể chạy thêm `sudo apt autoremove` để xóa các thư viện phụ thuộc thừa.",
+      "verifyMd": "Kiểm tra `ls /etc/apache2` sau `remove` (vẫn còn) vs sau `purge` (đã xóa).",
+      "pitfallsMd": "Chạy `apt purge` khi chỉ định nâng cấp hoặc tạm gỡ mà quên backup file config tùy chỉnh.",
+      "alternativeMd": "Dùng `dpkg -P <pkg>` (tương đương purge ở cấp `dpkg`).",
+      "extensionMd": "Tìm hiểu `apt-cache search` / `apt search`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "basic",
+      "title": "Kiểm tra thông số CPU, RAM và Ổ đĩa Linux",
+      "promptMd": "Viết lệnh kiểm tra: (1) số lượng CPU/Core/Socket, (2) danh sách ổ đĩa và phân vùng dạng cây, (3) dung lượng RAM tóm tắt, (4) kiểm tra thông báo kernel về thiết bị USB.",
+      "criteria": ["Dùng đúng `lscpu`, `lsblk`, `lsmem --summary` (hoặc `free -m`), `dmesg | grep -i usb`"],
+      "hint1": "Xem lại `Study Guide` Ch 3 trang 56–66.",
+      "hint2": "`lsblk` = List Block Devices.",
+      "solutionMd": "```bash\nlscpu\nlsblk\nlsmem --summary\ndmesg | grep -i usb\n```",
+      "explanationMd": "Công thức CPU trên Linux: `CPUs = Sockets × Cores per socket × Threads per core`.",
+      "verifyMd": "Tất cả lệnh chạy không lỗi (riêng `dmesg` trên một số hệ thống mới cần `sudo dmesg`).",
+      "pitfallsMd": "Nhầm `lsblk` (block devices/partitions) với `df -h` (mounted filesystems).",
+      "alternativeMd": "Dùng `sudo lshw -short` để xem bảng phần cứng tổng hợp.",
+      "extensionMd": "Kiểm tra loại bus PCI bằng `lspci`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "medium",
+      "title": "Thêm Repository ngoài và cài đặt Jenkins trên CentOS 7 (`9. linux commands.txt`)",
+      "promptMd": "Dựa vào `9. linux commands.txt` (dòng 650–669), viết các bước thêm YUM repository chính thức của Jenkins, import GPG key và cài đặt Jenkins kèm Java 8 OpenJDK trên CentOS 7.",
+      "criteria": ["Đủ 3 bước: tải `.repo` vào `/etc/yum.repos.d/`, `rpm --import`, `yum install`"],
+      "hint1": "Tải file `jenkins.repo` vào `/etc/yum.repos.d/jenkins.repo` bằng `wget -O`.",
+      "hint2": "Import khóa ký gói bằng `rpm --import`.",
+      "solutionMd": "```bash\nsudo wget -O /etc/yum.repos.d/jenkins.repo https://pkg.jenkins.io/redhat-stable/jenkins.repo\nsudo rpm --import https://pkg.jenkins.io/redhat-stable/jenkins.io-2023.key\nsudo yum install -y java-11-openjdk-devel jenkins\n```",
+      "explanationMd": "Trong `9. linux commands.txt` gốc dùng `java-1.8.0-openjdk-devel` và key cũ; khi cài bản Jenkins mới cần key 2023 và Java 11/17/21.",
+      "verifyMd": "`rpm -qa | grep jenkins` hiển thị gói jenkins đã cài.",
+      "pitfallsMd": "Quên `rpm --import` khiến `yum install` báo lỗi `Public key for jenkins... is not installed`.",
+      "alternativeMd": "Trên Ubuntu dùng `curl -fsSL ... | sudo tee /usr/share/keyrings/...` và `/etc/apt/sources.list.d/`.",
+      "extensionMd": "Xem danh sách các repo đang bật bằng `yum repolist`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "medium",
+      "title": "Tra cứu file cấu hình và gói sở hữu bằng `rpm` / `dpkg`",
+      "promptMd": "Bạn thấy một file `/etc/httpd/conf/httpd.conf` (hoặc `/usr/bin/curl`) trên server và muốn biết: (1) file này thuộc về gói phần mềm nào cài ra, (2) xem thông tin chi tiết của gói đó, (3) xem file có bị sửa đổi so với bản gốc khi cài không (`rpm -Vf`).",
+      "criteria": ["Dùng đúng `rpm -qf` / `dpkg -S`, `rpm -qi` / `dpkg -s`, `rpm -Vf`"],
+      "hint1": "Xem lại `LinuxQuickstartV5.pdf` Slide 33–35 và `Study Guide` trang 95–108.",
+      "hint2": "`-qf` = query file; `-qi` = query info.",
+      "solutionMd": "```bash\n# Trên CentOS/RHEL:\nrpm -qf /etc/httpd/conf/httpd.conf\nrpm -qi httpd\nrpm -Vf /etc/httpd/conf/httpd.conf\n\n# Trên Ubuntu/Debian:\ndpkg -S /usr/bin/curl\ndpkg -s curl\n```",
+      "explanationMd": "`rpm -qf` / `dpkg -S` cực kỳ hữu ích khi debug xem một file lạ trên server do package nào sinh ra.",
+      "verifyMd": "Lệnh in ra tên package tương ứng.",
+      "pitfallsMd": "Chạy `rpm -q /path/to/file` mà thiếu chữ `f` sẽ báo `package ... is not installed`.",
+      "alternativeMd": "Dùng `yum provides /usr/sbin/semanage` để tìm xem package nào cung cấp một lệnh chưa cài.",
+      "extensionMd": "Liệt kê các gói vừa cài gần đây nhất trên CentOS bằng `rpm -qa --last | head`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "medium",
+      "title": "Cấu hình Mount tự động khi khởi động trong `/etc/fstab` bằng `UUID`",
+      "promptMd": "Tại sao khi khai báo mount ổ đĩa trong `/etc/fstab` nên dùng `UUID=...` thay vì `/dev/sdb1`? Hãy giải thích ý nghĩa 6 cột của một dòng `/etc/fstab` chuẩn theo `Study Guide` trang 232.",
+      "criteria": ["Giải thích được tên `/dev/sdX` có thể đổi thứ tự khi gắn thêm đĩa", "Nêu đúng ý nghĩa 6 cột trong `/etc/fstab`"],
+      "hint1": "Lấy UUID bằng lệnh `blkid`.",
+      "hint2": "6 cột: `<filesystem> <mountpoint> <type> <options> <dump> <pass>`.",
+      "solutionMd": "- **Lý do dùng `UUID`:** Tên thiết bị `/dev/sdb1` có thể thay đổi thành `/dev/sdc1` khi gắn thêm/bớt ổ đĩa hoặc đổi thứ tự cổng SATA/PCIe; còn `UUID` gắn cố định với filesystem nên không bao giờ nhầm.\n- **6 cột `/etc/fstab`:**\n  `UUID=abc-123  /opt/data  ext4  defaults  0  2`\n  1. Device/UUID\n  2. Mount point (`/opt/data`)\n  3. Filesystem type (`ext4`)\n  4. Mount options (`defaults`)\n  5. Dump backup (`0` = tắt)\n  6. Fsck order (`0` = không check, `1` = root `/`, `2` = phân vùng khác).",
+      "explanationMd": "Sau khi sửa `/etc/fstab`, luôn chạy `sudo mount -a` để kiểm tra lỗi trước khi reboot!",
+      "verifyMd": "`sudo mount -a` không báo lỗi và `df -hP` thấy `/opt/data`.",
+      "pitfallsMd": "Gõ sai UUID hoặc mount point không tồn tại rồi reboot thẳng khiến Linux rơi vào Emergency Mode không boot được.",
+      "alternativeMd": "Thêm tùy chọn `nofail` trong cột options cho đĩa phụ để server vẫn boot được nếu đĩa phụ vắng mặt.",
+      "extensionMd": "Xem sự khác nhau giữa `fdisk` (MBR) và `gdisk` (GPT).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "advanced",
+      "title": "So sánh DAS, NAS (NFS) và SAN trong Hạ tầng Doanh nghiệp",
+      "promptMd": "Dựa vào `Study Guide` (Ch 8 trang 235–246), so sánh DAS, NAS và SAN về cách kết nối, loại dữ liệu (Block vs File), khả năng chia sẻ nhiều server và trường hợp sử dụng. Viết ví dụ cấu hình chia sẻ thư mục `/srv/nfs_share` qua NFS trong `/etc/exports`.",
+      "criteria": ["Phân biệt đúng DAS/NAS/SAN theo Block vs File và Single vs Shared", "Viết đúng cú pháp `/etc/exports` và lệnh `exportfs -a`"],
+      "hint1": "NAS chia sẻ cấp File (NFS/CIFS), không dùng cài OS; SAN chia sẻ cấp Block (FC/iSCSI).",
+      "hint2": "Trên NFS server dùng `/etc/exports`, `exportfs -a`, trên client dùng `mount server:/path /mnt`.",
+      "solutionMd": "| Loại | Cấp lưu trữ | Chia sẻ nhiều host | Ghi chú |\n|---|---|---|---|\n| **DAS** | Block | Không (1 host) | Đĩa gắn trực tiếp vào server |\n| **NAS** | File (NFS/CIFS) | Có (qua LAN) | Không dùng để cài OS, phù hợp share file chung |\n| **SAN** | Block (FC/iSCSI) | Có (HA cao) | Tốc độ cao, đắt tiền, phù hợp Database lớn |\n\n```bash\n# Trên NFS Server (/etc/exports):\n/srv/nfs_share 192.168.56.0/24(rw,sync,no_subtree_check)\n\n# Áp dụng cấu hình:\nsudo exportfs -a\n\n# Trên NFS Client:\nsudo mount 192.168.56.10:/srv/nfs_share /mnt/shared\n```",
+      "explanationMd": "Kiến thức DAS/NAS/SAN giúp bạn hiểu bản chất các StorageClass và PersistentVolume (PV) khi học Docker/Kubernetes sau này.",
+      "verifyMd": "`sudo exportfs -v` hiển thị thư mục đang được export.",
+      "pitfallsMd": "Quên mở firewall cho NFS hoặc quên tạo thư mục mount point trên client.",
+      "alternativeMd": "Dùng `showmount -e <nfs_server_ip>` trên client để kiểm tra danh sách share.",
+      "extensionMd": "Tìm hiểu tùy chọn `no_root_squash` và rủi ro bảo mật của nó trên NFS.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "advanced",
+      "title": "Quản lý vòng đời LVM đầy đủ (Tạo, Mở rộng VG bằng đĩa mới, Mở rộng LV)",
+      "promptMd": "Giả sử Volume Group `vg_data` (hiện đang dùng `/dev/sdb`) đã hết dung lượng trống, trong khi Logical Volume `/dev/vg_data/lv_db` (đang mount ở `/var/lib/mysql`) cần tăng thêm `10G` ngay lập tức mà không được tắt MySQL. Bạn vừa gắn thêm ổ đĩa mới `/dev/sdd`. Viết từng bước lệnh xử lý từ đầu đến cuối.",
+      "criteria": ["Đủ 4 bước: `pvcreate /dev/sdd` → `vgextend vg_data /dev/sdd` → `lvresize -L +10G` → `resize2fs`"],
+      "hint1": "Để mở rộng VG khi hết chỗ, dùng `vgextend`.",
+      "hint2": "`lvresize` chỉ tăng kích thước block device của LV; phải chạy `resize2fs` để hệ thống file ext4 nhận dung lượng mới.",
+      "solutionMd": "```bash\n# 1. Khởi tạo Physical Volume trên đĩa mới /dev/sdd\nsudo pvcreate /dev/sdd\n\n# 2. Mở rộng Volume Group vg_data\nsudo vgextend vg_data /dev/sdd\nsudo vgs\n\n# 3. Tăng Logical Volume thêm 10G và tự động resize filesystem (-r)\nsudo lvresize -r -L +10G /dev/vg_data/lv_db\n# (Hoặc 2 bước tách rời: sudo lvresize -L +10G /dev/vg_data/lv_db && sudo resize2fs /dev/vg_data/lv_db)\n\n# 4. Kiểm tra dung lượng mới\ndf -hP /var/lib/mysql\n```",
+      "explanationMd": "LVM cho phép mở rộng dung lượng online không cần unmount hay downtime dịch vụ.",
+      "verifyMd": "`df -hP /var/lib/mysql` hiển thị tổng dung lượng tăng thêm 10G.",
+      "pitfallsMd": "Chạy `lvresize -L 10G` (thiếu dấu `+`) sẽ **đặt kích thước thành 10G** thay vì tăng thêm 10G — có thể làm co nhỏ và hỏng dữ liệu!",
+      "alternativeMd": "Dùng `lvextend -r -L +10G /dev/vg_data/lv_db` (an toàn hơn `lvresize` vì chỉ cho phép tăng).",
+      "extensionMd": "Lưu ý: nếu filesystem là `xfs` (mặc định trên RHEL/CentOS 7+), dùng `xfs_growfs` thay cho `resize2fs` (cờ `-r` tự xử lý cả 2).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "debug",
+      "title": "Debug lỗi `lvresize` xong nhưng `df -h` không thấy tăng dung lượng",
+      "promptMd": "Học viên chạy `sudo lvresize -L +5G /dev/vg_app/lv_web` và `lvs` đã báo tăng thêm 5G, nhưng chạy `df -h /var/www` vẫn thấy dung lượng cũ y nguyên! Hãy giải thích nguyên nhân và viết lệnh khắc phục.",
+      "criteria": ["Giải thích được LV (block) đã tăng nhưng Filesystem bên trên chưa được mở rộng", "Viết đúng `resize2fs` (hoặc `xfs_growfs`)"],
+      "hint1": "Xem lại `Study Guide` trang 255–257.",
+      "hint2": "LVM quản lý lớp block, còn `ext4`/`xfs` quản lý lớp filesystem.",
+      "solutionMd": "- **Nguyên nhân:** Quên bước resize filesystem sau khi mở rộng Logical Volume (hoặc quên cờ `-r` ở `lvresize`).\n- **Cách sửa:**\n```bash\n# Nếu là ext4:\nsudo resize2fs /dev/vg_app/lv_web\n# Nếu là xfs (CentOS/RHEL):\nsudo xfs_growfs /var/www\ndf -hP /var/www\n```",
+      "explanationMd": "Đây là lỗi rất phổ biến khi thao tác LVM lần đầu.",
+      "verifyMd": "`df -hP /var/www` hiển thị kích thước mới tăng thêm 5G.",
+      "pitfallsMd": "Cố unmount `/var/www` khi không cần thiết (cả `resize2fs` mở rộng và `xfs_growfs` đều chạy được online).",
+      "alternativeMd": "Luôn dùng cờ `-r` (`--resizefs`) khi chạy `lvextend` hoặc `lvresize`.",
+      "extensionMd": "Kiểm tra loại filesystem hiện tại bằng `df -Th` hoặc `lsblk -f`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "debug",
+      "title": "Debug lỗi `apt install` báo `Unable to locate package` hoặc `Could not get lock`",
+      "promptMd": "Trên Ubuntu mới khởi tạo, học viên chạy `sudo apt install nginx` và gặp lần lượt 2 lỗi:\n1. `E: Unable to locate package nginx`\n2. Khi chạy lại ngay lúc hệ thống đang tự cập nhật thì báo `E: Could not get lock /var/lib/dpkg/lock-frontend`.\nHãy giải thích nguyên nhân và cách xử lý an toàn.",
+      "criteria": ["Chạy `sudo apt update` cho lỗi 1", "Kiểm tra tiến trình `apt`/`unattended-upgr` đang chạy cho lỗi 2 trước khi xử lý"],
+      "hint1": "Ubuntu mới tinh chưa có cache danh sách gói trong `/var/lib/apt/lists/`.",
+      "hint2": "Không tùy tiện `rm` file lock khi `apt` khác đang chạy thật.",
+      "solutionMd": "- **Lỗi 1 (`Unable to locate package`):** Cache gói cục bộ chưa được tải về → chạy `sudo apt update` trước khi `sudo apt install nginx`.\n- **Lỗi 2 (`Could not get lock`):** Một tiến trình `apt` hoặc `unattended-upgrades` khác đang chạy ngầm. Đợi 1–2 phút cho nó chạy xong, kiểm tra bằng `ps aux | grep -E 'apt|dpkg'`. Chỉ khi chắc chắn không còn tiến trình nào chạy mà lock vẫn kẹt mới xử lý lock.",
+      "explanationMd": "Chạy `apt update` trước `apt install` là quy tắc bắt buộc trong cả thao tác tay lẫn Dockerfile/Ansible.",
+      "verifyMd": "`sudo apt update && sudo apt install -y nginx` cài đặt thành công.",
+      "pitfallsMd": "Xóa file `/var/lib/dpkg/lock*` trong khi tiến trình `apt` khác đang ghi dở gây hỏng database dpkg.",
+      "alternativeMd": "Dùng `apt-get -o DPkg::Lock::Timeout=60 install -y nginx` trong automation script để tự động đợi lock tối đa 60 giây.",
+      "extensionMd": "Tìm hiểu `unattended-upgrades` trên Ubuntu Server.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "scenario",
+      "title": "Tình huống thực tế: Thêm ổ đĩa 4TB cho Server Lưu trữ Backup",
+      "promptMd": "Bạn vừa gắn thêm một ổ cứng 4TB (`/dev/sdb`) vào server để lưu backup. Nếu dùng `fdisk` (MBR) để tạo một phân vùng duy nhất cho cả 4TB thì chuyện gì xảy ra? Bạn phải dùng công cụ và bảng phân vùng nào để sử dụng hết 4TB?",
+      "criteria": ["Chỉ ra giới hạn 2TB của MBR", "Chọn GPT và công cụ `gdisk` (hoặc `parted`)"],
+      "hint1": "Xem lại `Study Guide` Ch 8 trang 219–226.",
+      "hint2": "MBR tối đa 2TB; GPT không bị giới hạn 2TB.",
+      "solutionMd": "- **Vấn đề với MBR (`fdisk`):** MBR chỉ hỗ trợ tối đa **2 TB**, nên nếu phân vùng bằng MBR bạn sẽ bị lãng phí mất 2 TB còn lại.\n- **Giải pháp:** Dùng bảng phân vùng **GPT** với lệnh `sudo gdisk /dev/sdb` (tạo partition `n`, ghi `w`), sau đó format `sudo mkfs.ext4 /dev/sdb1` (hoặc đưa vào LVM `pvcreate`).",
+      "explanationMd": "Với ổ đĩa >= 2TB trên server hiện đại, luôn dùng GPT (`gdisk` hoặc `parted`).",
+      "verifyMd": "`lsblk` và `df -hP` hiển thị đủ ~4TB.",
+      "pitfallsMd": "Dùng `gdisk` trên ổ đã có dữ liệu và chọn nhầm đĩa hệ điều hành `/dev/sda`.",
+      "alternativeMd": "Dùng `parted /dev/sdb mklabel gpt` hoặc đưa thẳng đĩa `/dev/sdb` vào LVM `pvcreate /dev/sdb` không cần bảng phân vùng.",
+      "extensionMd": "Tìm hiểu 2048-sector alignment trong `gdisk` (`Study Guide` trang 224).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "project",
+      "title": "Mini-Project cuối ngày: Thiết kế Bảng ánh xạ Package & Storage Đa Distro",
+      "promptMd": "Viết một tài liệu ngắn (hoặc script đối chiếu) tổng hợp lệnh tương đương giữa **CentOS/RHEL** và **Ubuntu/Debian** cho 6 tác vụ: (1) Cập nhật cache repo, (2) Cài `nginx`, (3) Gỡ sạch `nginx`, (4) Tìm file thuộc gói nào, (5) Kiểm tra dung lượng đĩa/LVM (`lsblk`, `pvs`, `vgs`, `lvs`, `df -hP`), (6) Liệt kê 3 lưu ý an toàn khi sửa `/etc/fstab`.",
+      "criteria": ["Đúng đủ 6 mục đối chiếu CentOS vs Ubuntu", "Nêu đúng các lệnh LVM và lưu ý `/etc/fstab`"],
+      "hint1": "Đối chiếu `LinuxQuickstartV5.pdf` và `9, 13. linux commands.txt`.",
+      "hint2": "CentOS dùng `yum`/`dnf` + `rpm`; Ubuntu dùng `apt` + `dpkg`.",
+      "solutionMd": "| Tác vụ | CentOS / RHEL | Ubuntu / Debian |\n|---|---|---|\n| 1. Cập nhật repo | `yum makecache` / `dnf check-update` | `apt update` |\n| 2. Cài `nginx` | `yum install -y nginx` | `apt install -y nginx` |\n| 3. Gỡ sạch `nginx` | `yum remove -y nginx` | `apt purge -y nginx` |\n| 4. File thuộc gói nào | `rpm -qf /path/file` | `dpkg -S /path/file` |\n| 5. Kiểm tra đĩa & LVM | `lsblk && pvs && vgs && lvs && df -hP` | `lsblk && pvs && vgs && lvs && df -hP` |\n\n**3 Lưu ý `/etc/fstab`:** Dùng `UUID` (từ `blkid`) thay cho `/dev/sdX`; thêm `nofail` cho đĩa phụ; luôn chạy `sudo mount -a` kiểm tra trước khi reboot.",
+      "explanationMd": "Bảng đối chiếu này giúp bạn chuyển đổi linh hoạt giữa môi trường RHEL/CentOS và Ubuntu trong thực tế công việc.",
+      "verifyMd": "Đối chiếu lại từng lệnh với `LinuxQuickstartV5.pdf` và `Study Guide` Ch 4 & Ch 8.",
+      "pitfallsMd": "Dùng `apt` trên CentOS hoặc `yum` trên Ubuntu.",
+      "alternativeMd": "Khi dùng Ansible ở Module 5, có thể dùng module `package:` để tự nhận diện distro (hoặc `yum:` / `apt:` riêng).",
+      "extensionMd": "Tìm hiểu thêm `dnf history` trên CentOS 8+.",
+      "isSupplement": false,
+      "isVerified": false
+    }
+  ],
+  "mindsetItems": [
+    {
+      "category": "Storage & Zero-Downtime",
+      "questionMd": "Tại sao trong môi trường Server Production, người ta ưu tiên cài đặt dữ liệu/ứng dụng lên **LVM** thay vì chia phân vùng cứng trực tiếp truyền thống?",
+      "reflectionMd": "Điều gì xảy ra khi phân vùng `/var/lib/docker` hoặc `/var/lib/mysql` bị đầy sau 6 tháng vận hành?",
+      "suggestedAnswerMd": "Với phân vùng cứng truyền thống, nếu phân vùng hết chỗ, bạn khó gộp thêm dung lượng từ ổ đĩa mới mà không sao lưu/format lại. Với LVM, chỉ cần gắn thêm đĩa, chạy `pvcreate` → `vgextend` → `lvextend -r` là tăng dung lượng ngay lập tức không downtime."
+    },
+    {
+      "category": "Supply Chain & Repo Trust",
+      "questionMd": "Khi thêm một PPA hoặc repository bên thứ 3 trên Ubuntu/CentOS (theo `02 - Linux Handout` Slide 48), rủi ro gì có thể xảy ra?",
+      "reflectionMd": "Nghĩ về bảo mật (GPG key) và xung đột phiên bản gói khi nâng cấp OS.",
+      "suggestedAnswerMd": "Repository lạ không chính thức có thể chứa mã độc hoặc xung đột thư viện làm hỏng quá trình nâng cấp hệ điều hành. Chỉ thêm repo từ nguồn tin cậy chính thức, luôn kiểm tra GPG key (`rpm --import` / signed-by keyring)."
+    },
+    {
+      "category": "Verify `/etc/fstab` Before Reboot",
+      "questionMd": "Một admin sửa `/etc/fstab` xong nhưng không chạy `mount -a` mà reboot server ngay. Hậu quả có thể là gì?",
+      "reflectionMd": "Nếu cú pháp `/etc/fstab` bị sai, quá trình Boot ở `systemd` sẽ dừng ở đâu?",
+      "suggestedAnswerMd": "Server sẽ không mount được filesystem và rơi vào Emergency Mode, mất kết nối SSH từ xa (đặc biệt nguy hiểm với server trên Cloud/Data Center). Luôn chạy `sudo mount -a` để test cú pháp trước khi reboot."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trên Ubuntu/Debian, lệnh nào cập nhật danh sách gói từ các repository trước khi cài đặt?",
+      "payload": { "options": ["apt upgrade", "apt update", "dpkg -i", "yum repolist"], "correctIndex": 1 },
+      "explanationMd": "`apt update` tải chỉ mục gói mới nhất; `apt upgrade` mới nâng cấp các gói đã cài."
+    },
+    {
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Sự khác biệt giữa `apt remove pkg` và `apt purge pkg` là gì?",
+      "payload": {
+        "options": [
+          "`remove` xóa cả config, `purge` giữ lại",
+          "`remove` giữ lại file cấu hình, `purge` xóa cả file cấu hình",
+          "`purge` chỉ chạy trên CentOS",
+          "Hai lệnh giống hệt nhau"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`apt purge` xóa sạch gói lẫn các file cấu hình của gói đó."
+    },
+    {
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Thư mục nào chứa các file cấu hình YUM repository trên CentOS/RHEL?",
+      "payload": { "options": ["/etc/apt/sources.list", "/etc/yum.repos.d/", "/var/log/yum", "/opt/repos"], "correctIndex": 1 },
+      "explanationMd": "CentOS/RHEL lưu repo ở `/etc/yum.repos.d/*.repo`; Ubuntu lưu ở `/etc/apt/sources.list`."
+    },
+    {
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Lệnh nào kiểm tra xem file `/etc/nginx/nginx.conf` do gói RPM nào cài đặt ra?",
+      "payload": { "options": ["rpm -qa /etc/nginx/nginx.conf", "rpm -qf /etc/nginx/nginx.conf", "rpm -ivh /etc/nginx/nginx.conf", "rpm -e /etc/nginx/nginx.conf"], "correctIndex": 1 },
+      "explanationMd": "`rpm -qf` (query file) tìm package sở hữu file đó."
+    },
+    {
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Gói phần mềm dạng `.snap` thường nhỏ gọn hơn gói `.deb` vì nó dùng chung toàn bộ thư viện của hệ điều hành.",
+      "payload": { "answer": false },
+      "explanationMd": "Sai. Theo `02 - Linux Handout` Slide 45, Snap tự đóng gói kèm dependencies nên kích thước lớn hơn `.deb`."
+    },
+    {
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Giới hạn dung lượng ổ đĩa tối đa và số Primary Partition tối đa của chuẩn MBR là bao nhiêu?",
+      "payload": { "options": ["4 TB và 8 primary", "2 TB và 4 primary", "16 TB và 128 primary", "Không giới hạn"], "correctIndex": 1 },
+      "explanationMd": "MBR giới hạn 2 TB và 4 Primary partitions (hoặc 3 Primary + 1 Extended)."
+    },
+    {
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Công cụ nào trong `Study Guide` Ch 8 được dùng để tạo và quản lý phân vùng chuẩn **GPT**?",
+      "payload": { "options": ["fdisk", "gdisk", "mkfs.ext4", "blkid"], "correctIndex": 1 },
+      "explanationMd": "`gdisk` (GPT fdisk) dùng cho bảng phân vùng GPT."
+    },
+    {
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự 4 bước tạo và sử dụng Logical Volume (LVM) từ một ổ đĩa mới:",
+      "payload": {
+        "items": ["mkfs.ext4 & mount", "vgcreate", "pvcreate", "lvcreate"],
+        "correctOrder": ["pvcreate", "vgcreate", "lvcreate", "mkfs.ext4 & mount"]
+      },
+      "explanationMd": "Physical Volume (`pvcreate`) → Volume Group (`vgcreate`) → Logical Volume (`lvcreate`) → Format & Mount."
+    },
+    {
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Sau khi chạy `lvresize -L +5G /dev/vg0/lv0` (không có cờ `-r`), bạn cần chạy thêm lệnh gì để filesystem `ext4` nhận được 5G mới?",
+      "payload": { "options": ["mkfs.ext4 /dev/vg0/lv0", "resize2fs /dev/vg0/lv0", "pvcreate /dev/vg0/lv0", "mount -a"], "correctIndex": 1 },
+      "explanationMd": "`resize2fs` mở rộng filesystem ext2/ext3/ext4; tuyệt đối KHÔNG chạy `mkfs.ext4` vì sẽ format mất sạch dữ liệu!"
+    },
+    {
+      "type": "match",
+      "level": "understand",
+      "questionMd": "Ghép 3 mô hình lưu trữ với đặc điểm đúng theo `Study Guide` Ch 8:",
+      "payload": {
+        "pairs": {
+          "DAS": "Lưu trữ block gắn trực tiếp vào 1 server duy nhất",
+          "NAS": "Lưu trữ cấp file chia sẻ qua mạng (NFS/CIFS)",
+          "SAN": "Lưu trữ cấp block chia sẻ qua mạng tốc độ cao (FC/iSCSI)"
+        }
+      },
+      "explanationMd": "DAS (Direct Attached), NAS (Network Attached - file), SAN (Storage Area Network - block)."
+    },
+    {
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Điền đường dẫn file cấu hình hệ thống quy định các phân vùng sẽ được tự động mount mỗi khi Linux khởi động:",
+      "payload": { "acceptedAnswers": ["/etc/fstab"] },
+      "explanationMd": "`/etc/fstab` (Filesystem Table) cấu hình mount tự động khi boot."
+    },
+    {
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Lệnh nào dùng để xem `UUID` của các phân vùng đĩa trước khi thêm vào `/etc/fstab`?",
+      "payload": { "options": ["lscpu", "blkid", "dmesg", "lspci"], "correctIndex": 1 },
+      "explanationMd": "`blkid` in ra UUID và TYPE của từng block device."
+    },
+    {
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trên NFS Server, file cấu hình danh sách thư mục được phép chia sẻ qua mạng nằm ở đâu?",
+      "payload": { "options": ["/etc/fstab", "/etc/exports", "/etc/resolv.conf", "/etc/hosts"], "correctIndex": 1 },
+      "explanationMd": "`/etc/exports` khai báo các thư mục NFS share và dải IP được phép truy cập, áp dụng bằng `exportfs -a`."
+    },
+    {
+      "type": "multi",
+      "level": "remember",
+      "questionMd": "Những lệnh nào dùng để kiểm tra thông tin phần cứng trên Linux? (Chọn tất cả đáp án đúng)",
+      "payload": { "options": ["lscpu", "lsblk", "lsmem", "lspci", "lshw"], "correctIndices": [0, 1, 2, 3, 4] },
+      "explanationMd": "Tất cả 5 lệnh này đều nằm trong `Study Guide` Ch 3 (Hardware & Devices)."
+    },
+    {
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Chuyện gì xảy ra nếu bạn chạy `mkfs.ext4 /dev/vg_data/lv_app` trên một Logical Volume đang chứa dữ liệu sau khi vừa `lvresize`?",
+      "payload": {
+        "options": [
+          "Tự động mở rộng dung lượng an toàn",
+          "Xóa/format lại toàn bộ dữ liệu trên LV đó! (Phải dùng `resize2fs` thay vì `mkfs.ext4`)",
+          "Chỉ kiểm tra lỗi đĩa",
+          "Không có tác dụng gì"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`mkfs.ext4` tạo mới hoàn toàn hệ thống file → mất toàn bộ dữ liệu cũ. Mở rộng phải dùng `resize2fs` (ext4) hoặc `xfs_growfs` (xfs)."
+    },
+    {
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Khi sửa `/etc/fstab` xong, chạy `sudo mount -a` giúp ích gì trước khi reboot server?",
+      "payload": {
+        "options": [
+          "Format lại ổ đĩa",
+          "Kiểm tra ngay cú pháp và thực hiện mount các dòng mới trong `/etc/fstab`, phát hiện lỗi sớm tránh server bị treo khi reboot",
+          "Xóa toàn bộ `/etc/fstab`",
+          "Khởi động lại kernel"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`mount -a` đọc và áp dụng toàn bộ `/etc/fstab` ngay lập tức để kiểm chứng."
+    }
+  ],
+  "flashcards": [
+    { "frontMd": "Low-level vs High-level Package Manager?", "backMd": "Low-level (`rpm`, `dpkg`): cài file lẻ, không tự kéo dependency.\nHigh-level (`yum`/`dnf`, `apt`): tự giải quyết dependency qua repo.", "tags": ["M02", "Packages"] },
+    { "frontMd": "`apt remove` vs `apt purge`?", "backMd": "`remove`: giữ lại config; `purge`: xóa sạch cả config.", "tags": ["M02", "Packages"] },
+    { "frontMd": "MBR vs GPT?", "backMd": "MBR: max 2TB, 4 primary partitions. GPT (`gdisk`): không giới hạn 2TB, tới 128+ partitions.", "tags": ["M02", "Storage"] },
+    { "frontMd": "Chuỗi 3 lớp của LVM?", "backMd": "PV (`pvcreate`) -> VG (`vgcreate`) -> LV (`lvcreate`).", "tags": ["M02", "LVM"] },
+    { "frontMd": "Lệnh mở rộng nóng LVM + filesystem ext4?", "backMd": "`lvresize -r -L +5G /dev/vg/lv` (hoặc `lvresize` + `resize2fs`).", "tags": ["M02", "LVM"] },
+    { "frontMd": "File mount tự động khi boot & lệnh test?", "backMd": "`/etc/fstab` (nên dùng `UUID` từ `blkid`), test bằng `sudo mount -a`.", "tags": ["M02", "Storage"] }
+  ],
+  "interviewQuestions": [
+    {
+      "questionMd": "Giải thích kiến trúc LVM (PV, VG, LV) và cách bạn mở rộng dung lượng phân vùng `/var` đang đầy mà không downtime?",
+      "answerMd": "LVM gồm 3 lớp: Physical Volume (PV - đĩa/partition vật lý), Volume Group (VG - bể dung lượng gộp từ nhiều PV), Logical Volume (LV - phân vùng ảo cắt từ VG để format/mount). Khi `/var` đầy: gắn đĩa mới → `pvcreate` → `vgextend` → `lvextend -r -L +...` (hoặc `lvresize` + `resize2fs`/`xfs_growfs`) để mở rộng online không cần tắt dịch vụ.",
+      "difficulty": "medium",
+      "tags": ["M02", "LVM"]
+    },
+    {
+      "questionMd": "Nếu `/etc/fstab` bị cấu hình sai làm server không boot được, bạn xử lý thế nào và phòng tránh ra sao?",
+      "answerMd": "Phòng tránh: luôn dùng `UUID=` (lấy từ `blkid`), thêm option `nofail` cho đĩa phụ, và chạy `sudo mount -a` kiểm tra trước khi reboot. Nếu lỡ hỏng: vào Emergency Mode / Single User Mode, remount `/` với quyền ghi (`mount -o remount,rw /`) và sửa lại `/etc/fstab`.",
+      "difficulty": "hard",
+      "tags": ["M02", "Troubleshooting"]
+    },
+    {
+      "questionMd": "Sự khác biệt giữa `dpkg` và `apt` (hoặc `rpm` và `yum`/`dnf`)?",
+      "answerMd": "`dpkg` và `rpm` thao tác trực tiếp trên file gói cục bộ (`.deb`/`.rpm`) nhưng không tự tải dependencies từ internet. `apt` và `yum`/`dnf` làm việc với kho lưu trữ (repository) để tự động giải quyết và cài đặt toàn bộ cây phụ thuộc.",
+      "difficulty": "easy",
+      "tags": ["M02", "Packages"]
+    }
+  ],
+  "resources": [
+    { "title": "Linux Basics Study Guide (Ch 4 & Ch 8)", "sourcePath": "Lesson 5. Ansible/Linux-Basics-Course-Study-Guide-1-1.pdf", "resourceType": "guide", "note": "Packages & Storage/LVM" },
+    { "title": "LinuxQuickstartV5 (Software Management)", "sourcePath": "Lesson 3. Linux Server Administration/LinuxQuickstartV5.pdf", "resourceType": "workbook", "note": "Slides 28–38" },
+    { "title": "02 - Linux Handout (Package Managers)", "sourcePath": "NEW handouts + checklists/02 - Linux Handout.pdf", "resourceType": "handout", "note": "Slides 33–49" },
+    { "title": "Linux Commands Lab 9 & 13", "sourcePath": "Lesson 4. Vagrant/LinuxCommands/13. linux commands.txt", "resourceType": "lab", "note": "CentOS RPM/YUM & Ubuntu DPKG/APT" }
+  ]
+}

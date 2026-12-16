@@ -1,0 +1,589 @@
+{
+  "dayNumber": 52,
+  "moduleCode": "M13",
+  "title": "Terraform + EKS, Jenkins CI/CD với Terraform, Ansible + Terraform & Remote State (S3)",
+  "type": "learn",
+  "week": 8,
+  "durationMinutes": 270,
+  "objectives": [
+    "Cấu hình Remote State trên AWS S3 (kèm Versioning, Encryption và State Locking) để làm việc nhóm và chạy CI/CD an toàn",
+    "Hiểu cách cấp phát cụm Amazon EKS hoàn chỉnh bằng Terraform (`terraform-aws-modules/eks/aws`)",
+    "Thiết kế Jenkins CI/CD Pipeline cho Terraform có bước `plan`, `input` phê duyệt thủ công và `apply`/`destroy`",
+    "Tích hợp **Terraform + Ansible** (`local_file` inventory + `null_resource` / Jenkins stage) và hoàn thành Project cuối Module 13"
+  ],
+  "prerequisites": [
+    "Terraform Core, State, Modules (Ngày 50–51)",
+    "Ansible Playbooks & Inventory (M05)",
+    "Jenkins Pipeline & Amazon EKS (M10, M12)"
+  ],
+  "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud Lab (theo ASSUMPTIONS.md):**\n> - **Amazon EKS qua Terraform:** Control Plane tốn **$0.10/giờ (~$73/tháng)** + EC2 Worker Nodes (`t3.small`/`t3.medium`) + NAT Gateway (~$0.045/giờ).\n> - **S3 & DynamoDB (Remote State):** Chi phí rất nhỏ (S3 Free Tier 5GB, DynamoDB On-Demand gần như $0 cho vài chục lần lock).\n> - **Thực hành miễn phí 0đ:** Bài Lab chính và Mini-Project hỗ trợ chạy thật 100% bằng `hashicorp/local` + `null_resource` (tạo inventory + kiểm thử pipeline) trong Docker `hashicorp/terraform`; nếu chạy trên AWS EKS thật **BẮT BUỘC** chạy `terraform destroy -auto-approve` ngay sau khi xong!",
+  "theoryMd": "## 1. Remote State với AWS S3 (`12 - Terraform Handout` p24–26)\n\nKhi làm việc nhóm hoặc chạy Terraform từ Jenkins, lưu `terraform.tfstate` ở máy cá nhân sẽ gây mất đồng bộ và xung đột hạ tầng. Giải pháp chuẩn là **Remote Backend**:\n- Lưu `terraform.tfstate` tập trung trên **AWS S3 Bucket** (bật **Versioning** để khôi phục state cũ và **Encryption** bảo vệ dữ liệu).\n- **State Locking:** Dùng bảng **DynamoDB** (Partition Key `LockID` kiểu String) hoặc cờ `use_lockfile = true` (Terraform 1.10+) để khóa State khi có người đang `apply`.\n\n```hcl\nterraform {\n  backend \"s3\" {\n    bucket         = \"company-tf-state-prod\"\n    key            = \"eks/terraform.tfstate\"\n    region         = \"ap-southeast-1\"\n    dynamodb_table = \"terraform-state-locks\"\n    encrypt        = true\n  }\n}\n```\n\n---\n\n## 2. Tạo Amazon EKS bằng Terraform (`12 - Terraform Handout` p21)\n\nThay vì `eksctl` (tạo CloudFormation tách rời với VPC Terraform), dùng module `terraform-aws-modules/eks/aws` giúp quản lý cả VPC lẫn EKS Cluster + Node Group trong cùng hệ sinh thái Terraform.\n\n---\n\n## 3. Jenkins + Terraform CI/CD (`12 - Terraform Handout` p22–23)\n\n```mermaid\nflowchart LR\n  Git[Git Push .tf] --> Init[\"terraform init\"]\n  Init --> Check[\"fmt -check & validate\"]\n  Check --> Plan[\"terraform plan -out=tfplan\"]\n  Plan --> Gate{\"Manual Approval (input)\"}\n  Gate -->|Approve| Apply[\"terraform apply tfplan\"]\n```\n\n- **Quy tắc an toàn:** Jenkins **KHÔNG** nên tự chạy `apply -auto-approve` thẳng trên Production mà chưa có bước `plan` + `input` (hoặc PR comment review) để tránh xóa nhầm DB/EKS.\n\n---\n\n## 4. Tích hợp Terraform + Ansible (`15 - Ansible Checklist` 9/12)\n\n1. Terraform tạo EC2 và ghi danh sách IP ra file `inventory.ini` bằng `resource \"local_file\"`.\n2. Gọi Ansible theo 1 trong 2 cách:\n   - **Cách A (từ Jenkins/CI — khuyến nghị):** Stage 1 chạy `terraform apply` → Stage 2 chạy `ansible-playbook -i inventory.ini site.yml`.\n   - **Cách B (`null_resource` + `local-exec`):** Dùng `triggers = { instance_ids = ... }` trong Terraform để tự kích hoạt `ansible-playbook` sau khi EC2 lên.",
+  "walkthroughMd": "## Demo từng bước: Sinh Dynamic Inventory cho Ansible từ Terraform\n\n### Bước 1: Sinh file `inventory.ini` từ kết quả Terraform (chạy được ngay không cần AWS)\n```hcl\nvariable \"server_ips\" {\n  type    = list(string)\n  default = [\"192.168.56.11\", \"192.168.56.12\"]\n}\n\nresource \"local_file\" \"ansible_inventory\" {\n  filename = \"${path.module}/inventory.ini\"\n  content  = \"[webservers]\\n${join(\"\\n\", [for ip in var.server_ips : \"${ip} ansible_user=ubuntu\"])}\\n\"\n}\n```\n\n### Bước 2: Chạy `null_resource` kích hoạt lệnh kiểm tra sau khi tạo inventory\n```hcl\nresource \"null_resource\" \"run_ansible_check\" {\n  triggers = {\n    inventory_hash = sha256(local_file.ansible_inventory.content)\n  }\n  provisioner \"local-exec\" {\n    command = \"echo Running ansible-playbook -i ${local_file.ansible_inventory.filename} site.yml\"\n  }\n}\n```",
+  "summaryMd": "- **Remote State (S3 + DynamoDB Lock):** Lưu State tập trung an toàn, có Versioning, Encryption và tránh xung đột khi chạy nhóm/Jenkins.\n- **Terraform + EKS:** Quản lý đồng bộ VPC + EKS + Node Group bằng `terraform-aws-modules/eks/aws`.\n- **Jenkins + Terraform:** Pipeline chuẩn gồm `fmt -check` → `validate` → `plan -out=tfplan` → `input` duyệt tay → `apply tfplan`.\n- **Terraform + Ansible:** Terraform cấp phát hạ tầng + sinh `inventory.ini` cho Ansible cấu hình OS/ứng dụng.",
+  "nextDayNoteMd": "Chúc mừng bạn hoàn thành **Module 13 (Terraform IaC)**! Ngày mai (Ngày 53) chúng ta bước sang module cuối cùng **Module 14: Monitoring & Observability với Prometheus & Grafana**.",
+  "lab": {
+    "title": "Lab M13-03 (Project cuối Module 13): Tích hợp Terraform + Ansible Inventory + Jenkinsfile CI/CD",
+    "objectiveMd": "Xây dựng bộ khung dự án IaC hoàn chỉnh gồm: (1) cấu hình S3 Remote Backend mẫu, (2) script Terraform sinh động file `inventory.ini` và `ansible.cfg` cho Ansible (chạy thật kiểm chứng với `hashicorp/local` + `hashicorp/null`), và (3) `Jenkinsfile` CI/CD hỗ trợ cả `plan`, `approval`, `apply` và `destroy`.",
+    "requirementsMd": "1. Viết `backend.tf.example` cấu hình S3 Remote State + DynamoDB Lock + `encrypt = true`.\n2. Viết `main.tf` dùng `local` + `null` provider mô phỏng cấp phát 2 node (`app-1`, `app-2`) để tự động sinh `inventory.ini` và kích hoạt `null_resource` kiểm tra file inventory.\n3. Viết `Jenkinsfile` với tham số `ACTION` (`plan` / `apply` / `destroy`), chạy `terraform fmt -check`, `validate`, `plan -out=tfplan`, `input` xác nhận, và `apply`.\n4. Chạy kiểm thử phần Terraform `main.tf` trong Docker `hashicorp/terraform` và `terraform destroy` sạch sẽ.",
+    "verifyMd": "- `terraform apply -auto-approve` sinh ra `inventory.ini` chứa 2 host và log `local-exec` xác nhận.\n- `terraform destroy -auto-approve` xóa sạch `inventory.ini`.",
+    "solutionMd": "### 1. `backend.tf.example`\n```hcl\nterraform {\n  backend \"s3\" {\n    bucket         = \"my-devops-tfstate-bucket\"\n    key            = \"prod/infra/terraform.tfstate\"\n    region         = \"ap-southeast-1\"\n    dynamodb_table = \"my-devops-tf-locks\"\n    encrypt        = true\n  }\n}\n```\n\n### 2. `main.tf` (Chạy kiểm chứng 0đ với `local` & `null`)\n```hcl\nterraform {\n  required_providers {\n    local = { source = \"hashicorp/local\", version = \"~> 2.5\" }\n    null  = { source = \"hashicorp/null\", version = \"~> 3.2\" }\n  }\n}\n\nvariable \"nodes\" {\n  type = map(string)\n  default = {\n    app-1 = \"10.0.1.10\"\n    app-2 = \"10.0.1.11\"\n  }\n}\n\nresource \"local_file\" \"ansible_inventory\" {\n  filename = \"${path.module}/inventory.ini\"\n  content  = \"[app_servers]\\n${join(\"\\n\", [for name, ip in var.nodes : \"${name} ansible_host=${ip} ansible_user=ubuntu\"])}\\n\"\n}\n\nresource \"null_resource\" \"ansible_trigger\" {\n  triggers = {\n    inv_sha = sha256(local_file.ansible_inventory.content)\n  }\n  provisioner \"local-exec\" {\n    command = \"cat ${local_file.ansible_inventory.filename}\"\n  }\n}\n```\n\n### 3. `Jenkinsfile`\n```groovy\npipeline {\n  agent any\n  parameters {\n    choice(name: 'ACTION', choices: ['plan', 'apply', 'destroy'], description: 'Hanh dong Terraform')\n  }\n  stages {\n    stage('Init & Validate') {\n      steps {\n        sh 'terraform init -input=false'\n        sh 'terraform fmt -check -recursive'\n        sh 'terraform validate'\n      }\n    }\n    stage('Plan') {\n      when { expression { params.ACTION != 'destroy' } }\n      steps {\n        sh 'terraform plan -input=false -out=tfplan'\n      }\n    }\n    stage('Apply') {\n      when { expression { params.ACTION == 'apply' } }\n      steps {\n        input message: 'Xac nhan thuc thi terraform apply len ha tang?'\n        sh 'terraform apply -input=false -auto-approve tfplan'\n      }\n    }\n    stage('Destroy') {\n      when { expression { params.ACTION == 'destroy' } }\n      steps {\n        input message: 'CANH BAO: Xac nhan XOA TOAN BO ha tang (terraform destroy)?'\n        sh 'terraform destroy -input=false -auto-approve'\n      }\n    }\n  }\n}\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Cấu hình Remote State Backend trên AWS S3 + DynamoDB Lock",
+      "promptMd": "Viết block `terraform { backend \"s3\" { ... } }` lưu state tại bucket `acme-tfstate-2026`, đường dẫn `eks/staging/terraform.tfstate`, region `ap-southeast-1`, bật mã hóa AES-256 (`encrypt = true`) và dùng bảng DynamoDB `acme-tf-locks` để khóa State.",
+      "criteria": [
+        "Đủ 5 thuộc tính: `bucket`, `key`, `region`, `dynamodb_table`, `encrypt = true`."
+      ],
+      "hint1": "Block `backend \"s3\"` nằm bên trong block `terraform { ... }`.",
+      "hint2": "Lưu ý: trong `backend \"s3\"` không được dùng biến `${var.env}` — giá trị phải là hằng số tĩnh (hoặc truyền qua `-backend-config`).",
+      "solutionMd": "```hcl\nterraform {\n  backend \"s3\" {\n    bucket         = \"acme-tfstate-2026\"\n    key            = \"eks/staging/terraform.tfstate\"\n    region         = \"ap-southeast-1\"\n    dynamodb_table = \"acme-tf-locks\"\n    encrypt        = true\n  }\n}\n```",
+      "explanationMd": "Remote State S3 giúp cả team và Jenkins dùng chung một nguồn chân lý (Single Source of Truth) cho `tfstate`.",
+      "verifyMd": "Sau khi có bucket S3 & bảng DynamoDB trên AWS (hoặc LocalStack), chạy `terraform init` báo `Successfully configured the backend \"s3\"!`.",
+      "pitfallsMd": "Cố truyền biến `${var.env}` vào `key = \"${var.env}/terraform.tfstate\"` trong `backend` block (Terraform không cho phép dùng biến trong `backend`!).",
+      "alternativeMd": "Dùng `-backend-config=\"key=prod/terraform.tfstate\"` khi chạy `terraform init` để tái sử dụng cùng code cho nhiều môi trường.",
+      "extensionMd": "Từ Terraform 1.10+, bạn có thể dùng `use_lockfile = true` trên S3 mà không cần tạo bảng DynamoDB nữa.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Tạo S3 Bucket & DynamoDB Table chuẩn bị cho Remote State",
+      "promptMd": "Viết mã Terraform (hoặc AWS CLI) tạo S3 Bucket `acme-tfstate-2026` có bật **Versioning** (để khôi phục state cũ nếu hỏng) và bảng DynamoDB `acme-tf-locks` (chế độ `PAY_PER_REQUEST`, khóa chính `LockID` kiểu `S`).",
+      "criteria": [
+        "S3 có `aws_s3_bucket_versioning` bật `Enabled`.",
+        "DynamoDB có `hash_key = \"LockID\"` kiểu `S`."
+      ],
+      "hint1": "Terraform yêu cầu chính xác tên attribute khóa chính của DynamoDB lock table phải là `LockID` (phân biệt hoa thường).",
+      "hint2": "`billing_mode = \"PAY_PER_REQUEST\"` giúp không tốn tiền cố định khi không dùng.",
+      "solutionMd": "```hcl\nresource \"aws_s3_bucket\" \"tfstate\" {\n  bucket = \"acme-tfstate-2026\"\n}\n\nresource \"aws_s3_bucket_versioning\" \"tfstate_ver\" {\n  bucket = aws_s3_bucket.tfstate.id\n  versioning_configuration {\n    status = \"Enabled\"\n  }\n}\n\nresource \"aws_dynamodb_table\" \"tf_locks\" {\n  name         = \"acme-tf-locks\"\n  billing_mode = \"PAY_PER_REQUEST\"\n  hash_key     = \"LockID\"\n\n  attribute {\n    name = \"LockID\"\n    type = \"S\"\n  }\n}\n```",
+      "explanationMd": "S3 Versioning là phao cứu sinh nếu `tfstate` vô tình bị ghi đè hoặc xóa nhầm; DynamoDB đảm bảo 2 người không thể `apply` cùng lúc.",
+      "verifyMd": "`terraform validate` hợp lệ.",
+      "pitfallsMd": "Đặt tên `hash_key = \"lock_id\"` chữ thường khiến Terraform báo lỗi không ghi được lock.",
+      "alternativeMd": "Tạo nhanh bằng AWS CLI ở bước bootstrap ban đầu rồi mới bật `backend \"s3\"`.",
+      "extensionMd": "Thêm `aws_s3_bucket_public_access_block` chặn tuyệt đối public access lên bucket chứa state.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Các lệnh Terraform kiểm tra trong CI Pipeline (`fmt`, `validate`, `plan`)",
+      "promptMd": "Trong Jenkins stage `Check IaC` (trên Pull Request), ta chỉ muốn kiểm tra chất lượng code Terraform mà chưa chạm vào thay đổi hạ tầng. Viết 3 lệnh chạy tuần tự để: (1) kiểm tra định dạng chuẩn và fail ngay nếu có file chưa format, (2) tải provider không dùng backend thật (`-backend=false`) và validate cú pháp, (3) giải thích vì sao dùng `-input=false` trong CI.",
+      "criteria": [
+        "Dùng `terraform fmt -check -recursive`.",
+        "Dùng `terraform init -backend=false` và `terraform validate`.",
+        "Giải thích đúng `-input=false`."
+      ],
+      "hint1": "Mặc định `terraform fmt` tự sửa file và thoát `0`; thêm `-check` để chỉ kiểm tra và trả exit code `!= 0` nếu sai format.",
+      "hint2": "`-input=false` ngăn Terraform dừng chờ người dùng nhập tay biến còn thiếu làm treo Jenkins job.",
+      "solutionMd": "```bash\nterraform fmt -check -recursive\nterraform init -backend=false -input=false\nterraform validate\n```\n- **`-input=false`:** Trong môi trường CI không có người tương tác, nếu thiếu biến hay cấu hình, Terraform sẽ báo lỗi ngay lập tức thay vì treo job chờ nhập từ bàn phím.",
+      "explanationMd": "Dùng `-backend=false` trong PR check giúp Jenkins kiểm tra cú pháp nhanh mà chưa cần cấp quyền AWS/S3 cho mọi nhánh feature.",
+      "verifyMd": "Thử làm lệch thụt lề 1 dòng trong `.tf` rồi chạy `terraform fmt -check -recursive` → thoát với exit code `3`.",
+      "pitfallsMd": "Chạy `terraform fmt` thiếu `-check` trong CI khiến CI tưởng pass dù code trên Git vẫn sai format.",
+      "alternativeMd": "Kết hợp thêm `tflint` và `tfsec`/`checkov` để quét lỗi bảo mật.",
+      "extensionMd": "Thêm `-diff` vào `terraform fmt -check -diff -recursive` để Jenkins in rõ dòng nào bị sai format.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Dựng Amazon EKS bằng `terraform-aws-modules/eks/aws`",
+      "promptMd": "Viết đoạn HCL gọi module `terraform-aws-modules/eks/aws` (version `~> 20.0`) để tạo cụm EKS `dev-eks` (K8s `1.30`), nối vào `module.vpc.vpc_id` và `module.vpc.private_subnets`, bật `cluster_endpoint_public_access = true`, và cấu hình 1 `eks_managed_node_groups` tên `general` dùng `t3.small` (`min_size = 1`, `max_size = 3`, `desired_size = 2`). Đừng quên ghi rõ cảnh báo chi phí và lệnh dọn dẹp.",
+      "criteria": [
+        "Gọi đúng `terraform-aws-modules/eks/aws`.",
+        "Truyền `vpc_id`, `subnet_ids`, `eks_managed_node_groups`."
+      ],
+      "hint1": "Module EKS cần `vpc_id` và `subnet_ids` từ module VPC.",
+      "hint2": "Bật `enable_cluster_creator_admin_permissions = true` để người chạy Terraform tự có quyền admin `kubectl` trên cụm mới.",
+      "solutionMd": "```hcl\n# CANH BAO CHI PHI: EKS Control Plane $0.10/gio + EC2 Worker Nodes + NAT Gateway.\n# Nho chay `terraform destroy -auto-approve` ngay sau khi hoc xong!\nmodule \"eks\" {\n  source  = \"terraform-aws-modules/eks/aws\"\n  version = \"~> 20.0\"\n\n  cluster_name    = \"dev-eks\"\n  cluster_version = \"1.30\"\n\n  cluster_endpoint_public_access           = true\n  enable_cluster_creator_admin_permissions = true\n\n  vpc_id     = module.vpc.vpc_id\n  subnet_ids = module.vpc.private_subnets\n\n  eks_managed_node_groups = {\n    general = {\n      instance_types = [\"t3.small\"]\n      min_size       = 1\n      max_size       = 3\n      desired_size   = 2\n    }\n  }\n}\n```\n**Dọn dẹp bắt buộc:** Xóa các `Ingress`/`LoadBalancer` Service trong K8s trước, rồi chạy `terraform destroy -auto-approve`.",
+      "explanationMd": "Dùng Terraform quản lý cả VPC lẫn EKS đảm bảo mọi thay đổi mạng/bảo mật đều nằm chung trong 1 đồ thị phụ thuộc và 1 State duy nhất.",
+      "verifyMd": "Sau khi `apply` (nếu chạy trên AWS thật), chạy `aws eks update-kubeconfig --name dev-eks && kubectl get nodes` thấy 2 node `Ready`.",
+      "pitfallsMd": "Quên xóa Service `type: LoadBalancer` tạo bên trong K8s trước khi `terraform destroy` → `terraform destroy` bị kẹt không xóa được VPC!",
+      "alternativeMd": "Dùng `eksctl` (Ngày 48) cho PoC nhanh, dùng Terraform Module cho hạ tầng sản xuất lâu dài.",
+      "extensionMd": "Thêm `cluster_addons = { coredns = {}, kube-proxy = {}, vpc-cni = {}, aws-ebs-csi-driver = {} }` vào module EKS.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Kết nối Terraform + Ansible bằng `templatefile()` và `null_resource`",
+      "promptMd": "Trong `15 - Ansible Checklist` (9/12), khi Terraform tạo xong EC2 (giả sử có `var.ec2_public_ips` và `var.ssh_key_path`), hãy viết code Terraform sử dụng `templatefile` (hoặc `local_file`) để sinh `hosts.ini` chuẩn Ansible, và dùng `null_resource` với `local-exec` chờ SSH rồi chạy `ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook -i hosts.ini deploy.yml`.",
+      "criteria": [
+        "Sinh file `hosts.ini` có `[app_servers]` và `ansible_ssh_private_key_file`.",
+        "`null_resource` có `triggers` để chỉ chạy khi danh sách IP thay đổi."
+      ],
+      "hint1": "`ANSIBLE_HOST_KEY_CHECKING=False` giúp Ansible không hỏi `Are you sure you want to continue connecting (yes/no)?` với EC2 mới tạo.",
+      "hint2": "Có thể truyền biến môi trường qua `environment = { ANSIBLE_HOST_KEY_CHECKING = \"False\" }` trong `local-exec`.",
+      "solutionMd": "```hcl\nresource \"local_file\" \"hosts_ini\" {\n  filename = \"${path.module}/hosts.ini\"\n  content  = <<-EOT\n    [app_servers]\n    %{for ip in var.ec2_public_ips~}\n    ${ip} ansible_user=ubuntu ansible_ssh_private_key_file=${var.ssh_key_path}\n    %{endfor~}\n  EOT\n}\n\nresource \"null_resource\" \"configure_servers\" {\n  triggers = {\n    inventory = local_file.hosts_ini.content\n  }\n\n  provisioner \"local-exec\" {\n    environment = {\n      ANSIBLE_HOST_KEY_CHECKING = \"False\"\n    }\n    command = \"ansible-playbook -i ${local_file.hosts_ini.filename} deploy.yml\"\n  }\n}\n```",
+      "explanationMd": "Cú pháp `%{for ...}` trong heredoc của HCL kết hợp `null_resource.triggers` giúp Terraform bàn giao danh sách IP động cho Ansible tự động cấu hình.",
+      "verifyMd": "File `hosts.ini` sinh ra đúng định dạng INI của Ansible.",
+      "pitfallsMd": "Chạy `ansible-playbook` ngay lập tức khi EC2 vừa tạo mà không đợi port 22 SSH mở (nên dùng `wait_for_connection` trong Ansible hoặc tách stage riêng).",
+      "alternativeMd": "Tách thành 2 stage độc lập trong `Jenkinsfile`: Stage 1 `terraform apply` → xuất IP → Stage 2 `ansible-playbook` (dễ retry nếu Ansible lỗi).",
+      "extensionMd": "Dùng **AWS Dynamic Inventory Plugin (`amazon.aws.aws_ec2`)** trong Ansible để Ansible tự query EC2 theo Tag mà không cần Terraform ghi file `hosts.ini`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Jenkins Pipeline với Terraform: Tách nhánh PR (`plan`) vs nhánh `main` (`apply` có duyệt)",
+      "promptMd": "Viết `Jenkinsfile` cho repo Terraform theo mô hình GitFlow đơn giản: nếu build chạy trên nhánh bất kỳ khác `main` (PR/feature branch), Jenkins chỉ chạy `fmt -check`, `validate` và `plan` (không `apply`); chỉ khi chạy trên nhánh `main` mới hiển thị nút `input` xác nhận rồi chạy `terraform apply tfplan`.",
+      "criteria": [
+        "Dùng `when { branch 'main' }` (hoặc `env.BRANCH_NAME == 'main'`) cho stage Apply.",
+        "Lưu `tfplan` ở stage Plan và truyền `tfplan` vào stage Apply."
+      ],
+      "hint1": "Dùng `input message: 'Deploy infrastructure changes?'` trước `terraform apply`.",
+      "hint2": "Đảm bảo Jenkins Agent có IAM Role hoặc `withCredentials` chứa AWS keys.",
+      "solutionMd": "```groovy\npipeline {\n  agent any\n  stages {\n    stage('Init & Check') {\n      steps {\n        sh 'terraform init -input=false'\n        sh 'terraform fmt -check -recursive'\n        sh 'terraform validate'\n      }\n    }\n    stage('Plan') {\n      steps {\n        sh 'terraform plan -input=false -out=tfplan'\n      }\n    }\n    stage('Approve & Apply') {\n      when { branch 'main' }\n      steps {\n        input message: 'Review terraform plan above. Proceed with apply?'\n        sh 'terraform apply -input=false tfplan'\n      }\n    }\n  }\n  post {\n    always { sh 'rm -f tfplan' }\n  }\n}\n```",
+      "explanationMd": "Tách nhánh PR (`plan` only) và `main` (`plan` + `input` + `apply`) là chuẩn mực GitOps/IaC trong doanh nghiệp.",
+      "verifyMd": "Nhánh `feature/vpc` chạy xong `Plan` rồi dừng xanh; nhánh `main` dừng ở `Approve & Apply` chờ kỹ sư bấm `Proceed`.",
+      "pitfallsMd": "Quên xóa file `tfplan` ở `post { always }` (file `tfplan` có thể chứa giá trị nhạy cảm nằm lại trên workspace Jenkins!).",
+      "alternativeMd": "Dùng công cụ chuyên biệt cho Terraform PR automation như **Atlantis** hoặc **Spacelift**.",
+      "extensionMd": "Thêm `timeout(time: 15, unit: 'MINUTES')` bọc quanh `input` để job không treo executor vô thời hạn nếu không ai bấm duyệt.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Di chuyển State từ Local (`terraform.tfstate`) lên Remote S3 Backend",
+      "promptMd": "Dự án đang chạy với `terraform.tfstate` lưu ở máy local (đã có 10 tài nguyên). Bây giờ bạn thêm block `backend \"s3\"` vào `providers.tf`. Hãy trình bày các bước lệnh an toàn để di chuyển toàn bộ State lên S3 mà KHÔNG làm mất hay tạo lại 10 tài nguyên đó.",
+      "criteria": [
+        "Tạo S3 bucket + DynamoDB table trước.",
+        "Chạy `terraform init -migrate-state`.",
+        "Xác nhận bằng `terraform state list` và `terraform plan` (`No changes`)."
+      ],
+      "hint1": "Terraform hỗ trợ cờ `-migrate-state` trong `terraform init` để tự động copy state cũ lên backend mới.",
+      "hint2": "Luôn sao lưu 1 bản `cp terraform.tfstate terraform.tfstate.manual-bak` trước khi migrate.",
+      "solutionMd": "1. Tạo trước S3 Bucket (bật Versioning) và DynamoDB table `LockID`.\n2. Backup file state hiện tại phòng hờ: `cp terraform.tfstate terraform.tfstate.bak`.\n3. Thêm block `backend \"s3\" { ... }` vào `terraform { ... }`.\n4. Chạy **`terraform init -migrate-state`** và gõ `yes` khi Terraform hỏi có muốn copy state cũ lên S3 không.\n5. Kiểm tra: chạy `terraform state list` (đủ 10 tài nguyên) và `terraform plan` (phải báo `No changes`). Xóa bản local `terraform.tfstate` cũ.",
+      "explanationMd": "`-migrate-state` đảm bảo quá trình chuyển đổi từ Local State sang Remote State diễn ra liền mạch không gián đoạn hạ tầng.",
+      "verifyMd": "Trên S3 Bucket xuất hiện file `terraform.tfstate`; `terraform plan` báo `No changes`.",
+      "pitfallsMd": "Dùng `terraform init -reconfigure` thay vì `-migrate-state` → Terraform tạo State trống mới trên S3 và bỏ quên 10 tài nguyên cũ!",
+      "alternativeMd": "Nếu đã lỡ `-reconfigure`, có thể đẩy thủ công bằng `terraform state push terraform.tfstate.bak`.",
+      "extensionMd": "Tìm hiểu `terraform state pull > state.json` để xem/kiểm tra Remote State khi cần.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Tách State theo Layer (Networking vs Compute/EKS) với `terraform_remote_state`",
+      "promptMd": "Trong hệ thống lớn, người ta không nhét toàn bộ VPC, RDS, EKS, và App vào chung 1 file `terraform.tfstate` (vì rủi ro blast radius lớn và chạy `plan` rất chậm). Hãy giải thích cách tách 2 layer (`01-network` và `02-eks`) dùng 2 State key riêng trên S3 (`network/terraform.tfstate` và `eks/terraform.tfstate`), và viết đoạn `data \"terraform_remote_state\" \"network\"` để layer `02-eks` đọc `vpc_id` và `private_subnets` từ output của `01-network`.",
+      "criteria": [
+        "Giải thích lợi ích giảm Blast Radius & tăng tốc `plan`.",
+        "Viết đúng `data \"terraform_remote_state\"` với `backend = \"s3\"` và truy cập `data.terraform_remote_state.network.outputs.vpc_id`."
+      ],
+      "hint1": "Layer `01-network` phải khai báo `output \"vpc_id\"` và `output \"private_subnets\"` thì layer `02-eks` mới đọc được!",
+      "hint2": "Cấu trúc: `data \"terraform_remote_state\" \"network\" { backend = \"s3\"; config = { ... } }`.",
+      "solutionMd": "**Lợi ích tách State theo Layer:**\n- Giảm **Blast Radius**: sửa/xóa nhầm ở layer EKS không bao giờ ảnh hưởng đến VPC/RDS.\n- Chạy `plan`/`apply` nhanh hơn vì ít tài nguyên trong một State.\n\n**Code đọc Remote State trong `02-eks/data.tf`:**\n```hcl\ndata \"terraform_remote_state\" \"network\" {\n  backend = \"s3\"\n  config = {\n    bucket = \"company-tf-state-prod\"\n    key    = \"network/terraform.tfstate\"\n    region = \"ap-southeast-1\"\n  }\n}\n\n# Su dung trong module EKS:\n# vpc_id     = data.terraform_remote_state.network.outputs.vpc_id\n# subnet_ids = data.terraform_remote_state.network.outputs.private_subnets\n```",
+      "explanationMd": "`terraform_remote_state` cho phép các đội ngũ/layer độc lập chia sẻ output với nhau thông qua S3 mà vẫn tách biệt hoàn toàn quyền sửa/xóa hạ tầng.",
+      "verifyMd": "`terraform validate` hợp lệ; khi `01-network` đã apply, `02-eks` đọc được đúng `vpc_id`.",
+      "pitfallsMd": "Quên khai báo `output` ở `01-network` hoặc đặt sai `key` trong `config`.",
+      "alternativeMd": "Thay vì `terraform_remote_state` (đòi hỏi quyền đọc toàn bộ file state của Network, có thể chứa secret), dùng **SSM Parameter Store** hoặc `data \"aws_vpc\"` / `data \"aws_subnets\"` lọc theo Tag.",
+      "extensionMd": "Tìm hiểu công cụ **Terragrunt** để tự động hóa quản lý nhiều layer và Remote State DRY.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Jenkins chạy `terraform init` lỗi `Backend initialization required, please run \"terraform init\"` hoặc `AccessDenied` S3",
+      "promptMd": "Jenkins pipeline chạy `terraform plan` báo lỗi:\n`Error: Backend initialization required, please run \"terraform init\"`\nvà khi chạy `terraform init`, lại báo:\n`Error: Failed to get existing workspaces: AccessDenied: Access Denied (S3)`.\n\nHãy nêu nguyên nhân của cả 2 lỗi trong môi trường Jenkins.",
+      "criteria": [
+        "Giải thích Jenkins workspace sạch/ephemeral không giữ `.terraform/` giữa các build hoặc đổi agent.",
+        "Giải thích Jenkins IAM Role/Credentials thiếu quyền S3 (`s3:ListBucket`, `s3:GetObject`, `s3:PutObject`) và DynamoDB."
+      ],
+      "hint1": "Mỗi Jenkins build (đặc biệt trên Docker agent) bắt đầu với workspace mới chưa có `.terraform/`, nên **luôn phải chạy `terraform init`** đầu pipeline.",
+      "hint2": "Remote State S3 cần cả quyền trên Bucket (`ListBucket`) và Object (`GetObject`, `PutObject`, `DeleteObject`) + DynamoDB (`GetItem`, `PutItem`, `DeleteItem`).",
+      "solutionMd": "**Lỗi 1 (`Backend initialization required`):** Jenkins agent (hoặc workspace mới sau `cleanWs()`) chưa có thư mục `.terraform/` chứa metadata backend. Luôn đặt `terraform init -input=false` ở stage đầu tiên của `Jenkinsfile`.\n\n**Lỗi 2 (`AccessDenied S3`):** IAM Role / AWS Credentials mà Jenkins đang dùng thiếu quyền đọc/ghi S3 State Bucket hoặc DynamoDB Lock Table. Cần cấp tối thiểu:\n- S3: `s3:ListBucket` (trên bucket ARN), `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` (trên `bucket/*`).\n- DynamoDB: `dynamodb:DescribeTable`, `dynamodb:GetItem`, `dynamodb:PutItem`, `dynamodb:DeleteItem`.",
+      "explanationMd": "Phân biệt quyền của Jenkins đối với **Backend State** (S3/DynamoDB) và quyền đối với **Target Infrastructure** (EC2/VPC/EKS).",
+      "verifyMd": "Sau khi bổ sung `terraform init` và IAM Policy S3/DynamoDB, pipeline vượt qua stage Init & Plan.",
+      "pitfallsMd": "Cấp quyền `s3:GetObject` nhưng quên `s3:ListBucket` trên ARN của bucket (Terraform cần `ListBucket` khi dùng `workspaces`).",
+      "alternativeMd": "Dùng `AWS_PROFILE` hoặc `withCredentials` riêng nếu State nằm ở một AWS Account bảo mật tập trung khác.",
+      "extensionMd": "Bật S3 Bucket Policy bắt buộc mọi kết nối tới State Bucket phải dùng HTTPS (`aws:SecureTransport: true`).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: `terraform apply` tạo xong EC2 nhưng `ansible-playbook` trong `local-exec` báo `Host key verification failed` hoặc `Unreachable`",
+      "promptMd": "Trong cấu hình Terraform + Ansible, ngay sau khi `aws_instance.web` chuyển sang `Creation complete`, `null_resource` chạy `ansible-playbook -i hosts.ini site.yml` nhưng thất bại với lỗi:\n`fatal: [13.212.10.5]: UNREACHABLE! => {\"msg\": \"Failed to connect to the host via ssh: ssh: connect to host 13.212.10.5 port 22: Connection refused\"}`\nhoặc `Host key verification failed`.\n\nGiải thích 2 lỗi này và cách sửa dứt điểm.",
+      "criteria": [
+        "Giải thích `Connection refused` (EC2 vừa tạo xong trên API nhưng `sshd` bên trong Ubuntu chưa kịp boot).",
+        "Giải thích `Host key verification failed` (`ANSIBLE_HOST_KEY_CHECKING=False`)."
+      ],
+      "hint1": "AWS báo `aws_instance` đã tạo xong ngay khi VM bắt đầu boot, nhưng `sshd` cần thêm 15–30 giây mới mở port 22!",
+      "hint2": "Trong Ansible playbook dùng task `wait_for_connection` với `gather_facts: false` trước khi chạy các role.",
+      "solutionMd": "**Lỗi 1 (`Connection refused`):** AWS trả về trạng thái `running` trước khi hệ điều hành Ubuntu bên trong EC2 khởi động xong dịch vụ `sshd`.\n- *Cách sửa:* Tách Ansible thành bước sau khi chờ SSH, hoặc thêm `pre_tasks` trong Playbook với `gather_facts: false` và module `wait_for_connection: { timeout: 120 }`.\n\n**Lỗi 2 (`Host key verification failed`):** Máy chạy Ansible chưa có fingerprint của EC2 mới trong `~/.ssh/known_hosts`.\n- *Cách sửa:* Truyền `ANSIBLE_HOST_KEY_CHECKING=False` (hoặc đặt `host_key_checking = False` trong `ansible.cfg`).",
+      "explanationMd": "Khi kết hợp Terraform (cấp phát VM) và Ansible (SSH cấu hình VM), đồng bộ thời điểm SSH sẵn sàng là điểm mấu chốt để pipeline không bị flaky.",
+      "verifyMd": "Playbook chờ ~20s cho tới khi SSH mở rồi thực thi các task cấu hình thành công.",
+      "pitfallsMd": "Dùng `sleep 10` cố định — có lúc EC2 boot mất 25s vẫn fail.",
+      "alternativeMd": "Dùng **AWS SSM connection plugin** (`community.aws.aws_ssm`) trong Ansible để chạy playbook qua AWS SSM mà không cần mở port 22 hay chờ SSH!",
+      "extensionMd": "Thêm `delay: 5` vào `wait_for_connection` để tránh thử quá dày lúc VM mới boot.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Cần xóa toàn bộ hạ tầng EKS Lab sau khi thực hành bằng Terraform",
+      "promptMd": "Bạn vừa chạy `terraform apply` dựng cụm Amazon EKS bằng `terraform-aws-modules/eks/aws` và triển khai thêm một ứng dụng web qua `helm` / `kubectl` có tạo Service `type: LoadBalancer` và 1 `PersistentVolumeClaim`. Hết giờ học, bạn muốn chạy `terraform destroy` để không bị tốn tiền qua đêm. Quy trình 3 bước an toàn nhất bạn cần làm là gì?",
+      "criteria": [
+        "Xóa tài nguyên K8s tạo ngoài Terraform (`LoadBalancer` Service, `Ingress`, `PVC`) trước.",
+        "Chạy `terraform destroy -auto-approve`.",
+        "Kiểm tra xác nhận trên AWS Console / CLI."
+      ],
+      "hint1": "Các ELB và EBS tạo bởi Kubernetes Controller nằm **ngoài** `terraform.tfstate` — Terraform không biết chúng tồn tại nên sẽ bị AWS chặn không cho xóa Subnet/VPC!",
+      "hint2": "Chạy `kubectl delete ingress,svc,pvc` trước khi `terraform destroy`.",
+      "solutionMd": "**Quy trình 3 bước dọn dẹp EKS an toàn:**\n1. **Xóa tài nguyên K8s tạo động (ELB/EBS):** Chạy `kubectl delete ingress --all -A`, `kubectl delete svc <lb-services>`, `kubectl delete pvc --all -A` và đợi ~30 giây để AWS Load Balancer Controller & EBS CSI giải phóng ELB, ENI và EBS.\n2. **Hủy hạ tầng Terraform:** Chạy `terraform destroy -auto-approve` (chờ ~10–15 phút để xóa EKS Control Plane, Node Group, NAT Gateway, VPC).\n3. **Kiểm tra chéo (Verification):** Chạy `aws eks list-clusters`, kiểm tra EC2 Console mục *Load Balancers*, *NAT Gateways*, *Volumes (available)* đảm bảo bằng `0`.",
+      "explanationMd": "Phân biệt rõ ranh giới quản lý giữa Terraform (`tfstate`) và Kubernetes Controller giúp không bao giờ bị kẹt `DependencyViolation` hay sót tài nguyên tính phí.",
+      "verifyMd": "`terraform state list` rỗng và AWS Console không còn cluster/NAT/ELB.",
+      "pitfallsMd": "Chạy thẳng `terraform destroy` khi bên trong K8s vẫn còn `LoadBalancer` Service → kẹt 20 phút rồi báo lỗi xóa VPC.",
+      "alternativeMd": "Nếu dùng Terraform `helm_release` provider để cài Ingress/App bên trong cùng Terraform project, luôn xóa `helm_release` trước hoặc dùng `-target` xóa app trước.",
+      "extensionMd": "Thiết lập AWS Budget Alert $5/tháng qua email để phòng trường hợp quên dọn lab.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Ngày 52 (Project cuối M13): Bộ Project IaC Multi-Layer + Jenkinsfile + Kiểm chứng thật",
+      "promptMd": "Hoàn thiện một Project Terraform hoàn chỉnh (chạy thật được bằng `hashicorp/local` + `hashicorp/null` trong Docker `hashicorp/terraform` với chi phí 0đ, kèm cấu trúc sẵn sàng mở rộng lên AWS): gồm `providers.tf`, `variables.tf`, `modules/inventory_gen/` (sinh `inventory.ini` cho Ansible từ map các server `web-1`, `web-2`, `db-1`), `null_resource` kiểm tra cú pháp file sinh ra, `outputs.tf` xuất danh sách host, và file `Jenkinsfile` chuẩn CI/CD. Chạy `init`, `fmt -check`, `validate`, `plan`, `apply`, `destroy` và xác nhận tất cả pass.",
+      "criteria": [
+        "Cấu trúc Module sạch sẽ, không hardcode.",
+        "Có `Jenkinsfile` đầy đủ `init`, `fmt`, `validate`, `plan`, `input`, `apply`, `destroy`.",
+        "Chạy thật toàn bộ vòng đời Terraform trong Docker không lỗi."
+      ],
+      "hint1": "Dùng `path.root` trong module để ghi `inventory.ini` tại thư mục gốc.",
+      "hint2": "Chạy `terraform fmt -check -recursive` để đảm bảo toàn bộ file `.tf` đúng chuẩn định dạng HashiCorp.",
+      "solutionMd": "```hcl\n# providers.tf\nterraform {\n  required_version = \">= 1.5.0\"\n  required_providers {\n    local = { source = \"hashicorp/local\", version = \"~> 2.5\" }\n    null  = { source = \"hashicorp/null\", version = \"~> 3.2\" }\n  }\n}\n\n# variables.tf\nvariable \"env\" { type = string; default = \"staging\" }\nvariable \"hosts\" {\n  type = map(object({ ip = string, group = string }))\n  default = {\n    web-1 = { ip = \"10.0.1.10\", group = \"web\" }\n    web-2 = { ip = \"10.0.1.11\", group = \"web\" }\n    db-1  = { ip = \"10.0.2.20\", group = \"db\" }\n  }\n}\n\n# modules/inventory_gen/main.tf\nvariable \"env\"   { type = string }\nvariable \"hosts\" { type = map(object({ ip = string, group = string })) }\n\nresource \"local_file\" \"inv\" {\n  filename = \"${path.root}/out/inventory-${var.env}.ini\"\n  content  = join(\"\\n\", [for name, h in var.hosts : \"${name} ansible_host=${h.ip} group=${h.group}\"])\n}\n\noutput \"path\" { value = local_file.inv.filename }\n\n# main.tf\nmodule \"inv\" {\n  source = \"./modules/inventory_gen\"\n  env    = var.env\n  hosts  = var.hosts\n}\n\nresource \"null_resource\" \"verify\" {\n  triggers = { path = module.inv.path }\n  provisioner \"local-exec\" {\n    command = \"test -s ${module.inv.path} && echo Inventory OK: ${module.inv.path}\"\n  }\n}\n\noutput \"inventory_file\" { value = module.inv.path }\n```",
+      "explanationMd": "Project cuối M13 kết hợp Module + Dynamic Inventory cho Ansible + `null_resource` verify + `Jenkinsfile` chuẩn doanh nghiệp, đồng thời chạy kiểm chứng được 100% ở local không tốn chi phí Cloud.",
+      "verifyMd": "`terraform fmt -check -recursive && terraform init && terraform validate && terraform apply -auto-approve && terraform destroy -auto-approve` đều exit `0`.",
+      "pitfallsMd": "Quên chạy `terraform fmt -recursive` trước khi kiểm tra `terraform fmt -check` trong Jenkinsfile.",
+      "alternativeMd": "Thay `local` bằng `aws_instance` + `terraform-aws-modules/eks/aws` + `backend \"s3\"` khi triển khai lên tài khoản AWS thật.",
+      "extensionMd": "Tích hợp thêm `ansible-lint` hoặc `tflint` vào stage đầu tiên của `Jenkinsfile`.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao không bao giờ nên để `terraform apply -auto-approve` chạy tự động trên nhánh `main` của Production mà không qua bước xem `terraform plan` + phê duyệt (`input`)?",
+      "suggestedAnswerMd": "Vì một thay đổi nhỏ trong code HCL (như đổi tên subnet hoặc đổi `availability_zone` của RDS) có thể kích hoạt **`-/+ destroy and recreate`**, xóa sạch dữ liệu Production trong vài giây. Bước `plan` + review/approval là chốt chặn an toàn bắt buộc của IaC."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "So sánh lưu `tfstate` trên S3 (Remote Backend) với lưu trong Git repo: tại sao S3 + DynamoDB Lock là chuẩn mực còn Git là anti-pattern?",
+      "suggestedAnswerMd": "1. Git không có **State Locking** theo thời gian thực khi 2 người chạy `apply` cùng lúc.\n2. `tfstate` chứa secret dạng plain text (rất nguy hiểm nếu lưu trong lịch sử Git).\n3. Quên `git pull`/`git push` state sau khi `apply` sẽ làm hỏng hạ tầng."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tại sao việc tách **Terraform (Provisioning)** và **Ansible/Helm (Configuration & App Deployment)** thành các lớp/stage rõ ràng giúp hệ thống dễ bảo trì hơn?",
+      "suggestedAnswerMd": "Mỗi công cụ làm đúng thế mạnh của mình: Terraform quản lý vòng đời hạ tầng cloud có State lâu dài (VPC, EKS, RDS, S3), còn Ansible/Helm tập trung cấu hình phần mềm và triển khai phiên bản ứng dụng mới thường xuyên mà không phải động vào State hạ tầng."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Khi cấu hình `backend \"s3\"` cho Terraform Remote State, dịch vụ AWS nào thường được dùng kèm để cung cấp **State Locking** (hoặc `use_lockfile` ở TF 1.10+)?",
+      "payload": {
+        "options": ["Amazon RDS", "Amazon DynamoDB", "Amazon SQS", "AWS CloudWatch"],
+        "correctIndex": 1
+      },
+      "explanationMd": "Bảng DynamoDB với khóa chính `LockID` đảm bảo tại một thời điểm chỉ có 1 tiến trình được phép `apply` ghi vào State.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Tên khóa chính (Partition Key / `hash_key`) bắt buộc của bảng DynamoDB dùng cho Terraform State Locking là gì?",
+      "payload": {
+        "options": ["StateID", "LockID", "TerraformKey", "id"],
+        "correctIndex": 1
+      },
+      "explanationMd": "Terraform tìm chính xác cột tên `LockID` (kiểu String `S`) trong bảng DynamoDB.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Bạn có thể sử dụng biến `${var.env}` trực tiếp bên trong block `terraform { backend \"s3\" { key = \"${var.env}/terraform.tfstate\" } }`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Terraform nạp block `backend` trước khi phân tích biến (`variables`), nên không cho phép dùng `var.*` hay `local.*` bên trong `backend` (phải dùng `-backend-config`).",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi chuyển dự án đang dùng Local State (`terraform.tfstate`) sang Remote S3 Backend mà muốn giữ nguyên các tài nguyên đã tạo, bạn chạy lệnh nào?",
+      "payload": {
+        "options": [
+          "terraform init -reconfigure",
+          "terraform init -migrate-state",
+          "terraform state reset",
+          "terraform apply -backend=s3"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`terraform init -migrate-state` tự động sao chép dữ liệu state từ local lên S3 backend mới.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong CI/CD (Jenkins), lệnh nào kiểm tra định dạng code HCL và trả về exit code lỗi nếu có file chưa đúng format (mà không tự sửa file)?",
+      "payload": {
+        "options": [
+          "terraform fmt",
+          "terraform fmt -check -recursive",
+          "terraform validate --fmt",
+          "terraform lint"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Cờ `-check` giúp phát hiện file sai format trong CI pipeline.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Mục đích của cờ `-input=false` khi chạy các lệnh Terraform trong Jenkinsfile là gì?",
+      "payload": {
+        "options": [
+          "Bỏ qua tất cả các file `.tfvars`",
+          "Ngăn Terraform dừng lại chờ người dùng gõ bàn phím nếu thiếu biến, giúp job fail ngay thay vì bị treo",
+          "Tự động trả lời `yes` cho `terraform apply`",
+          "Tắt kiểm tra cú pháp"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`-input=false` đảm bảo Terraform không bị block chờ stdin trong môi trường tự động hóa (tự động `yes` là `-auto-approve`).",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong tích hợp Terraform + Ansible, vì sao thường phải đặt `ANSIBLE_HOST_KEY_CHECKING=False`?",
+      "payload": {
+        "options": [
+          "Để Ansible không cần dùng SSH key",
+          "Để Ansible không dừng lại hỏi xác nhận SSH host fingerprint đối với các EC2 mới vừa được Terraform tạo ra",
+          "Để tăng tốc độ mạng",
+          "Để chạy Ansible trên Windows"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "EC2 mới tạo có IP và host key mới chưa nằm trong `~/.ssh/known_hosts` của máy chạy Ansible.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Resource nào của Terraform thường dùng để chạy một `local-exec` (như gọi `ansible-playbook`) độc lập dựa trên `triggers` thay vì gắn vào một EC2 cụ thể?",
+      "payload": {
+        "options": ["data.external", "null_resource", "local_file", "terraform_data / provisioner"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`null_resource` (hoặc `terraform_data` trong TF 1.4+) kết hợp `triggers` và `local-exec` thường dùng để kích hoạt hành động ngoài như Ansible.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Để một layer Terraform khác (như `02-eks`) đọc được các giá trị `output` từ layer `01-network` đã lưu trên S3, ta dùng Data Source có tên là `terraform_______`.",
+      "payload": {
+        "acceptedAnswers": ["remote_state"]
+      },
+      "explanationMd": "`data \"terraform_remote_state\" \"network\" { backend = \"s3\" ... }` đọc outputs từ state của layer khác.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những tính năng nào nên bật trên AWS S3 Bucket dùng để lưu `terraform.tfstate`?",
+      "payload": {
+        "options": [
+          "Bucket Versioning (khôi phục state cũ nếu hỏng)",
+          "Server-side Encryption (mã hóa dữ liệu state)",
+          "Block Public Access (chặn truy cập công khai)",
+          "Static Website Hosting (cho mọi người xem state qua web)"
+        ],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "State chứa thông tin hạ tầng và có thể chứa secret, nên tuyệt đối chặn public access, bật encryption và versioning.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Bạn chạy `terraform destroy` để xóa cụm EKS nhưng bị lỗi kẹt xóa VPC/Subnet sau 15 phút. Nguyên nhân phổ biến nhất là gì?",
+      "payload": {
+        "options": [
+          "Do chưa chạy `terraform fmt`",
+          "Do các tài nguyên AWS (ELB/ALB, EBS) được Kubernetes Service `LoadBalancer` / `Ingress` tạo động ngoài State của Terraform chưa được xóa trước",
+          "Do DynamoDB table bị khóa",
+          "Do dùng Terraform phiên bản mới"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Luôn xóa `Ingress`, `Service` (`LoadBalancer`) và `PVC` trong K8s trước khi chạy `terraform destroy` cụm EKS.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Lợi ích chính của việc chia hạ tầng thành nhiều State file nhỏ theo tầng (ví dụ `network`, `database`, `eks`) thay vì 1 State khổng lồ là gì?",
+      "payload": {
+        "options": [
+          "Không cần dùng `terraform init` nữa",
+          "Giảm rủi ro ảnh hưởng diện rộng (Blast Radius) và tăng tốc độ chạy `terraform plan`/`apply`",
+          "Miễn phí hoàn toàn tiền EC2/EKS",
+          "Không cần dùng Remote Backend"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Tách State giúp phân quyền rõ ràng, giảm thiểu nguy cơ sửa nhầm layer mạng/DB khi chỉ muốn thay đổi layer ứng dụng.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự các bước trong một Jenkins CI/CD Pipeline an toàn cho Terraform trên nhánh `main`:",
+      "payload": {
+        "items": [
+          "Chạy `terraform apply -input=false tfplan`",
+          "Dừng chờ con người duyệt (`input` step) dựa trên kết quả plan",
+          "Chạy `terraform init`, `fmt -check`, và `validate`",
+          "Chạy `terraform plan -input=false -out=tfplan`"
+        ],
+        "correctOrder": [
+          "Chạy `terraform init`, `fmt -check`, và `validate`",
+          "Chạy `terraform plan -input=false -out=tfplan`",
+          "Dừng chờ con người duyệt (`input` step) dựa trên kết quả plan",
+          "Chạy `terraform apply -input=false tfplan`"
+        ]
+      },
+      "explanationMd": "Init & Validate → Plan → Manual Approval → Apply đúng file `tfplan` đã duyệt.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi khái niệm Terraform nâng cao với mục đích sử dụng:",
+      "payload": {
+        "pairs": {
+          "backend \"s3\"": "Lưu trữ file State tập trung trên AWS S3",
+          "DynamoDB LockID": "Ngăn nhiều người/CI chạy apply ghi đè State cùng lúc",
+          "terraform_remote_state": "Đọc outputs từ State của một project Terraform khác",
+          "null_resource": "Kích hoạt local-exec (vd chạy Ansible) theo triggers"
+        }
+      },
+      "explanationMd": "4 thành phần trọng tâm để vận hành Terraform ở quy mô đội ngũ và CI/CD.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong Jenkins Pipeline cho Terraform, vì sao nên xóa file `tfplan` ở block `post { always { ... } }` sau khi chạy xong?",
+      "payload": {
+        "options": [
+          "Vì file `tfplan` có dung lượng vài GB",
+          "Vì file `tfplan` chứa toàn bộ dữ liệu cấu hình và có thể chứa mật khẩu/secret ở dạng không mã hóa nằm lại trên workspace",
+          "Vì Jenkins sẽ báo lỗi ở lần build sau nếu còn file cũ",
+          "Để tự động xóa tài nguyên trên AWS"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "File kế hoạch `tfplan` lưu toàn bộ giá trị biến nhạy cảm; luôn dọn dẹp workspace sau khi pipeline kết thúc.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Hai thành phần của Remote State chuẩn trên AWS?",
+      "backMd": "1. **AWS S3 Bucket** (bật Versioning + Encryption) để lưu `terraform.tfstate`.\n2. **DynamoDB Table** (hoặc `use_lockfile = true`) với khóa `LockID` để khóa State."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Lệnh chuyển State từ máy cá nhân lên S3 Backend an toàn?",
+      "backMd": "`terraform init -migrate-state`"
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Luồng Jenkins CI/CD chuẩn cho Terraform?",
+      "backMd": "`init` → `fmt -check` → `validate` → `plan -out=tfplan` → `input` (Duyệt tay) → `apply tfplan` → xóa `tfplan`."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Cách kết hợp Terraform và Ansible hiệu quả?",
+      "backMd": "Terraform tạo hạ tầng + sinh `inventory.ini` bằng `local_file`, sau đó Ansible (chạy ở stage CI tiếp theo hoặc qua `null_resource`) SSH cấu hình OS/app."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Thứ tự xóa cụm EKS dựng bằng Terraform?",
+      "backMd": "1. `kubectl delete ingress,svc(LoadBalancer),pvc` trước.\n2. `terraform destroy -auto-approve`.\n3. Kiểm tra lại AWS Console tránh sót ELB/NAT/EBS."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Khi cả team 5 người cùng làm việc trên một dự án Terraform, bạn tổ chức State và CI/CD như thế nào để tránh ghi đè lẫn nhau?",
+      "answerMd": "Tôi cấu hình **Remote State trên AWS S3** (bật Versioning, Encryption, chặn Public Access) kết hợp **DynamoDB State Locking** (`LockID`) để tại một thời điểm chỉ có 1 tiến trình chạy `apply`. Mọi thay đổi đều đi qua Git Pull Request (Jenkins tự chạy `fmt -check`, `validate`, `plan`) và chỉ áp dụng trên nhánh `main` sau bước review + phê duyệt thủ công (`input`)."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Bạn thiết kế quy trình kết hợp Terraform và Ansible để dựng và cấu hình một cụm server mới như thế nào?",
+      "answerMd": "Terraform chịu trách nhiệm cấp phát VPC, Subnets, Security Groups và EC2, sau đó xuất danh sách IP qua `output` hoặc ghi ra file `inventory.ini` bằng `local_file` (hoặc dùng Ansible Dynamic Inventory `aws_ec2` lọc theo Tag). Stage tiếp theo trong Jenkins sẽ chạy `ansible-playbook` (với `wait_for_connection` và `ANSIBLE_HOST_KEY_CHECKING=False`) để cài Docker/app trên các EC2 vừa tạo."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Nếu một đồng nghiệp chạy `terraform apply` giữa chừng bị rớt mạng làm kẹt State Lock, hoặc sửa tay trên AWS Console gây drift, bạn xử lý thế nào?",
+      "answerMd": "- **Kẹt Lock:** Kiểm tra chắc chắn không còn job/người nào đang chạy `apply`, rồi chạy `terraform force-unlock <LOCK_ID>`.\n- **Drift (sửa tay trên Console):** Chạy `terraform plan -refresh-only` để xem khác biệt thực tế so với State; quyết định hoặc cập nhật code `.tf` cho khớp thực tế (nếu giữ thay đổi đó), hoặc chạy `terraform apply` để Terraform khôi phục lại đúng cấu hình chuẩn trong Git."
+    }
+  ],
+  "resources": [
+    {
+      "title": "12 - Terraform Handout (Trang 21–26: EKS, Jenkins CI/CD, Remote State S3)",
+      "sourcePath": "NEW handouts + checklists/12 - Terraform Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "12 - Terraform Checklist (Trang 10–12)",
+      "sourcePath": "NEW handouts + checklists/12 - Terraform Checklist.pdf",
+      "resourceType": "checklist"
+    },
+    {
+      "title": "15 - Ansible Checklist (Mục 9/12: Ansible + Terraform)",
+      "sourcePath": "NEW handouts + checklists/15 - Ansible Checklist.pdf",
+      "resourceType": "checklist"
+    }
+  ]
+}

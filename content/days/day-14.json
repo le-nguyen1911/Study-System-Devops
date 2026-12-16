@@ -1,0 +1,519 @@
+{
+  "dayNumber": 14,
+  "moduleCode": "M04",
+  "title": "Ôn tập & Kiểm tra tổng hợp Tuần 2 (Linux Nâng cao, Vagrant & Git Core)",
+  "type": "review",
+  "week": 2,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hệ thống hóa toàn bộ kiến thức Tuần 2: Package/Disk/LVM (Ngày 8), Process/Systemd/Cron/Networking (Ngày 9), Bash/SSH (Ngày 10), Vagrant & Multi-VM (Ngày 11-12) và Git Core (Ngày 13).",
+    "Giải quyết các bài tập tổng hợp kết nối nhiều công cụ (Bash + Systemd + Vagrant + Git) để chuẩn bị cho Git nâng cao và Ansible ở Tuần 3.",
+    "Hoàn thành bài kiểm tra tổng hợp Tuần 2 gồm 18 câu hỏi nhiều dạng."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 8 đến Ngày 13."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## Tổng hợp kiến thức Tuần 2\n\n```mermaid\nflowchart LR\n    D8[\"Ngày 8: Package & Disk/LVM\"] --> D9[\"Ngày 9: Process, Systemd, Cron & Net\"]\n    D9 --> D10[\"Ngày 10: Bash Script & SSH Security\"]\n    D10 --> D11[\"Ngày 11-12: Vagrant & Multi-VM\"]\n    D11 --> D13[\"Ngày 13: Git Core & Branching\"]\n```\n\n### Bảng rà soát nhanh 6 ngày Tuần 2\n| Chủ đề | Lệnh / Khái niệm trọng tâm |\n| --- | --- |\n| **Package & Disk (N8)** | `apt`/`dnf`, `lsblk`, `df -h`, `mount`, `/etc/fstab`, LVM (`pvcreate` → `vgcreate` → `lvcreate` → `lvextend -r`) |\n| **Process, Systemd, Cron, Net (N9)** | `ps aux`, `kill -15/-9`, `systemctl daemon-reload / enable --now`, `journalctl -u -f`, `crontab -e`, `ip a`, `ss -tulpn`, `dig`, `ufw`/`firewall-cmd` |\n| **Bash & SSH (N10)** | `set -euo pipefail`, `$1/$#/$@/$?`, `[[ ]]`, `trap`, `ssh-keygen -t ed25519`, `PermitRootLogin no`, `PasswordAuthentication no`, `sshd -t` |\n| **Vagrant (N11-12)** | `Vagrantfile`, `up/halt/reload/destroy`, `forwarded_port`, `private_network`, `synced_folder`, `shell` provisioner, Multi-VM `config.vm.define`, `snapshot` |\n| **Git Core (N13)** | Working Dir → Staging → Local Repo, `.gitignore`, `git rm --cached`, `switch -c`, `merge --no-ff`, conflict resolution, `reflog` |",
+  "walkthroughMd": "## Walkthrough Ôn tập: Quy trình chuẩn đoán & Tự động hóa kết hợp Tuần 2\n\n### Tình huống tích hợp\nKhi bạn dựng một cụm Multi-VM bằng Vagrant để chạy ứng dụng, làm sao kiểm tra nhanh mọi lớp từ Git → Vagrant → Systemd → Mạng?\n1. **Git:** `git status` kiểm tra `.gitignore` có chặn `.vagrant/` và `.env` chưa.\n2. **Vagrant:** `vagrant validate && vagrant status` kiểm tra cú pháp `Vagrantfile` và trạng thái VM.\n3. **Linux Systemd & Network:** `vagrant ssh web01 -c \"systemctl is-active nginx && ss -tlnp | grep 80\"`.\n4. **Host Curl:** `curl -I http://localhost:8080`.",
+  "summaryMd": "## Tóm tắt Ôn tập Tuần 2\n- Bạn đã đi qua trọn vẹn phần Linux quản trị hệ thống nâng cao, Bash Scripting, bảo mật SSH, tự động hóa môi trường VM bằng Vagrant và quản lý mã nguồn với Git Core.\n- Bước sang Tuần 3, mọi kỹ năng này sẽ kết hợp trực tiếp với **GitLab/Git nâng cao** (Ngày 15) và **Ansible** (Module 5, Ngày 16-21).",
+  "nextDayNoteMd": "Ngày mai (Ngày 15) chúng ta hoàn tất Module 4 với **Git Nâng cao** (`rebase`, `stash`, `cherry-pick`, `reset` vs `revert`, `tag`) và **Remote Workflow / GitLab CE**.",
+  "lab": {
+    "title": "Lab Tổng hợp Tuần 2: Quản lý dự án Vagrant + Bash Provision bằng Git",
+    "requirementsMd": "- Đã cài `git` (và `vagrant` nếu chạy phần dựng VM thật).",
+    "problemMd": "1. Tạo thư mục `week2-review-lab` và khởi tạo Git repo nhánh `main`.\n2. Tạo `.gitignore` bỏ qua `.vagrant/`, `*.log`, `*.tmp`.\n3. Tạo `scripts/init-service.sh` (viết chuẩn `set -euo pipefail`) tạo file unit systemd `/etc/systemd/system/hello.service` chạy `python3 -m http.server 8000`.\n4. Tạo `Vagrantfile` dùng `ubuntu/jammy64`, `private_network` IP `192.168.56.60`, `forwarded_port` `8000 -> 8000`, gọi shell provisioner `scripts/init-service.sh`.\n5. Tạo nhánh `feat/firewall`, bổ sung dòng mở port `8000/tcp` bằng `ufw` vào `scripts/init-service.sh`, commit và merge `--no-ff` về `main`.",
+    "solutionMd": "```bash\nmkdir week2-review-lab && cd week2-review-lab\ngit init -b main\ngit config user.name \"Review Lab\" && git config user.email \"review@example.com\"\n\ncat <<'EOF' > .gitignore\n.vagrant/\n*.log\n*.tmp\nEOF\n\nmkdir -p scripts\ncat <<'EOF' > scripts/init-service.sh\n#!/bin/bash\nset -euo pipefail\ncat <<'UNIT' > /etc/systemd/system/hello.service\n[Unit]\nDescription=Hello HTTP\nAfter=network.target\n[Service]\nExecStart=/usr/bin/python3 -m http.server 8000 --bind 0.0.0.0\nRestart=always\n[Install]\nWantedBy=multi-user.target\nUNIT\nsystemctl daemon-reload\nsystemctl enable --now hello.service\nEOF\nchmod +x scripts/init-service.sh\n\ncat <<'EOF' > Vagrantfile\nVagrant.configure(\"2\") do |config|\n  config.vm.box = \"ubuntu/jammy64\"\n  config.vm.network \"private_network\", ip: \"192.168.56.60\"\n  config.vm.network \"forwarded_port\", guest: 8000, host: 8000\n  config.vm.provision \"shell\", path: \"scripts/init-service.sh\"\nend\nEOF\n\ngit add .\ngit commit -m \"init: vagrantfile and systemd provision script\"\n\ngit switch -c feat/firewall\ncat <<'EOF' >> scripts/init-service.sh\nufw allow 8000/tcp || true\nEOF\ngit commit -am \"feat: allow port 8000 in ufw\"\n\ngit switch main\ngit merge --no-ff feat/firewall -m \"merge feat/firewall\"\ngit branch -d feat/firewall\ngit log --oneline --graph --all\n```",
+    "isVerified": true,
+    "objectiveMd": "Kết hợp Git + Vagrant + Bash + Systemd trong một workspace thống nhất: khởi tạo repo Git có `.gitignore` chuẩn, viết `Vagrantfile` + script provision systemd service và kiểm tra cú pháp.",
+    "verifyMd": "- `git log --oneline --graph --all` thể hiện nhánh `feat/firewall` đã được merge `--no-ff` vào `main`.\n- `git ls-files` chỉ chứa `.gitignore`, `Vagrantfile`, `scripts/init-service.sh`."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "weekly",
+      "title": "[Tổng hợp N8] Mở rộng phân vùng LVM không gián đoạn dịch vụ",
+      "promptMd": "Trên một Linux server, ổ đĩa mới `/dev/sdc` (20GB) vừa được gắn thêm. Hãy viết chuỗi lệnh đưa `/dev/sdc` vào Volume Group `vg_data` đang tồn tại, mở rộng Logical Volume `/dev/vg_data/lv_app` thêm `15G` và tự động mở rộng luôn filesystem (`ext4`/`xfs`) bên trong chỉ với 1 cờ của `lvextend`.",
+      "hint1": "Cờ `-r` (`--resizefs`) của `lvextend` tự gọi `resize2fs` hoặc `xfs_growfs`.",
+      "hint2": "Dùng `+15G` để cộng thêm 15GB vào dung lượng hiện có.",
+      "solutionMd": "```bash\nsudo pvcreate /dev/sdc\nsudo vgextend vg_data /dev/sdc\nsudo lvextend -L +15G -r /dev/vg_data/lv_app\ndf -h /dev/vg_data/lv_app\n```",
+      "explanationMd": "LVM cho phép mở rộng dung lượng online không cần unmount. Cờ `-r` giúp tránh quên bước resize filesystem sau khi đã tăng kích thước LV.",
+      "alternativeMd": "Dùng `lvextend -l +100%FREE -r /dev/vg_data/lv_app` để lấy toàn bộ dung lượng trống của VG.",
+      "extensionMd": "Kiểm tra `vgs` và `lvs` trước/sau khi chạy.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `pvcreate`, `vgextend`, `lvextend -r`."
+      ],
+      "verifyMd": "`df -h` hiển thị dung lượng mount point tăng thêm ~15GB.",
+      "pitfallsMd": "Viết `-L 15G` (thiếu dấu `+`) sẽ đặt tổng dung lượng thành 15GB (nếu đang lớn hơn 15GB sẽ bị thu nhỏ gây mất dữ liệu!)."
+    },
+    {
+      "orderIndex": 2,
+      "level": "weekly",
+      "title": "[Tổng hợp N9] Viết Systemd Service + Kiểm tra cổng mạng",
+      "promptMd": "Viết nội dung file `/etc/systemd/system/worker.service` chạy `/usr/bin/python3 /opt/worker/run.py` dưới user `worker`, tự restart sau 5s khi lỗi, nạp lại systemd, khởi động + enable và kiểm tra log 20 dòng cuối.",
+      "hint1": "Đường dẫn trong `ExecStart` phải là đường dẫn tuyệt đối.",
+      "hint2": "Đừng quên `After=network.target`.",
+      "solutionMd": "```bash\nsudo tee /etc/systemd/system/worker.service > /dev/null <<'EOF'\n[Unit]\nDescription=Background Python Worker\nAfter=network.target\n\n[Service]\nType=simple\nUser=worker\nWorkingDirectory=/opt/worker\nExecStart=/usr/bin/python3 /opt/worker/run.py\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\nEOF\n\nsudo systemctl daemon-reload\nsudo systemctl enable --now worker.service\nsudo journalctl -u worker.service -n 20 --no-pager\n```",
+      "explanationMd": "Thiết lập chuẩn systemd service với user riêng và auto-restart đảm bảo tính ổn định cho daemon ứng dụng.",
+      "alternativeMd": "Thêm `EnvironmentFile=/etc/worker.env` để truyền biến cấu hình.",
+      "extensionMd": "Dùng `systemd-analyze verify /etc/systemd/system/worker.service`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đủ 3 section `[Unit]`, `[Service]`, `[Install]`.",
+        "Có `User=worker`, `Restart=on-failure`, `RestartSec=5`.",
+        "Có `daemon-reload`, `enable --now` và `journalctl`."
+      ],
+      "verifyMd": "`systemctl is-active worker.service` trả về `active`.",
+      "pitfallsMd": "Quên `systemctl daemon-reload` hoặc viết `ExecStart=python3 ...` không phải đường dẫn tuyệt đối."
+    },
+    {
+      "orderIndex": 3,
+      "level": "weekly",
+      "title": "[Tổng hợp N9] Cấu hình Cron + Firewall mở cổng dịch vụ",
+      "promptMd": "Viết dòng crontab chạy script `/usr/local/bin/check-web.sh` mỗi 10 phút từ thứ Hai đến thứ Sáu, ghi cả stdout và stderr vào `/var/log/check-web.log`; đồng thời viết lệnh mở cổng `8080/tcp` trên cả `ufw` (Ubuntu) và `firewalld` (RHEL).",
+      "hint1": "Thứ Hai đến thứ Sáu trong cron là `1-5`.",
+      "hint2": "Trên RHEL cần `--permanent` và `--reload`.",
+      "solutionMd": "```cron\n*/10 * * * 1-5 /usr/local/bin/check-web.sh >> /var/log/check-web.log 2>&1\n```\n```bash\n# Ubuntu (UFW):\nsudo ufw allow 8080/tcp\n\n# RHEL/Rocky (Firewalld):\nsudo firewall-cmd --permanent --add-port=8080/tcp\nsudo firewall-cmd --reload\n```",
+      "explanationMd": "Kết hợp cron định kỳ ghi log đầy đủ và cấu hình tường lửa bền vững qua reboot.",
+      "alternativeMd": "Giới hạn IP nguồn trên UFW: `sudo ufw allow from 10.0.0.0/24 to any port 8080 proto tcp`.",
+      "extensionMd": "Dùng `ss -tlnp | grep 8080` để đối chiếu service đang listen.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đúng biểu thức cron `*/10 * * * 1-5`.",
+        "Có `>> /var/log/check-web.log 2>&1`.",
+        "Có lệnh mở cổng cho cả `ufw` và `firewall-cmd`."
+      ],
+      "verifyMd": "`crontab -l` hiện đúng lịch và `ufw status` / `firewall-cmd --list-ports` hiện `8080/tcp`.",
+      "pitfallsMd": "Quên `2>&1` khiến lỗi trong cron không được ghi vào file log."
+    },
+    {
+      "orderIndex": 4,
+      "level": "weekly",
+      "title": "[Tổng hợp N10] Bash Script kiểm tra danh sách URL và báo Exit Code",
+      "promptMd": "Viết Bash script `health-urls.sh` nhận nhiều URL qua tham số dòng lệnh (`\"$@\"`). Kiểm tra từng URL bằng `curl -sf --max-time 3`: nếu OK in `[200 OK] <url>`, nếu lỗi in `[FAIL] <url>` và cuối cùng thoát với mã lỗi bằng số lượng URL thất bại.",
+      "hint1": "Nếu bật `set -e`, script sẽ dừng ngay ở URL lỗi đầu tiên mà không kiểm tra các URL sau.",
+      "hint2": "Dùng `if curl -sf --max-time 3 \"$url\" >/dev/null; then ... else ...`.",
+      "solutionMd": "```bash\ncat <<'EOF' > health-urls.sh\n#!/bin/bash\nset -uo pipefail\n\nif [[ $# -eq 0 ]]; then\n  echo \"Cách dùng: $0 <url1> [url2 ...]\" >&2\n  exit 1\nfi\n\nFAIL_COUNT=0\nfor url in \"$@\"; do\n  if curl -sf --max-time 3 \"$url\" >/dev/null 2>&1; then\n    echo \"[OK] $url\"\n  else\n    echo \"[FAIL] $url\"\n    FAIL_COUNT=$((FAIL_COUNT + 1))\n  fi\ndone\n\nexit \"$FAIL_COUNT\"\nEOF\nchmod +x health-urls.sh\n```",
+      "explanationMd": "Script kiểm tra hàng loạt endpoint mà không dừng giữa chừng nhờ bọc `curl` trong `if ... then ... else` và trả về tổng số lỗi làm exit code cho CI/CD hoặc hệ thống giám sát.",
+      "alternativeMd": "In kèm HTTP status code bằng `curl -s -o /dev/null -w \"%{http_code}\" \"$url\"`.",
+      "extensionMd": "Đọc danh sách URL từ một file văn bản bằng `while IFS= read -r url`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `set -u` (không dùng `-e` thô để đếm hết tất cả URL).",
+        "Dùng `\"$@\"` và kiểm tra `$# -eq 0`.",
+        "Trả về đúng số lỗi qua `exit \"$FAIL_COUNT\"`."
+      ],
+      "verifyMd": "Chạy với 1 URL lỗi và 1 URL đúng → in đủ 2 dòng và `echo $?` bằng `1`.",
+      "pitfallsMd": "Bật `set -e` và gọi `curl ... || FAIL=...` không đúng cách hoặc quên bọc `\"$url\"` trong nháy kép."
+    },
+    {
+      "orderIndex": 5,
+      "level": "weekly",
+      "title": "[Tổng hợp N10] Quy trình Hardening SSH từ A đến Z",
+      "promptMd": "Viết trọn bộ lệnh từ máy Client và Server để: (1) tạo SSH key `ed25519` trên Client; (2) đẩy key lên user `ops` của Server `192.168.56.10`; (3) trên Server, tắt đăng nhập `root` và tắt đăng nhập mật khẩu, kiểm tra cú pháp và reload `sshd`.",
+      "hint1": "Dùng file drop-in `/etc/ssh/sshd_config.d/99-hardening.conf` trên Ubuntu 22.04+.",
+      "hint2": "Kiểm chứng cấu hình cuối cùng bằng `sudo sshd -T`.",
+      "solutionMd": "```bash\n# --- Trên máy Client ---\nssh-keygen -t ed25519 -f ~/.ssh/id_ops -C \"ops@lab\"\nssh-copy-id -i ~/.ssh/id_ops.pub ops@192.168.56.10\nssh -i ~/.ssh/id_ops ops@192.168.56.10 \"echo Key Login OK\"\n\n# --- Trên máy Server (trong khi giữ 1 phiên SSH đang mở) ---\nsudo tee /etc/ssh/sshd_config.d/99-hardening.conf > /dev/null <<'EOF'\nPermitRootLogin no\nPasswordAuthentication no\nPubkeyAuthentication yes\nEOF\nsudo sshd -t && sudo systemctl reload sshd || sudo systemctl reload ssh\nsudo sshd -T | grep -E '^(permitrootlogin|passwordauthentication)'\n```",
+      "explanationMd": "Tuân thủ đúng thứ tự test key trước khi khóa password và luôn chạy `sshd -t` đảm bảo không tự khóa mình khỏi server.",
+      "alternativeMd": "Đổi port SSH mặc định (ví dụ `Port 2222`) nếu cần giảm log quét port 22, nhớ mở port mới trên firewall trước khi reload.",
+      "extensionMd": "Tạo alias trong `~/.ssh/config` trên Client để gõ `ssh ops-lab` là vào ngay.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `ssh-keygen -t ed25519` và `ssh-copy-id`.",
+        "Kiểm tra login key trước khi tắt password.",
+        "Dùng `sshd -t` trước `systemctl reload`."
+      ],
+      "verifyMd": "`ssh -o PubkeyAuthentication=no ops@192.168.56.10` bị từ chối `Permission denied (publickey)`.",
+      "pitfallsMd": "Quên `ssh-copy-id` hoặc tắt `PasswordAuthentication` khi chưa test đăng nhập bằng key."
+    },
+    {
+      "orderIndex": 6,
+      "level": "weekly",
+      "title": "[Tổng hợp N11-12] Viết Multi-VM Vagrantfile cho Web + Cache",
+      "promptMd": "Viết `Vagrantfile` dựng 2 VM `ubuntu/jammy64`: `cache01` (IP `192.168.56.71`, RAM `512`, cài `redis-server` inline) và `web01` (IP `192.168.56.72`, RAM `512`, forward `8088 -> 80`, synced folder `./public -> /var/www/html`, cài `nginx`).",
+      "hint1": "Khai báo `cache01` trước `web01`.",
+      "hint2": "Dùng `DEBIAN_FRONTEND=noninteractive` trong shell inline.",
+      "solutionMd": "```ruby\nVagrant.configure(\"2\") do |config|\n  config.vm.box = \"ubuntu/jammy64\"\n\n  config.vm.define \"cache01\" do |c|\n    c.vm.hostname = \"cache01\"\n    c.vm.network \"private_network\", ip: \"192.168.56.71\"\n    c.vm.provider \"virtualbox\" { |v| v.memory = \"512\" }\n    c.vm.provision \"shell\", inline: \"DEBIAN_FRONTEND=noninteractive apt-get update -y && apt-get install -y redis-server\"\n  end\n\n  config.vm.define \"web01\" do |w|\n    w.vm.hostname = \"web01\"\n    w.vm.network \"private_network\", ip: \"192.168.56.72\"\n    w.vm.network \"forwarded_port\", guest: 80, host: 8088, auto_correct: true\n    w.vm.synced_folder \"./public\", \"/var/www/html\", create: true\n    w.vm.provider \"virtualbox\" { |v| v.memory = \"512\" }\n    w.vm.provision \"shell\", inline: \"DEBIAN_FRONTEND=noninteractive apt-get update -y && apt-get install -y nginx && systemctl enable --now nginx\"\n  end\nend\n```",
+      "explanationMd": "Tách riêng cache và web trên 2 VM giúp mô phỏng môi trường microservice/multi-tier ngay trên laptop.",
+      "alternativeMd": "Tách phần shell inline ra `scripts/cache.sh` và `scripts/web.sh`.",
+      "extensionMd": "Mở `bind 0.0.0.0` trong `/etc/redis/redis.conf` trên `cache01` để `web01` kết nối tới được.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `config.vm.define` cho cả 2 máy.",
+        "IP nằm trong dải `192.168.56.x`.",
+        "Có `shell` provisioner và `forwarded_port`."
+      ],
+      "verifyMd": "`vagrant validate` thành công; sau `vagrant up`, `vagrant status` hiện cả `cache01` và `web01` đang `running`.",
+      "pitfallsMd": "Dùng nhầm `config.vm` bên trong block `|c|` hoặc `|w|`."
+    },
+    {
+      "orderIndex": 7,
+      "level": "weekly",
+      "title": "[Tổng hợp N13] Giải quyết Merge Conflict và dọn sạch repo",
+      "promptMd": "Tạo repo `w2-git`, commit file `ports.conf` với `PORT=80`. Tạo nhánh `feat/https` đổi thành `PORT=443` và commit. Về `main` đổi thành `PORT=8080` và commit. Merge `feat/https` vào `main`, xử lý conflict thành `PORT=443` + thêm dòng `HTTP_PORT=8080`, kiểm tra không còn conflict marker bằng `git diff --check`, commit và xóa nhánh `feat/https`.",
+      "hint1": "Sau khi sửa `ports.conf`, chạy `git diff --check` (trước khi `git add`) hoặc `git diff --cached --check` (sau khi `git add`).",
+      "hint2": "Hoàn tất bằng `git commit -m ...` rồi `git branch -d feat/https`.",
+      "solutionMd": "```bash\nmkdir w2-git && cd w2-git\ngit init -b main\ngit config user.name \"W2\" && git config user.email \"w2@example.com\"\necho \"PORT=80\" > ports.conf && git add . && git commit -m \"init\"\n\ngit switch -c feat/https\necho \"PORT=443\" > ports.conf && git commit -am \"feat: https 443\"\n\ngit switch main\necho \"PORT=8080\" > ports.conf && git commit -am \"chore: port 8080\"\n\ngit merge feat/https || true\ncat <<'EOF' > ports.conf\nPORT=443\nHTTP_PORT=8080\nEOF\ngit diff --check\ngit add ports.conf && git commit -m \"merge feat/https: support both ports\"\ngit branch -d feat/https\ngit log --oneline --graph\n```",
+      "explanationMd": "Luyện thuần thục chu trình nhánh → xung đột → giải quyết → kiểm tra sạch marker → commit → dọn nhánh.",
+      "alternativeMd": "Dùng `git mergetool` nếu thích giao diện 3-way merge.",
+      "extensionMd": "Thử `git show HEAD` để xem kết quả merge commit.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Tạo conflict thật giữa 2 nhánh.",
+        "Giải quyết conflict đúng yêu cầu 2 dòng.",
+        "Kiểm tra `git diff --check` trước khi commit."
+      ],
+      "verifyMd": "`git branch` chỉ còn `main`, `cat ports.conf` có 2 dòng `PORT=443` và `HTTP_PORT=8080`.",
+      "pitfallsMd": "Quên `git add ports.conf` sau khi sửa conflict nên `git commit` báo lỗi `unmerged files`."
+    },
+    {
+      "orderIndex": 8,
+      "level": "weekly",
+      "title": "[Tổng hợp Debug] Chẩn đoán chuỗi sự cố Linux + Vagrant + Git",
+      "promptMd": "Một học viên báo 3 lỗi liên tiếp: (A) Cron job `/usr/local/bin/job.sh` chạy tay OK nhưng cron không chạy; (B) Sửa `forwarded_port` trong `Vagrantfile` rồi chạy `vagrant up` không thấy port mới; (C) Thêm `*.log` vào `.gitignore` nhưng `app.log` vẫn hiện trong `git status` mỗi lần sửa. Hãy nêu ngắn gọn nguyên nhân gốc và 1 lệnh sửa cho từng lỗi A, B, C.",
+      "hint1": "A liên quan `PATH`/`2>&1`/quyền `+x`; B liên quan `reload`; C liên quan file đã được track trước đó.",
+      "hint2": "Xem lại Ngày 9, 11 và 13.",
+      "solutionMd": "**Lỗi A (Cron):**\n- *Nguyên nhân:* Môi trường `cron` có `PATH` tối giản, script thiếu đường dẫn tuyệt đối hoặc quên `2>&1` nên không thấy lỗi.\n- *Sửa:* Dùng đường dẫn tuyệt đối trong script & crontab, thêm `>> /var/log/job.log 2>&1`.\n\n**Lỗi B (Vagrant):**\n- *Nguyên nhân:* VM đang chạy nên `vagrant up` bỏ qua việc nạp lại cấu hình phần cứng/mạng.\n- *Sửa:* `vagrant reload`\n\n**Lỗi C (Git):**\n- *Nguyên nhân:* `app.log` đã được commit trước khi thêm `*.log` vào `.gitignore`.\n- *Sửa:* `git rm --cached app.log && git commit -m \"chore: untrack app.log\"`",
+      "explanationMd": "Ba lỗi kinh điển nhất của Tuần 2 đều xuất phát từ cơ chế mặc định (minimal PATH của cron, Vagrant bỏ qua config khi VM đã up, và Git vẫn track file đã có trong Index).",
+      "alternativeMd": "Với Vagrant, có thể chạy `vagrant halt && vagrant up` thay cho `vagrant reload`.",
+      "extensionMd": "Ghi lại 3 lỗi này vào sổ tay troubleshooting cá nhân.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích & lệnh sửa chuẩn cho cả A, B, C."
+      ],
+      "verifyMd": "Áp dụng từng lệnh sửa cho ra log cron, port mới trong `vagrant port`, và `git status` không còn báo `app.log`.",
+      "pitfallsMd": "Nhầm `git rm app.log` (xóa luôn file trên đĩa) với `git rm --cached app.log`."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Kết nối các mảnh ghép: OS → VM IaC → Version Control",
+      "scenarioMd": "Bạn vừa học xong Linux, Vagrant và Git trong 2 tuần đầu tiên.",
+      "reflectionMd": "Ba nhóm kỹ năng này phối hợp với nhau như thế nào trong công việc hàng ngày của một kỹ sư DevOps?",
+      "suggestedAnswerMd": "Git lưu trữ toàn bộ mã nguồn ứng dụng, Bash scripts và `Vagrantfile`. Vagrant đọc `Vagrantfile` để dựng nhanh môi trường VM Linux chuẩn xác trên máy local. Kỹ năng Linux (systemd, network, permissions, bash) giúp bạn viết script provision, bảo mật SSH và debug mọi vấn đề phát sinh bên trong server."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Tư duy kiểm chứng (Verify Everything)",
+      "scenarioMd": "Sau khi cấu hình firewall, systemd, SSH hoặc merge conflict, bạn có nên kết luận 'xong rồi' ngay sau khi gõ lệnh cuối không?",
+      "reflectionMd": "Thói quen kiểm chứng nào giúp giảm thiểu lỗi Production?",
+      "suggestedAnswerMd": "Luôn có lệnh verify độc lập sau mỗi thay đổi: `sshd -t` và test login tab mới trước khi đóng SSH; `systemctl is-active` + `ss -tulpn` + `curl` sau khi bật web; `vagrant validate` trước `vagrant up`; `git diff --check` và chạy test sau khi giải quyết conflict."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Để mở rộng Logical Volume `/dev/vg01/lv_web` thêm 10GB VÀ tự động mở rộng luôn filesystem bên trong, bạn dùng lệnh nào?",
+      "payload": {
+        "options": [
+          "lvextend -L 10G /dev/vg01/lv_web",
+          "lvextend -L +10G -r /dev/vg01/lv_web",
+          "vgextend -L +10G /dev/vg01/lv_web",
+          "pvcreate +10G /dev/vg01/lv_web"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`+10G` là cộng thêm 10GB và `-r` (`--resizefs`) tự động resize filesystem (`ext4`/`xfs`).",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "File nào quy định các hệ thống tập tin/phân vùng sẽ được tự động mount mỗi khi Linux khởi động?",
+      "payload": {
+        "options": [
+          "/etc/hosts",
+          "/etc/fstab",
+          "/etc/resolv.conf",
+          "/etc/mtab"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`/etc/fstab` (File Systems Table) lưu cấu hình mount tự động khi boot; luôn kiểm tra bằng `sudo mount -a` sau khi sửa.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Sau khi tạo file `/etc/systemd/system/api.service`, chuỗi lệnh chuẩn để systemd nhận file mới, bật tự chạy khi boot và chạy ngay là gì?",
+      "payload": {
+        "options": [
+          "systemctl restart api",
+          "systemctl daemon-reload && systemctl enable --now api",
+          "systemctl reload api && systemctl start api",
+          "journalctl -u api --start"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Cần `daemon-reload` trước để systemd đọc file unit mới, sau đó `enable --now`.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Đúng hay Sai: Tín hiệu mặc định của lệnh `kill <PID>` (khi không ghi số hiệu signal) là `SIGKILL` (-9).",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Mặc định `kill <PID>` gửi `SIGTERM` (-15) để tiến trình dừng êm.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Biểu thức cron `0 */2 * * *` có nghĩa là gì?",
+      "payload": {
+        "options": [
+          "Chạy mỗi 2 phút một lần",
+          "Chạy vào phút 0 của mỗi 2 giờ (00:00, 02:00, 04:00...)",
+          "Chạy vào ngày mùng 2 hàng tháng",
+          "Chạy lúc 02:00 sáng mỗi ngày"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Trường thứ nhất là phút (`0`), trường thứ hai là giờ (`*/2` = mỗi 2 giờ).",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Khi chạy `ss -tulpn`, bạn thấy service lắng nghe trên `127.0.0.1:5432`. Từ một máy chủ khác trong cùng mạng LAN, kết nối tới cổng `5432` của máy này sẽ bị thế nào?",
+      "payload": {
+        "options": [
+          "Kết nối thành công bình thường",
+          "Bị từ chối (Connection refused) vì service chỉ bind vào giao diện loopback nội bộ",
+          "Tự động chuyển sang cổng 80",
+          "Chỉ kết nối được qua UDP"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Muốn nhận kết nối từ máy khác, service phải bind vào `0.0.0.0` hoặc IP LAN của card mạng và được firewall cho phép.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Trong Bash script, biến đặc biệt nào chứa tổng số lượng tham số dòng lệnh truyền vào script? (Gõ 2 ký tự)",
+      "payload": {
+        "acceptedAnswers": [
+          "$#"
+        ]
+      },
+      "explanationMd": "`$#` trả về số lượng tham số truyền vào script hoặc function.",
+      "type": "fill",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Chọn TẤT CẢ các hành động đúng để bảo mật SSH trên Linux server:",
+      "payload": {
+        "options": [
+          "Tạo khóa ed25519 bằng ssh-keygen và copy bằng ssh-copy-id",
+          "Đặt PermitRootLogin no trong sshd_config",
+          "Đặt PasswordAuthentication no sau khi đã test đăng nhập bằng key thành công",
+          "Đặt quyền chmod 777 ~/.ssh/authorized_keys"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bao giờ đặt `chmod 777` cho `.ssh` hay `authorized_keys`; `sshd` yêu cầu `700` cho `.ssh` và `600` cho `authorized_keys`.",
+      "type": "multi",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Nếu một Bash script có `set -euo pipefail`, điều gì xảy ra khi bạn tham chiếu một biến `$UNDEFINED_VAR` chưa từng được gán giá trị?",
+      "payload": {
+        "options": [
+          "Bash tự coi nó là chuỗi rỗng và chạy tiếp",
+          "Script báo lỗi `unbound variable` và dừng ngay lập tức",
+          "Bash tự động tạo biến đó bằng 0",
+          "Chỉ cảnh báo rồi chạy tiếp"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Cờ `-u` (`nounset`) ép Bash báo lỗi và thoát ngay khi dùng biến chưa khai báo.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Trong `Vagrantfile`, nếu bạn sửa `vb.memory` từ `1024` lên `2048` và sửa script `provision.sh`, bạn nên chạy lệnh nào trên VM đang chạy?",
+      "payload": {
+        "options": [
+          "vagrant up",
+          "vagrant reload --provision",
+          "vagrant suspend",
+          "vagrant validate"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`reload` áp dụng phần cứng/mạng mới, còn `--provision` ép chạy lại provisioner.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Đúng hay Sai: Trong môi trường Multi-VM Vagrantfile, bạn vẫn có thể gõ `vagrant ssh` không cần tên máy nếu bạn muốn vào máy đầu tiên.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai (mặc định). Với Multi-VM, Vagrant bắt buộc phải chỉ định tên VM như `vagrant ssh web01`, trừ khi bạn đánh dấu một máy là `primary: true`.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Ghép mỗi lệnh Vagrant với trạng thái/tác dụng đúng:",
+      "payload": {
+        "pairs": {
+          "vagrant halt": "Tắt nguồn VM nhưng giữ nguyên ổ đĩa",
+          "vagrant suspend": "Lưu trạng thái RAM xuống đĩa để bật lại nhanh",
+          "vagrant destroy -f": "Xóa sạch VM khỏi hypervisor",
+          "vagrant provision": "Chạy lại script cài đặt trên VM đang bật"
+        }
+      },
+      "explanationMd": "Nắm chắc 4 lệnh này giúp kiểm soát hoàn toàn vòng đời VM.",
+      "type": "match",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Trong Git, bạn vừa chạy `git add app.py` nhưng phát hiện chưa muốn đưa `app.py` vào commit sắp tới (nhưng vẫn giữ code đã sửa trong file). Lệnh nào rút file khỏi Staging Area?",
+      "payload": {
+        "options": [
+          "git rm -f app.py",
+          "git restore --staged app.py",
+          "git checkout -- app.py",
+          "git clean -f app.py"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`git restore --staged <file>` (hoặc `git reset HEAD <file>`) chỉ bỏ stage mà không làm mất sửa đổi trong Working Directory.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Bạn đang đứng ở nhánh `feat/api` với 2 file sửa dở chưa commit. Cần gấp sang `main` sửa hotfix, bước đầu tiên an toàn nhất là gì?",
+      "payload": {
+        "options": [
+          "Chạy `git checkout -f main`",
+          "Chạy `git stash push -u -m \"wip api\"`",
+          "Xóa 2 file đi rồi sang `main`",
+          "Chạy `git init` lại"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`git stash push -u` cất tạm cả file sửa dở và file mới tạo để bạn chuyển sang `main` sạch sẽ, sau đó quay lại `git stash pop`.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Sắp xếp đúng thứ tự xử lý khi `git merge feat/db` gặp Merge Conflict ở file `db.conf`:",
+      "payload": {
+        "items": [
+          "Chạy git add db.conf",
+          "Mở db.conf sửa code đúng và xóa các dòng <<<<<<<, =======, >>>>>>>",
+          "Chạy git commit để hoàn tất merge",
+          "Chạy git diff --check để xác nhận không sót marker"
+        ],
+        "correctOrder": [
+          "Mở db.conf sửa code đúng và xóa các dòng <<<<<<<, =======, >>>>>>>",
+          "Chạy git diff --check để xác nhận không sót marker",
+          "Chạy git add db.conf",
+          "Chạy git commit để hoàn tất merge"
+        ]
+      },
+      "explanationMd": "Sửa sạch file → kiểm tra không sót marker → stage file → commit.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "questionMd": "Lệnh nào liệt kê các bước di chuyển gần đây của `HEAD` trên máy local, giúp khôi phục commit bị mất do `detached HEAD`?",
+      "payload": {
+        "options": [
+          "git status",
+          "git reflog",
+          "git blame",
+          "git remote -v"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`git reflog` lưu nhật ký cục bộ mọi thay đổi của `HEAD` và các nhánh.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 17,
+      "questionMd": "Đúng hay Sai: Trên RHEL/Rocky Linux, lệnh `dnf install -y nginx` thuộc nhóm quản lý gói `.deb`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. `dnf`/`yum` quản lý gói `.rpm` (trên RHEL/Rocky/AlmaLinux); `apt`/`dpkg` quản lý gói `.deb` (trên Ubuntu/Debian).",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 18,
+      "questionMd": "Trong `Vagrantfile`, để tạo một mạng nội bộ giữa host và các VM với địa chỉ IP cố định `192.168.56.10`, ta viết `config.vm.network \"______\", ip: \"192.168.56.10\"`.",
+      "payload": {
+        "acceptedAnswers": [
+          "private_network"
+        ]
+      },
+      "explanationMd": "`private_network` tạo giao diện Host-Only giao tiếp nội bộ giữa các VM và máy host.",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "LVM Pipeline 4 bước",
+      "back": "pvcreate (Physical Volume) -> vgcreate (Volume Group) -> lvcreate (Logical Volume) -> mkfs & mount (mở rộng: lvextend -r)."
+    },
+    {
+      "front": "Systemd Troubleshooting 3 lệnh",
+      "back": "systemctl status <svc>, journalctl -u <svc> -n 50 --no-pager, ss -tulpn."
+    },
+    {
+      "front": "Vagrant: reload vs provision",
+      "back": "reload khởi động lại VM áp dụng cấu hình phần cứng/mạng mới; provision chạy lại script cài đặt (thêm --provision nếu dùng chung với reload)."
+    },
+    {
+      "front": "Git: Stash & Reflog",
+      "back": "git stash push -u (cất tạm việc dở); git reflog (cứu commit khi detached HEAD hoặc reset nhầm)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Hãy mô tả cách bạn thiết kế môi trường lab local cho một hệ thống gồm Web + DB có thể chia sẻ cho cả nhóm qua Git.",
+      "sampleAnswer": "Tạo repo Git chứa `Vagrantfile` Multi-VM (`db01`, `web01` trong dải `private_network`), thư mục `scripts/` chứa các shell provisioner viết idempotent (`set -euo pipefail`, kiểm tra trước khi cài/tạo), và `.gitignore` loại trừ `.vagrant/`, `*.log`, `.env`. Nhờ đó ai cũng chỉ cần `git clone && vagrant up` là có cùng môi trường Linux giống nhau."
+    },
+    {
+      "question": "Nếu một service trên Linux tự nhiên bị chết và không truy cập được qua mạng, bạn kiểm tra theo trình tự nào?",
+      "sampleAnswer": "Kiểm tra `systemctl status <svc>` và `journalctl -u <svc>` để xem lý do crash; kiểm tra tài nguyên (`df -h`, `free -h`, `dmesg` xem có OOM không); kiểm tra cổng nghe bằng `ss -tulpn`; kiểm tra `curl localhost:<port>` và tường lửa `ufw`/`firewall-cmd`."
+    }
+  ],
+  "resources": [
+    {
+      "title": "Tổng hợp Module 2-4 (Ngày 8-13)",
+      "sourcePath": "Lesson 2/Linux",
+      "resourceType": "doc"
+    }
+  ]
+}

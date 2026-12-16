@@ -1,0 +1,582 @@
+{
+  "dayNumber": 67,
+  "moduleCode": "M16",
+  "title": "Capstone (4/6): Triển khai Microservices & DB lên EKS bằng Helmfile (Ingress, PV/PVC, Probes, RBAC)",
+  "type": "capstone",
+  "week": 10,
+  "durationMinutes": 300,
+  "objectives": [
+    "Hoàn thiện bộ **Helmfile** (`helmfile.yaml`) triển khai đồng bộ toàn bộ tầng ứng dụng Capstone lên EKS: `aws-load-balancer-controller` (hoặc `ingress-nginx`), `redis` (PVC bền vững), `shop-api` và `shop-web`",
+    "Cấu hình kết nối an toàn từ EKS tới **AWS RDS** (ExternalName Service / ConfigMap + Secret) và **Redis** (StatefulSet + PV/PVC)",
+    "Áp dụng đầy đủ chuẩn Production Kubernetes: `startupProbe`/`readinessProbe`/`livenessProbe`, `HPA`, `PDB`, `RBAC`, `NetworkPolicy` và `securityContext` non-root",
+    "Kiểm chứng Helm Charts của Capstone (`shop-api` & `shop-web`) bằng `alpine/helm:3.16.2` trong Docker"
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 64–66 (Hạ tầng EKS/RDS, Ansible, ECR Images)",
+    "Kubernetes & Helmfile (M12)"
+  ],
+  "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud:** Khi chạy `helmfile sync` tạo `Ingress` (`alb` hoặc `LoadBalancer`) và `PVC` (`ebs`), AWS tạo ALB (~$0.0225/h) và EBS (~$0.08/GB/tháng). Luôn chạy `kubectl delete ingress,svc,pvc` trước khi `terraform destroy` ở bước dọn dẹp!",
+  "theoryMd": "## Mục tiêu Ngày 67 (Capstone 4/6): Production Kubernetes Orchestration\n\n```mermaid\nflowchart TB\n  ALB[\"Ingress (ALB / NGINX)\"] --> Web[\"shop-web (React Nginx non-root)\"]\n  ALB -->|\"/api/*\"| API[\"shop-api (HPA + PDB + RBAC)\"]\n  API -->|\"TCP 5432\"| RDS[(\"AWS RDS PostgreSQL (Private Subnet)\")]\n  API -->|\"TCP 6379 (NetworkPolicy)\"| Redis[\"Redis StatefulSet + PVC (gp3)\"]\n```\n\n### Checklist nghiệm thu Ngày 67 (4/6)\n- [ ] `helmfile.yaml` quản lý đồng bộ: `ingress`, `redis`, `shop-api`, `shop-web` với `helmDefaults: { atomic: true, wait: true, timeout: 300 }`.\n- [ ] Mọi Deployment đều có `requests/limits`, `readinessProbe`, `livenessProbe`, `securityContext` (`runAsNonRoot: true`, `allowPrivilegeEscalation: false`).\n- [ ] Có `RBAC` (`ServiceAccount` + `Role`) cho `shop-api-sa`, `HPA`, `PDB`, và `NetworkPolicy`.\n- [ ] Kết nối RDS qua `Secret` (không hardcode mật khẩu DB trong `values.yaml`!).",
+  "walkthroughMd": "## Kiến trúc mẫu từng bước: `helmfile.yaml` & Kết nối RDS/Redis\n\n### Bước 1: `deploy/k8s/helmfile.yaml`\n```yaml\nhelmDefaults:\n  atomic: true\n  wait: true\n  timeout: 300\n  cleanupOnFail: true\n\nrepositories:\n  - name: bitnami\n    url: https://charts.bitnami.com/bitnami\n\nreleases:\n  - name: redis\n    namespace: shop-prod\n    createNamespace: true\n    chart: bitnami/redis\n    version: 19.6.0\n    values:\n      - architecture: standalone\n        master:\n          persistence:\n            enabled: true\n            size: 5Gi\n        metrics:\n          enabled: true\n\n  - name: shop-api\n    namespace: shop-prod\n    needs: [\"shop-prod/redis\"]\n    chart: ./charts/shop-api\n    values:\n      - ./tf-outputs.yaml\n      - ./values/shop-api-prod.yaml\n\n  - name: shop-web\n    namespace: shop-prod\n    needs: [\"shop-prod/shop-api\"]\n    chart: ./charts/shop-web\n    values:\n      - ./tf-outputs.yaml\n```\n\n### Bước 2: Kiểm chứng Helm Chart trong Docker (0đ)\n```bash\ndocker run --rm -v \"$(pwd)/charts/shop-api:/chart\" alpine/helm:3.16.2 lint /chart\ndocker run --rm -v \"$(pwd)/charts/shop-api:/chart\" alpine/helm:3.16.2 template shop-api /chart\n```",
+  "summaryMd": "- Đã hoàn thành tầng điều phối **Kubernetes/EKS bằng Helmfile** cho toàn bộ Capstone (`redis` + `shop-api` + `shop-web` + Ingress).\n- Đã tích hợp đầy đủ **Probes, Resources, HPA, PDB, RBAC, NetworkPolicy** và kết nối bảo mật tới **AWS RDS** qua Secret.",
+  "nextDayNoteMd": "Ngày mai (Ngày 68 — Capstone 5/6), chúng ta thiết lập **Prometheus, Grafana, Alertmanager** (`ServiceMonitor`, `PrometheusRule`, `AlertmanagerConfig`) và script **Python/Boto3** tự động backup & cảnh báo.",
+  "lab": {
+    "title": "Lab Capstone-04: Hoàn thiện Bộ Helm Chart + RBAC + Probes + NetworkPolicy & Kiểm chứng `helm lint`",
+    "objectiveMd": "Xây dựng đầy đủ bộ templates trong `./charts/shop-api` (`deployment.yaml`, `service.yaml`, `ingress.yaml`, `hpa.yaml`, `pdb.yaml`, `rbac.yaml`, `networkpolicy.yaml`), kiểm chứng `helm lint` và `helm template` qua `alpine/helm:3.16.2` trong Docker.",
+    "requirementsMd": "1. `templates/rbac.yaml`: tạo `ServiceAccount` `shop-api-sa`, `Role` chỉ đọc `configmaps`, `RoleBinding`.\n2. `templates/deployment.yaml`: gắn `serviceAccountName`, `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `readinessProbe`, `livenessProbe`, `resources`, và `envFrom` trỏ tới Secret `rds-credentials` (tạo sẵn ngoài Helm, không lưu trong Git!).\n3. `templates/ingress.yaml`: định tuyến `/api` tới `shop-api:80` và `/` tới `shop-web:80`.\n4. Chạy `helm lint` và `helm template` kiểm chứng thành công trong Docker.",
+    "verifyMd": "- `helm lint /chart` trả về `0 chart(s) failed`.\n- `helm template` render đủ 6 Kubernetes kinds không lỗi YAML.",
+    "solutionMd": "```yaml\n# charts/shop-api/templates/rbac.yaml\napiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: {{ .Release.Name }}-sa\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: {{ .Release.Name }}-cm-reader\nrules:\n  - apiGroups: [\"\"]\n    resources: [\"configmaps\"]\n    verbs: [\"get\", \"list\"]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: {{ .Release.Name }}-cm-binding\nsubjects:\n  - kind: ServiceAccount\n    name: {{ .Release.Name }}-sa\nroleRef:\n  kind: Role\n  name: {{ .Release.Name }}-cm-reader\n  apiGroup: rbac.authorization.k8s.io\n```\n```yaml\n# charts/shop-api/templates/ingress.yaml\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: capstone-ingress\n  annotations:\n    alb.ingress.kubernetes.io/scheme: internet-facing\n    alb.ingress.kubernetes.io/target-type: ip\nspec:\n  ingressClassName: {{ .Values.ingress.className | default \"alb\" }}\n  rules:\n    - http:\n        paths:\n          - path: /api\n            pathType: Prefix\n            backend:\n              service:\n                name: {{ .Release.Name }}\n                port: { name: http }\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: shop-web\n                port: { name: http }\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Truyền mật khẩu AWS RDS vào EKS an toàn (không lưu vào `values.yaml`)",
+      "promptMd": "Không được ghi mật khẩu RDS vào `values.yaml` hay `tf-outputs.yaml` trên Git. Viết lệnh `kubectl create secret generic rds-credentials` trong namespace `shop-prod` (chứa `DB_HOST`, `DB_USER`, `DB_PASS`), và viết đoạn `envFrom` trong `deployment.yaml` để nạp vào `shop-api`.",
+      "criteria": [
+        "Tạo Secret ở đúng namespace `shop-prod`.",
+        "Nạp bằng `envFrom: [{ secretRef: { name: rds-credentials } }]`."
+      ],
+      "hint1": "Dùng `--dry-run=client -o yaml | kubectl apply -f -` để lệnh tạo Secret chạy lại được nhiều lần (idempotent).",
+      "hint2": "Trên Production thật có thể dùng **External Secrets Operator** đồng bộ trực tiếp từ AWS Secrets Manager!",
+      "solutionMd": "```bash\nkubectl create secret generic rds-credentials -n shop-prod \\\n  --from-literal=DB_HOST=\"capstone-pg.xxx.ap-southeast-1.rds.amazonaws.com\" \\\n  --from-literal=DB_USER=\"shopadmin\" \\\n  --from-literal=DB_PASS=\"$DB_PASS\" \\\n  --dry-run=client -o yaml | kubectl apply -f -\n```\n```yaml\n# Trong templates/deployment.yaml:\nenvFrom:\n  - secretRef:\n      name: rds-credentials\n```",
+      "explanationMd": "Tách `rds-credentials` ra khỏi Helm values giúp repository Git hoàn toàn sạch bóng mật khẩu thật.",
+      "verifyMd": "`kubectl get secret rds-credentials -n shop-prod` tồn tại; `kubectl exec` thấy `DB_HOST` trong env.",
+      "pitfallsMd": "Quên `--dry-run=client -o yaml | kubectl apply -f -` khiến chạy lại script bị lỗi `secrets \"rds-credentials\" already exists`.",
+      "alternativeMd": "Dùng **External Secrets Operator (ESO)** + IRSA tự động kéo secret từ AWS Secrets Manager.",
+      "extensionMd": "Thêm `DB_NAME=shopdb` vào ConfigMap `shop-api-cfg`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Cấu hình `Service` kiểu `ExternalName` trỏ tên nội bộ `postgres-db` tới AWS RDS",
+      "promptMd": "Trong `shop-api`, cấu hình mặc định của code là kết nối host `postgres-db:5432` (tên service trong Kubernetes Dev/Minikube). Khi lên EKS dùng AWS RDS ở ngoài cluster, ta có thể tạo một Service kiểu `ExternalName` tên `postgres-db` trỏ sang endpoint RDS mà không cần sửa code! Viết manifest `Service` đó.",
+      "criteria": [
+        "Đúng `type: ExternalName` và `externalName: <rds-endpoint>`."
+      ],
+      "hint1": "Service `ExternalName` tạo một bản ghi CNAME trong CoreDNS của Kubernetes.",
+      "hint2": "Không khai báo `selector` hay `ports` cho `ExternalName` Service.",
+      "solutionMd": "```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: postgres-db\n  namespace: shop-prod\nspec:\n  type: ExternalName\n  externalName: capstone-pg.abcdef123456.ap-southeast-1.rds.amazonaws.com\n```",
+      "explanationMd": "`ExternalName` giúp mã nguồn ứng dụng giữ nguyên chuỗi kết nối `postgres-db:5432` trên cả Minikube (StatefulSet Postgres) lẫn EKS (AWS RDS).",
+      "verifyMd": "Chạy `nslookup postgres-db.shop-prod.svc.cluster.local` trong Pod trả về CNAME của AWS RDS.",
+      "pitfallsMd": "Gắn `selector` vào `ExternalName` Service (không hợp lệ).",
+      "alternativeMd": "Truyền thẳng `DB_HOST` qua ConfigMap/Secret.",
+      "extensionMd": "Kết hợp `helmfile` môi trường `dev` dùng Bitnami PostgreSQL chart, môi trường `prod` dùng `ExternalName` trỏ AWS RDS.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Cấu hình PVC `gp3` cho Redis StatefulSet trên EKS",
+      "promptMd": "Trong `helmfile.yaml` của Capstone, để Redis lưu cache/session bền vững trên ổ đĩa AWS EBS `gp3` dung lượng `5Gi` và chỉ dùng 1 Pod (`standalone`), viết đoạn `values` cho chart `bitnami/redis`.",
+      "criteria": [
+        "Khai báo đúng `master.persistence.enabled: true`, `storageClass: gp3`, `size: 5Gi`."
+      ],
+      "hint1": "Trên EKS cần có sẵn add-on `aws-ebs-csi-driver` và `StorageClass` tên `gp3`.",
+      "hint2": "Bật luôn `metrics.enabled: true` để Ngày 68 Prometheus scrape `redis_exporter`.",
+      "solutionMd": "```yaml\narchitecture: standalone\nauth:\n  enabled: true\n  existingSecret: redis-auth\nmaster:\n  persistence:\n    enabled: true\n    storageClass: gp3\n    size: 5Gi\nmetrics:\n  enabled: true\n```",
+      "explanationMd": "Dùng `existingSecret` cho Redis auth và `gp3` storageClass cho hiệu năng IOPS tốt với giá rẻ hơn `gp2` ~20%.",
+      "verifyMd": "`kubectl get pvc -n shop-prod` hiển thị `redis-data-redis-master-0` ở trạng thái `Bound`.",
+      "pitfallsMd": "Quên cài `aws-ebs-csi-driver` trên EKS khiến PVC kẹt `Pending` mãi.",
+      "alternativeMd": "Trên Production quy mô lớn, chuyển sang **AWS ElastiCache for Redis** (Managed).",
+      "extensionMd": "Đặt `reclaimPolicy: Retain` cho StorageClass `gp3-retain`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Viết `NetworkPolicy` hoàn chỉnh cho Namespace `shop-prod` Capstone",
+      "promptMd": "Trong namespace `shop-prod`, áp dụng mô hình Zero-Trust:\n1. `default-deny-ingress` chặn mọi luồng vào mặc định.\n2. `shop-web` nhận port `8080` từ Ingress Controller (`ingress-nginx` hoặc ALB).\n3. `shop-api` nhận port `8080` từ Ingress/ALB và từ namespace `monitoring` (cho Prometheus scrape `/metrics`).\n4. `redis` nhận port `6379` từ `shop-api` và port `9121` từ namespace `monitoring`.\nViết đủ 4 `NetworkPolicy` YAML.",
+      "criteria": [
+        "Đủ 4 policy rõ ràng, mở đủ port `8080`, `6379`, và `9121` cho `monitoring`."
+      ],
+      "hint1": "Dùng `namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }` để cho phép Prometheus scrape.",
+      "hint2": "Chú ý: nếu dùng AWS ALB (`target-type: ip`), traffic đi từ ALB IP trong VPC vào thẳng Pod nên `allow-alb` có thể cần mở từ CIDR VPC hoặc theo thiết kế CNI.",
+      "solutionMd": "```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: { name: default-deny-ingress, namespace: shop-prod }\nspec: { podSelector: {}, policyTypes: [\"Ingress\"] }\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: { name: allow-to-shop-api, namespace: shop-prod }\nspec:\n  podSelector: { matchLabels: { app: shop-api } }\n  ingress:\n    - ports: [{ protocol: TCP, port: 8080 }]\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: { name: allow-to-redis, namespace: shop-prod }\nspec:\n  podSelector: { matchLabels: { app.kubernetes.io/name: redis } }\n  ingress:\n    - from: [{ podSelector: { matchLabels: { app: shop-api } } }]\n      ports: [{ protocol: TCP, port: 6379 }]\n    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } } }]\n      ports: [{ protocol: TCP, port: 9121 }]\n```",
+      "explanationMd": "Thiết kế sẵn rule mở port `9121` cho namespace `monitoring` giúp Ngày 68 cài Prometheus không bị lỗi timeout.",
+      "verifyMd": "`kubectl apply --dry-run=client` hợp lệ.",
+      "pitfallsMd": "Mở port `6379` cho `0.0.0.0/0` hoặc quên mở port `9121` cho `monitoring`.",
+      "alternativeMd": "Tương tự, đặt `allow-to-shop-web` chỉ nhận port `8080` từ Ingress Controller.",
+      "extensionMd": "Thêm Egress policy giới hạn `shop-api` chỉ được gọi DNS (53), Redis (6379) và RDS VPC CIDR (5432).",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Cấu hình `Ingress` định tuyến `/api` → `shop-api` và `/` → `shop-web`",
+      "promptMd": "Trong Capstone, cả Frontend (`shop-web`) và Backend (`shop-api`) dùng chung 1 tên miền `shop.capstone.com`. Lưu ý: `shop-api` chỉ lắng nghe `/health`, `/users`, `/orders` (không có tiền tố `/api` trong code Express!). Nếu dùng `ingress-nginx`, làm sao để client gọi `https://shop.capstone.com/api/orders` thì `shop-api` nhận được `/orders`?",
+      "criteria": [
+        "Dùng annotation `nginx.ingress.kubernetes.io/rewrite-target: /$2` với regex path `/api(/|$)(.*)` (hoặc giải thích cấu hình rewrite)."
+      ],
+      "hint1": "NGINX Ingress hỗ trợ `use-regex: \"true\"` và `rewrite-target: /$2`.",
+      "hint2": "Nếu dùng AWS ALB không hỗ trợ rewrite path, cần cấu hình app lắng nghe sẵn dưới `/api` hoặc dùng domain riêng `api.shop.capstone.com`!",
+      "solutionMd": "**Với NGINX Ingress (`rewrite-target`):**\n```yaml\nmetadata:\n  annotations:\n    nginx.ingress.kubernetes.io/use-regex: \"true\"\n    nginx.ingress.kubernetes.io/rewrite-target: /$2\nspec:\n  ingressClassName: nginx\n  rules:\n    - host: shop.capstone.com\n      http:\n        paths:\n          - path: /api(/|$)(.*)\n            pathType: ImplementationSpecific\n            backend:\n              service: { name: shop-api, port: { name: http } }\n          - path: /()(.*)\n            pathType: ImplementationSpecific\n            backend:\n              service: { name: shop-web, port: { name: http } }\n```\n*(Lưu ý: Nếu dùng AWS ALB thuần vốn không có rewrite path, giải pháp sạch nhất là tách 2 subdomain `shop.capstone.com` và `api.capstone.com`!).*",
+      "explanationMd": "Hiểu sự khác nhau về path rewrite giữa NGINX Ingress và AWS ALB giúp tránh lỗi `404 Not Found` khi ghép Frontend và Backend.",
+      "verifyMd": "Gọi `curl http://shop.capstone.com/api/health` trả về `{\"status\":\"ok\"}` từ `shop-api`.",
+      "pitfallsMd": "Dùng `rewrite-target: /` (thiếu `/$2`) làm mọi đường dẫn `/api/orders` đều bị cắt cụt thành `/`!",
+      "alternativeMd": "Tách 2 host `shop.capstone.com` (Frontend) và `api.capstone.com` (Backend) — hoạt động giống nhau trên cả NGINX và AWS ALB.",
+      "extensionMd": "Thêm TLS Secret HTTPS cho cả 2 domain.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Cấu hình `InitContainer` kiểm tra DB sẵn sàng trước khi `shop-api` Boot",
+      "promptMd": "Khi `shop-api` khởi động lần đầu cùng lúc với Redis/DB, để tránh Pod bị `CrashLoopBackOff` nhiều lần trước khi `redis-master:6379` sẵn sàng, viết một `initContainers` nhẹ dùng `busybox:1.36` chờ TCP port `6379` của `redis-master` mở thành công rồi mới cho container chính `shop-api` khởi chạy.",
+      "criteria": [
+        "Dùng `initContainers:` với vòng lặp `until nc -z redis-master 6379; do sleep 2; done`."
+      ],
+      "hint1": "`initContainers` luôn chạy tuần tự và hoàn thành (`exit 0`) trước khi bất kỳ container nào trong `containers:` bắt đầu.",
+      "hint2": "Bọc `nc -z` trong vòng `until ...; do echo waiting; sleep 2; done`.",
+      "solutionMd": "```yaml\ninitContainers:\n  - name: wait-for-redis\n    image: busybox:1.36\n    command: ['sh', '-c', 'until nc -z redis-master 6379; do echo waiting for redis; sleep 2; done']\n```",
+      "explanationMd": "Dùng `initContainer` chờ dependency giúp giảm số lần `RESTARTS` giả lúc mới dựng stack từ đầu.",
+      "verifyMd": "`kubectl get pods` thấy trạng thái `Init:0/1` trong vài giây rồi chuyển sang `Running` với `RESTARTS: 0`.",
+      "pitfallsMd": "Đặt `initContainer` chạy vòng lặp vô tận không có `readinessProbe`/alert nếu Redis thực sự bị cấu hình sai tên service.",
+      "alternativeMd": "Viết logic retry kết nối ngay trong code ứng dụng (tốt hơn nữa cho Runtime nếu Redis restart giữa chừng).",
+      "extensionMd": "Thêm tương tự `nc -z postgres-db 5432` vào `initContainer`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế `HPA` + `RollingUpdate` + `PreStop Hook` cho Zero-Downtime 100%",
+      "promptMd": "Khi Kubernetes tắt bớt Pod (do Rolling Update hoặc HPA scale-in), `kube-proxy` mất 1–2 giây để cập nhật bảng `iptables` trên các Node; trong 1–2 giây đó request mới vẫn có thể bay vào Pod sắp tắt gây lỗi `502`. Viết cấu hình `lifecycle.preStop` + `terminationGracePeriodSeconds` + `rollingUpdate` cho `shop-api` để đạt Zero-Downtime tuyệt đối.",
+      "criteria": [
+        "Có `preStop: { exec: { command: [\"sh\", \"-c\", \"sleep 5\"] } }`.",
+        "Có `terminationGracePeriodSeconds: 30` và `maxUnavailable: 0`."
+      ],
+      "hint1": "Khi xóa Pod, K8s gửi đồng thời tín hiệu `SIGTERM` tới Pod và gỡ IP khỏi Endpoints. `preStop` `sleep 5` giữ container sống thêm 5 giây để `kube-proxy`/ALB kịp ngừng gửi request mới và xử lý nốt request cũ!",
+      "hint2": "Đặt `terminationGracePeriodSeconds` lớn hơn thời gian `preStop` + thời gian xử lý request dài nhất.",
+      "solutionMd": "```yaml\nspec:\n  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n      maxUnavailable: 0\n      maxSurge: 1\n  template:\n    spec:\n      terminationGracePeriodSeconds: 30\n      containers:\n        - name: api\n          lifecycle:\n            preStop:\n              exec:\n                command: [\"sh\", \"-c\", \"sleep 5\"]\n```",
+      "explanationMd": "Đây là kỹ thuật nâng cao chuẩn SRE giúp loại bỏ hoàn toàn các lỗi `502 Bad Gateway` thoáng qua trong lúc Rolling Update dưới tải cao.",
+      "verifyMd": "Chạy stress test liên tục trong lúc `kubectl rollout restart deploy/shop-api` đạt 0% lỗi 5xx.",
+      "pitfallsMd": "Đặt `sleep 40` trong `preStop` trong khi `terminationGracePeriodSeconds` mặc định là `30` → bị Kubernetes gửi `SIGKILL` giết cưỡng bức ở giây 30!",
+      "alternativeMd": "Xử lý trực tiếp tín hiệu `SIGTERM` trong code Node.js (`process.on('SIGTERM', () => server.close(...))`).",
+      "extensionMd": "Kiểm nghiệm thực tế ở Ngày 69 (Stress Test trong lúc Rolling Update!).",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Xây dựng Umbrella/Meta Helmfile cho Toàn bộ Capstone (`infra` + `apps`)",
+      "promptMd": "Viết `helmfile.yaml` hoàn chỉnh cho Capstone kết nối cả 3 lớp theo đúng thứ tự phụ thuộc: (1) `ingress-nginx` (hoặc ALB Controller), (2) `redis`, (3) `shop-api` và `shop-web`, (4) `prom-stack` (chuẩn bị cho Ngày 68), sử dụng `helmDefaults` và file `tf-outputs.yaml` từ Ngày 64.",
+      "criteria": [
+        "Khai báo đủ `repositories`, `helmDefaults`, và `releases` với `needs:` hợp lý."
+      ],
+      "hint1": "Đặt `createNamespace: true` cho các namespace `ingress-nginx`, `shop-prod`, `monitoring`.",
+      "hint2": "Truyền `values: [./tf-outputs.yaml, ./values/shop-api-prod.yaml]` cho `shop-api`.",
+      "solutionMd": "```yaml\nhelmDefaults:\n  atomic: true\n  wait: true\n  timeout: 300\n  cleanupOnFail: true\n\nrepositories:\n  - name: ingress-nginx\n    url: https://kubernetes.github.io/ingress-nginx\n  - name: bitnami\n    url: https://charts.bitnami.com/bitnami\n\nreleases:\n  - name: ingress-nginx\n    namespace: ingress-nginx\n    createNamespace: true\n    chart: ingress-nginx/ingress-nginx\n    version: 4.11.0\n\n  - name: redis\n    namespace: shop-prod\n    createNamespace: true\n    chart: bitnami/redis\n    version: 19.6.0\n    values: [./values/redis-prod.yaml]\n\n  - name: shop-api\n    namespace: shop-prod\n    needs: [\"shop-prod/redis\"]\n    chart: ./charts/shop-api\n    values: [./tf-outputs.yaml, ./values/shop-api-prod.yaml]\n\n  - name: shop-web\n    namespace: shop-prod\n    needs: [\"shop-prod/shop-api\"]\n    chart: ./charts/shop-web\n    values: [./tf-outputs.yaml]\n```",
+      "explanationMd": "Chỉ một file `helmfile.yaml` điều phối toàn bộ hệ sinh thái microservices + infra charts trên EKS.",
+      "verifyMd": "`helmfile lint` và `helmfile template` không báo lỗi.",
+      "pitfallsMd": "Đặt `needs:` trỏ sai định dạng (phải là `<namespace>/<release-name>`).",
+      "alternativeMd": "Tách `helmfile.d/01-infra.yaml` và `helmfile.d/02-apps.yaml` cho dự án lớn.",
+      "extensionMd": "Thêm `prom-stack` vào `helmfile.yaml` ở Ngày 68.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Pod `shop-api` không đọc được biến môi trường từ Secret `rds-credentials`",
+      "promptMd": "Sau khi `helmfile sync`, Pod `shop-api` báo `CrashLoopBackOff`: `Error: DB_HOST is undefined`. Chạy `kubectl get secret rds-credentials -A` thấy Secret đang nằm ở namespace `default`, còn `shop-api` chạy ở `shop-prod`! Giải thích và sửa.",
+      "criteria": [
+        "Xác định đúng lỗi lệch Namespace của Secret và nêu lệnh tạo lại ở `shop-prod`."
+      ],
+      "hint1": "Secret và ConfigMap trong Kubernetes là tài nguyên **namespaced** — không dùng xuyên namespace được.",
+      "hint2": "Tạo lại Secret với `-n shop-prod`.",
+      "solutionMd": "**Nguyên nhân:** Secret `rds-credentials` được tạo ở namespace `default` (do quên cờ `-n shop-prod`), nên Pod ở `shop-prod` không tìm thấy.\n\n**Cách sửa:** Tạo Secret trong đúng namespace `shop-prod` (`kubectl create secret generic rds-credentials -n shop-prod ...`) và khởi động lại Deployment (`kubectl rollout restart deploy/shop-api -n shop-prod`).",
+      "explanationMd": "Luôn kiểm tra namespace khi tạo Secret/ConfigMap thủ công hoặc qua script.",
+      "verifyMd": "`kubectl get secret rds-credentials -n shop-prod` tồn tại và Pod chuyển sang `Running`.",
+      "pitfallsMd": "Quên `-n shop-prod` khi chạy lệnh `kubectl` (dù context mặc định đang trỏ `default`).",
+      "alternativeMd": "Dùng External Secrets Operator tự đồng bộ Secret vào đúng namespace `shop-prod`.",
+      "extensionMd": "Kiểm tra `kubectl describe pod <pod> -n shop-prod` để thấy rõ thông báo lỗi thiếu Secret.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Ingress trả `404 Not Found` khi gọi `/api/orders` vào `shop-api`",
+      "promptMd": "Frontend gọi `https://shop.capstone.com/api/orders` qua NGINX Ingress, nhưng backend `shop-api` log báo `Cannot GET /api/orders` (404)! Thực tế `shop-api` chỉ định nghĩa route `/orders` chứ không có tiền tố `/api`. Sửa Ingress thế nào?",
+      "criteria": [
+        "Thêm annotation `nginx.ingress.kubernetes.io/rewrite-target: /$2` và path `/api(/|$)(.*)`."
+      ],
+      "hint1": "NGINX Ingress mặc định giữ nguyên đường dẫn gốc `/api/orders` khi chuyển về Service backend.",
+      "hint2": "Dùng capture group `($2)` để cắt bỏ `/api` và giữ lại `/orders`.",
+      "solutionMd": "**Nguyên nhân:** NGINX Ingress chuyển nguyên path `/api/orders` vào `shop-api`, trong khi Express chỉ lắng nghe `/orders`.\n\n**Cách sửa:** Thêm annotations `use-regex: \"true\"` + `rewrite-target: /$2` và sửa path thành `/api(/|$)(.*)` với `pathType: ImplementationSpecific` (như Bài 5).",
+      "explanationMd": "Path rewriting ở Ingress giúp tách biệt cấu trúc URL công khai và route nội bộ của từng microservice.",
+      "verifyMd": "`curl http://shop.capstone.com/api/orders` trả về HTTP 200 từ `shop-api`.",
+      "pitfallsMd": "Đặt `rewrite-target: /` (thiếu `/$2`) khiến `/api/orders` biến thành `/`!",
+      "alternativeMd": "Hoặc gắn prefix `/api` trong Express (`app.use('/api', router)`).",
+      "extensionMd": "Kiểm tra logs của `ingress-nginx-controller` để xem URL sau rewrite.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Đang dùng `helmfile sync` triển khai Capstone lên EKS thì một Node bị hết RAM",
+      "promptMd": "Khi chạy `helmfile sync` cài đồng loạt `redis`, `shop-api`, `shop-web` lên EKS Node Group `t3.small` (2GB RAM/node), 2 Pod mới bị `Pending` (`Insufficient memory`). Bạn xử lý nhanh như thế nào để hoàn tất triển khai mà vẫn tối ưu chi phí?",
+      "criteria": [
+        "Kiểm tra `kubectl describe pod` + `kubectl describe node` (Allocatable vs Requests).",
+        "Đề xuất tinh chỉnh `resources.requests` hợp lý hoặc scale Node Group `desired_size` / bật Cluster Autoscaler."
+      ],
+      "hint1": "Trên `t3.small` (2GB RAM), hệ điều hành + `kubelet` + `aws-node` + `coredns` đã chiếm ~500MB, chỉ còn ~1.4GB cho Pods!",
+      "hint2": "Nếu đặt `requests.memory: 512Mi` quá cao cho một app Node.js nhẹ thực tế chỉ ăn 80MB, bạn đang lãng phí khả năng nhồi Pod!",
+      "solutionMd": "1. **Kiểm tra thực tế:** Chạy `kubectl describe node` xem bảng *Allocated resources* và `kubectl top pods` xem mức RAM dùng thật.\n2. **Tối ưu `requests`:** Điều chỉnh `resources.requests.memory` về mức thực tế (vd `128Mi` cho `shop-api`, `64Mi` cho `shop-web` thay vì xin thừa `512Mi`).\n3. **Scale Node khi cần:** Nếu thật sự thiếu RAM (đặc biệt khi cài thêm `kube-prometheus-stack` ở Ngày 68 cần ~1.5GB RAM), nâng Node Group lên `t3.medium` (4GB RAM) hoặc tăng `desired_size` lên `3` / bật **Cluster Autoscaler / Karpenter**.",
+      "explanationMd": "Đo đạc thực tế trước khi nâng cấp phần cứng giúp tiết kiệm chi phí Cloud đáng kể.",
+      "verifyMd": "Tất cả Pod thoát `Pending` và chuyển sang `Running`.",
+      "pitfallsMd": "Xóa bỏ hoàn toàn `resources.requests` để nhồi Pod bừa bãi (dẫn đến OOMKill toàn Node!).",
+      "alternativeMd": "Dùng **Vertical Pod Autoscaler (VPA)** ở chế độ `Off` (Recommendation) để gợi ý chính xác `requests` tối ưu.",
+      "extensionMd": "Kiểm tra RAM còn trống trên Minikube/EKS trước khi cài `kube-prometheus-stack` ở Ngày 68.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Capstone Checkpoint (Ngày 67): Kiểm chứng Toàn bộ Helm Charts Capstone bằng Docker",
+      "promptMd": "Viết script `verify_capstone_d67.sh` kiểm tra bộ Helm Chart `./charts/shop-api` (đủ `deployment.yaml`, `service.yaml`, `ingress.yaml`, `hpa.yaml`, `rbac.yaml`, `networkpolicy.yaml`) bằng container `alpine/helm:3.16.2`: chạy `helm lint`, `helm template` và xác minh output chứa đủ các thành phần Production (`ServiceAccount`, `Role`, `HorizontalPodAutoscaler`, `NetworkPolicy`, `preStop`, `readinessProbe`). Chạy kiểm chứng thật!",
+      "criteria": [
+        "Chạy `helm lint` 0 lỗi.",
+        "Xác nhận đủ các resource bảo mật/HA trong output render."
+      ],
+      "hint1": "Dùng `docker run --rm -v \"$(pwd)/charts/shop-api:/chart\" alpine/helm:3.16.2 ...`.",
+      "hint2": "Kiểm tra từng từ khóa bằng `grep -q`.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\nCHART=\"$(pwd)/charts/shop-api\"\ndocker run --rm -v \"$CHART:/chart\" alpine/helm:3.16.2 lint /chart\nOUT=$(docker run --rm -v \"$CHART:/chart\" alpine/helm:3.16.2 template shop-api /chart)\nfor pat in \"kind: ServiceAccount\" \"kind: Role\" \"kind: Ingress\" \"kind: HorizontalPodAutoscaler\" \"preStop:\" \"readinessProbe:\"; do\n  echo \"$OUT\" | grep -q \"$pat\" || { echo \"MISSING: $pat\"; exit 1; }\ndone\necho \"CAPSTONE DAY 67 HELM CHARTS VERIFIED!\"\n```",
+      "explanationMd": "Kiểm chứng tự động đảm bảo bộ Helm Chart Capstone hoàn chỉnh 100% trước khi gắn Prometheus Monitoring ở Ngày 68.",
+      "verifyMd": "Đã kiểm chứng `helm lint` và `helm template` qua `alpine/helm:3.16.2` trong Docker thành công.",
+      "pitfallsMd": "Quên kiểm tra khi thay đổi giá trị mặc định trong `values.yaml`.",
+      "alternativeMd": "Thêm `kubeconform` validate schema Kubernetes 1.30.",
+      "extensionMd": "Kiểm tra tương tự cho chart `charts/shop-web`.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao trong Kubernetes Production ta phải cấu hình đồng thời `preStop: sleep 5` + `maxUnavailable: 0` + `readinessProbe`?",
+      "suggestedAnswerMd": "Để đạt **Zero-Downtime Deployment thực sự**: `maxUnavailable: 0` và `readinessProbe` đảm bảo Pod mới sẵn sàng trước khi tắt Pod cũ; còn `preStop: sleep 5` cho `kube-proxy` và AWS ALB đủ thời gian gỡ IP Pod cũ ra khỏi bảng định tuyến trước khi container đóng cổng."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Tại sao không bao giờ nên lưu mật khẩu AWS RDS vào `values.yaml` của Helm Chart dù repo là Private?",
+      "suggestedAnswerMd": "Vì ai có quyền đọc Git repo hoặc xem Helm release values (`helm get values`) đều thấy được mật khẩu. Tách ra Kubernetes `Secret` (hoặc External Secrets Operator + AWS Secrets Manager) giúp quản lý vòng đời secret độc lập với mã nguồn Helm."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Lợi ích của Service `ExternalName` khi ứng dụng chạy trên nhiều môi trường (Minikube Dev vs EKS Prod) là gì?",
+      "suggestedAnswerMd": "Giúp ứng dụng dùng chung một tên host kết nối (vd `postgres-db:5432`) trên mọi môi trường mà không cần sửa code: ở Dev trỏ tới StatefulSet Postgres nội bộ, ở Prod `ExternalName` trỏ CNAME ra AWS RDS endpoint."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi Kubernetes tắt một Pod cũ trong lúc Rolling Update, vì sao `lifecycle.preStop: sleep 5` giúp tránh lỗi `502 Bad Gateway` thoáng qua?",
+      "payload": {
+        "options": [
+          "Để tăng tốc độ CPU",
+          "Để giữ container sống thêm 5 giây cho `kube-proxy`/ALB kịp cập nhật gỡ IP Pod khỏi Endpoints và xử lý nốt request đang chạy",
+          "Để restart Pod nhanh hơn",
+          "Để xóa PVC"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Việc xóa Endpoints và tắt container diễn ra bất đồng bộ song song; `preStop` giúp tạo khoảng đệm an toàn.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Loại Kubernetes Service nào ánh xạ một tên service nội bộ (vd `postgres-db`) thành bản ghi CNAME trỏ tới một tên miền bên ngoài cluster (như AWS RDS endpoint)?",
+      "payload": {
+        "options": ["ClusterIP", "NodePort", "ExternalName", "Headless"],
+        "correctIndex": 2
+      },
+      "explanationMd": "`type: ExternalName` với trường `externalName: <rds-dns>`.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Nếu bạn đặt `preStop` chạy `sleep 45` nhưng giữ nguyên `terminationGracePeriodSeconds` mặc định (`30` giây), Kubernetes sẽ đợi đủ 45 giây rồi mới gửi `SIGKILL`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Hết `terminationGracePeriodSeconds` (30s), `kubelet` sẽ gửi `SIGKILL` giết cưỡng bức container ngay lập tức dù `preStop` chưa xong!",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi dùng NGINX Ingress để đưa `/api/orders` vào service `shop-api` (vốn chỉ lắng nghe `/orders`), cặp cấu hình nào đúng?",
+      "payload": {
+        "options": [
+          "`rewrite-target: /` với path `/api`",
+          "`use-regex: \"true\"`, `rewrite-target: /$2` với path `/api(/|$)(.*)`",
+          "`strip-prefix: true`",
+          "`target-type: ip`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`/$2` giữ lại phần đường dẫn phía sau `/api/` (như `orders`).",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Vai trò của `initContainers` `wait-for-redis` trong Pod `shop-api` là gì?",
+      "payload": {
+        "options": [
+          "Chạy song song với `shop-api` suốt vòng đời Pod",
+          "Chạy trước và đợi Redis mở cổng `6379` thành công rồi mới cho container `shop-api` khởi chạy, tránh `CrashLoopBackOff` lúc boot",
+          "Thay thế hoàn toàn `readinessProbe`",
+          "Backup dữ liệu Redis"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`initContainers` chạy tuần tự đến khi `exit 0` trước khi `containers` bắt đầu.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Lệnh `kubectl` nào tạo hoặc cập nhật Secret `rds-credentials` trong namespace `shop-prod` một cách **idempotent** (chạy lại nhiều lần không báo lỗi `already exists`)?",
+      "payload": {
+        "options": [
+          "kubectl create secret generic rds-credentials -n shop-prod --force",
+          "kubectl create secret generic rds-credentials -n shop-prod ... --dry-run=client -o yaml | kubectl apply -f -",
+          "kubectl update secret rds-credentials",
+          "kubectl replace secret rds-credentials"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Sinh YAML qua `--dry-run=client -o yaml` rồi pipe sang `kubectl apply -f -` là mẹo chuẩn K8s.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trên EKS Node `t3.small` (2GB RAM), khi chạy đồng loạt nhiều Pods bị `Pending` báo `Insufficient memory`, bước tối ưu đầu tiên nên làm trước khi tăng số lượng EC2 Node là gì?",
+      "payload": {
+        "options": [
+          "Xóa hết `resources.requests`",
+          "Kiểm tra mức sử dụng thực tế bằng `kubectl top pods` và điều chỉnh lại `resources.requests.memory` nếu đang khai báo quá dư thừa",
+          "Tắt `kube-system` Pods",
+          "Chuyển sang dùng Docker Compose"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Right-sizing `requests` giúp tối ưu mật độ Pod trên Node trước khi phải tốn thêm tiền thuê Node mới.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những đối tượng nào được triển khai ở Ngày 67 Capstone để bảo vệ tính sẵn sàng và bảo mật cho `shop-api`?",
+      "payload": {
+        "options": [
+          "RBAC (`ServiceAccount`, `Role`, `RoleBinding`)",
+          "`NetworkPolicy` (chặn mặc định & chỉ mở đúng port cần thiết)",
+          "`PodDisruptionBudget` & `HPA`",
+          "Gắn `cluster-admin` cho `shop-api-sa`"
+        ],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "Tuyệt đối không gắn `cluster-admin` cho ServiceAccount của ứng dụng!",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trong `Deployment`, tham số quy định thời gian tối đa (tính bằng giây) Kubernetes chờ `preStop` và tiến trình xử lý nốt request trước khi gửi `SIGKILL` là `______`.",
+      "payload": {
+        "acceptedAnswers": ["terminationGracePeriodSeconds"]
+      },
+      "explanationMd": "`spec.template.spec.terminationGracePeriodSeconds` (mặc định là `30` giây).",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `helmfile.yaml`, thứ tự phụ thuộc `needs: [\"shop-prod/redis\"]` trên release `shop-api` có tác dụng gì?",
+      "payload": {
+        "options": [
+          "Xóa `redis` trước khi cài `shop-api`",
+          "Đảm bảo `redis` trong namespace `shop-prod` được triển khai xong trước khi bắt đầu triển khai `shop-api`",
+          "Gộp `redis` và `shop-api` vào chung 1 Pod",
+          "Không có tác dụng gì"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`needs:` đảm bảo thứ tự triển khai có phụ thuộc.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Pod `shop-api` báo `CreateContainerConfigError: secret \"rds-credentials\" not found` dù bạn vừa chạy `kubectl create secret generic rds-credentials` thành công. Lý do thường gặp nhất là gì?",
+      "payload": {
+        "options": [
+          "Secret bị sai mật khẩu",
+          "Secret được tạo ở namespace `default` (quên `-n shop-prod`) trong khi Pod chạy ở `shop-prod`",
+          "Helmfile không hỗ trợ Secret",
+          "AWS RDS chưa mở port 5432"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Secret chỉ có hiệu lực trong cùng namespace với Pod.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi dùng AWS EBS `gp3` cho Redis trên EKS, thành phần add-on nào bắt buộc phải có trên cụm EKS để PVC chuyển sang trạng thái `Bound`?",
+      "payload": {
+        "options": [
+          "metrics-server",
+          "aws-ebs-csi-driver",
+          "coredns",
+          "ingress-nginx"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "EKS sử dụng `aws-ebs-csi-driver` để cấp phát động ổ đĩa EBS cho PVC.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự triển khai Ngày 67 Capstone lên EKS:",
+      "payload": {
+        "items": [
+          "Chạy `helmfile sync` triển khai `ingress`, `redis`, `shop-api`, `shop-web`",
+          "Tạo namespace `shop-prod` và Secret `rds-credentials` + `redis-auth`",
+          "Kiểm tra `helm lint` & `helmfile diff`",
+          "Kiểm tra `kubectl get pods,svc,ingress,hpa,pdb -n shop-prod` và test endpoint qua ALB/Ingress"
+        ],
+        "correctOrder": [
+          "Tạo namespace `shop-prod` và Secret `rds-credentials` + `redis-auth`",
+          "Kiểm tra `helm lint` & `helmfile diff`",
+          "Chạy `helmfile sync` triển khai `ingress`, `redis`, `shop-api`, `shop-web`",
+          "Kiểm tra `kubectl get pods,svc,ingress,hpa,pdb -n shop-prod` và test endpoint qua ALB/Ingress"
+        ]
+      },
+      "explanationMd": "Secrets → Lint/Diff → Helmfile Sync → Verify.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi thành phần Ngày 67 với chức năng tương ứng:",
+      "payload": {
+        "pairs": {
+          "ExternalName": "Ánh xạ tên service K8s sang endpoint AWS RDS",
+          "initContainer": "Đợi Redis mở port 6379 trước khi app chính khởi động",
+          "preStop sleep 5": "Tránh rớt request 502 trong lúc Rolling Update",
+          "gp3 PVC": "Lưu trữ bền vững cho Redis trên AWS EBS"
+        }
+      },
+      "explanationMd": "4 kỹ thuật thực chiến giúp ứng dụng trên EKS ổn định và không downtime.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Vì sao khi thiết kế `NetworkPolicy` cho Redis ở Ngày 67 ta mở sẵn port `9121` cho namespace `monitoring`?",
+      "payload": {
+        "options": [
+          "Để `shop-api` ghi cache nhanh hơn",
+          "Để Prometheus ở namespace `monitoring` (cài ở Ngày 68) có thể scrape `redis_exporter` mà không bị `context deadline exceeded`",
+          "Để AWS RDS kết nối vào Redis",
+          "Để Redis mở port HTTP"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Thiết kế liên tầng chuẩn bị sẵn cho tầng Observability Ngày 68.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "3 cấu hình giúp đạt Zero-Downtime 100% khi Rolling Update?",
+      "backMd": "1. `maxUnavailable: 0` + `readinessProbe`\n2. `lifecycle.preStop: sleep 5`\n3. `terminationGracePeriodSeconds: 30`"
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Lệnh tạo Secret K8s idempotent (chạy lại không lỗi `already exists`)?",
+      "backMd": "`kubectl create secret generic <name> -n <ns> ... --dry-run=client -o yaml | kubectl apply -f -`"
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Cách trỏ tên service `postgres-db` trong K8s ra endpoint AWS RDS?",
+      "backMd": "Dùng Service `type: ExternalName` với `externalName: <rds-endpoint>`."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Cú pháp NGINX Ingress để cắt prefix `/api` trước khi chuyển vào backend `/orders`?",
+      "backMd": "`use-regex: \"true\"`, `rewrite-target: /$2`, và `path: /api(/|$)(.*)`."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Add-on bắt buộc trên EKS để dùng PVC `gp3`?",
+      "backMd": "`aws-ebs-csi-driver`."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Làm thế nào để triển khai ứng dụng lên Kubernetes đạt Zero-Downtime hoàn toàn kể cả khi đang có hàng nghìn request mỗi giây lúc Rolling Update?",
+      "answerMd": "1. Đặt `maxUnavailable: 0, maxSurge: 1` và cấu hình chính xác `readinessProbe`.\n2. Thêm `lifecycle.preStop` (`sleep 5`) và `terminationGracePeriodSeconds: 30` để giữ Pod cũ xử lý nốt request trong lúc `kube-proxy`/ALB cập nhật Endpoints.\n3. Trong code ứng dụng xử lý `SIGTERM` để thực hiện Graceful Shutdown (đóng kết nối mới, hoàn tất query đang chạy)."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Trong EKS Production, bạn quản lý việc truyền mật khẩu AWS RDS vào Pod và kết nối tới RDS như thế nào?",
+      "answerMd": "Đặt RDS trong Private Subnet với Security Group chỉ mở 5432 cho SG của EKS Nodes. Lưu mật khẩu trong AWS Secrets Manager (hoặc K8s Secret tạo ngoài Git qua ESO) và inject vào Pod qua `envFrom.secretRef`. Có thể dùng `ExternalName` Service nếu muốn giữ tên DNS nội bộ thống nhất giữa Dev và Prod."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Kể tên các lớp bảo vệ một Pod Microservice trên EKS từ cấp độ Cluster đến Container.",
+      "answerMd": "1. **Container:** `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `capabilities.drop: [ALL]`.\n2. **Pod Identity:** RBAC `ServiceAccount` + `Role` Least Privilege và AWS **IRSA**.\n3. **Network:** `NetworkPolicy` Zero-Trust.\n4. **Availability:** `resources` requests/limits, `HPA`, `PDB`, `topologySpreadConstraints`."
+    }
+  ],
+  "resources": [
+    {
+      "title": "10 - Kubernetes Handout (Ingress, Storage, Helmfile, RBAC, Security)",
+      "sourcePath": "NEW handouts + checklists/10 - Kubernetes Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "11 - K8s on AWS Handout (EKS ALB, EBS CSI)",
+      "sourcePath": "NEW handouts + checklists/11 - K8s on AWS Handout.pdf",
+      "resourceType": "handout"
+    }
+  ]
+}

@@ -1,0 +1,586 @@
+{
+  "dayNumber": 65,
+  "moduleCode": "M16",
+  "title": "Capstone (2/6): Tự động hóa Server Phụ trợ bằng Ansible Roles & Vault + Git Workflow",
+  "type": "capstone",
+  "week": 10,
+  "durationMinutes": 300,
+  "objectives": [
+    "Sử dụng `inventory.ini` do Terraform sinh ra ở Ngày 64 để cấu hình EC2 `ci-server` bằng **Ansible Roles**",
+    "Viết Role `jenkins_ci` cài đặt Docker, Docker Compose, AWS CLI v2, `kubectl`, `helm`, và chạy Jenkins Controller (với `--group-add` cho `docker.sock`)",
+    "Bảo vệ toàn bộ secrets triển khai (Git deploy key, Nexus/Slack tokens) bằng **Ansible Vault**",
+    "Thiết lập **Git Workflow** chuẩn cho Capstone (Branch Protection, PR review, `.gitignore`, Pre-commit hook chặn secret)"
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 64 (Hạ tầng & `inventory.ini`)",
+    "Git Workflow (M04), Ansible Roles & Vault (M05)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Ngày 65 chạy cấu hình Ansible trên EC2 đã tạo (hoặc kiểm chứng hoàn toàn miễn phí trên container Ubuntu/Docker local và kiểm tra `--syntax-check` / `git` workflow).",
+  "theoryMd": "## Mục tiêu Ngày 65 (Capstone 2/6): Config Management & Git Governance\n\nHạ tầng thô từ Terraform (`ci-server`) chỉ là một máy Ubuntu trống. Ngày 65 biến máy đó thành **trạm điều phối CI/CD hoàn chỉnh** bằng Ansible và chuẩn hóa quy trình Git:\n\n```mermaid\nflowchart LR\n  TF[\"Terraform Output (inventory.ini)\"] --> Ans[Ansible Playbook + Vault]\n  Ans --> CI[\"ci-server: Docker + AWS CLI + kubectl + helm + Jenkins\"]\n  Dev[Developer] -->|\"Feature Branch + Pre-commit Hook\"| Git[\"Git Repo (main protected)\"]\n  Git -->|\"PR Approved -> Merge\"| CI\n```\n\n### Checklist nghiệm thu Ngày 65 (2/6)\n- [ ] `ansible-playbook -i inventory.ini site.yml --syntax-check` pass không lỗi.\n- [ ] `ci-server` được cài đủ: `docker`, `aws` CLI v2, `kubectl`, `helm`, `helmfile`, `trivy`.\n- [ ] Container `jenkins` chạy với quyền đọc `/var/run/docker.sock` (khớp GID `docker` trên host, **không** chạy root).\n- [ ] Secrets được mã hóa bằng `ansible-vault`; Repo Git có `.gitignore` chuẩn + Branch Protection trên `main`.",
+  "walkthroughMd": "## Kiến trúc mẫu từng bước: Role `jenkins_ci` & Pre-commit Git Hook\n\n### Bước 1: `roles/jenkins_ci/tasks/main.yml` (Lấy GID Docker động & chạy Jenkins)\n```yaml\n- name: Get docker group GID\n  command: getent group docker\n  register: docker_grp\n  changed_when: false\n\n- name: Set docker_gid fact\n  set_fact:\n    docker_gid: \"{{ docker_grp.stdout.split(':')[2] }}\"\n\n- name: Run Jenkins Controller container with docker socket group\n  community.docker.docker_container:\n    name: jenkins\n    image: jenkins/jenkins:lts-jdk17\n    restart_policy: unless-stopped\n    ports:\n      - \"8080:8080\"\n      - \"50000:50000\"\n    groups:\n      - \"{{ docker_gid }}\"\n    volumes:\n      - jenkins_home:/var/jenkins_home\n      - /var/run/docker.sock:/var/run/docker.sock\n```\n\n### Bước 2: `.githooks/pre-commit` chặn commit nhầm `*.tfstate` hoặc AWS Key\n```bash\n#!/usr/bin/env bash\nset -e\nif git diff --cached --name-only | grep -E '(\\.tfstate|\\.vault_pass|\\.pem)$'; then\n  echo \"BLOCKED: Khong duoc commit file nhay cam (.tfstate/.vault_pass/.pem)!\"\n  exit 1\nfi\n```",
+  "summaryMd": "- Đã hoàn thành tầng **Ansible Roles & Vault** cấu hình tự động `ci-server` với đầy đủ công cụ CI/CD (`docker`, `aws`, `kubectl`, `helm`, `jenkins`).\n- Đã thiết lập **Git Governance** (`.gitignore`, Pre-commit hook, Branch Protection) chuẩn bị cho Jenkins Pipeline ở Ngày 66.",
+  "nextDayNoteMd": "Ngày mai (Ngày 66 — Capstone 3/6), chúng ta xây dựng **Multi-stage Dockerfiles**, **Jenkins Shared Library** và **Multibranch Pipeline** đẩy image lên ECR/Nexus.",
+  "lab": {
+    "title": "Lab Capstone-02: Đóng gói Ansible Playbook + Git Pre-commit Hook & Kiểm chứng",
+    "objectiveMd": "Viết hoàn chỉnh `site.yml` + Role `jenkins_ci` (cài AWS CLI v2, `kubectl`, `helm`, Docker, chạy Jenkins container với `docker_gid` động) và viết + kiểm thử thực tế Git `.githooks/pre-commit` chặn commit file `.tfstate`/`.pem` trong Docker/Git local.",
+    "requirementsMd": "1. Viết `roles/ci_tools/tasks/main.yml` cài Docker + `kubectl` + `helm`.\n2. Viết `roles/jenkins_ci/tasks/main.yml` lấy động `docker_gid` và chạy container `jenkins/jenkins:lts-jdk17`.\n3. Viết `.githooks/pre-commit` kiểm tra staged files (`git diff --cached --name-only`) và quét chuỗi `AKIA[0-9A-Z]{16}`; chạy test thử với `git` để xác nhận hook chặn thành công file `.tfstate` giả.",
+    "verifyMd": "- Hook `.githooks/pre-commit` trả exit code `1` khi stage file `test.tfstate` và trả `0` khi stage file `README.md`.\n- Cú pháp YAML Ansible hợp lệ.",
+    "solutionMd": "```yaml\n# roles/ci_tools/tasks/main.yml\n---\n- name: Install base packages & Docker\n  apt:\n    name: [curl, unzip, git, apt-transport-https, docker.io, docker-compose-v2]\n    state: present\n    update_cache: yes\n\n- name: Download and install kubectl\n  get_url:\n    url: https://dl.k8s.io/release/v1.30.0/bin/linux/amd64/kubectl\n    dest: /usr/local/bin/kubectl\n    mode: \"0755\"\n\n- name: Install Helm via official script\n  shell: curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash\n  args:\n    creates: /usr/local/bin/helm\n```\n```bash\n# .githooks/pre-commit\n#!/usr/bin/env bash\nset -euo pipefail\nSTAGED=$(git diff --cached --name-only --diff-filter=ACM)\nif echo \"$STAGED\" | grep -qE '(\\.tfstate|\\.tfstate\\.|\\.pem|\\.vault_pass)$'; then\n  echo \"ERROR: Cam commit file nhay cam (.tfstate / .pem / .vault_pass)!\"\n  exit 1\nfi\nif [ -n \"$STAGED\" ] && echo \"$STAGED\" | xargs grep -nE 'AKIA[0-9A-Z]{16}' 2>/dev/null; then\n  echo \"ERROR: Phat hien AWS Access Key trong staged files!\"\n  exit 1\nfi\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Lấy GID của nhóm `docker` động trong Ansible cho container Jenkins",
+      "promptMd": "Khi khởi chạy container `jenkins/jenkins:lts-jdk17` và mount `/var/run/docker.sock`, tại sao không nên hardcode GID `999`? Viết 2 task Ansible dùng `stat` trên `/var/run/docker.sock` (hoặc `getent group docker`) để lấy đúng GID trên mọi máy Ubuntu.",
+      "criteria": [
+        "Dùng `ansible.builtin.stat` lấy `st.stat.gid` của `/var/run/docker.sock`."
+      ],
+      "hint1": "GID của nhóm `docker` có thể là `998`, `999`, `988` tùy thứ tự cài các gói trên từng máy.",
+      "hint2": "`stat: { path: /var/run/docker.sock }` trả về `stat.gid` trực tiếp.",
+      "solutionMd": "```yaml\n- name: Inspect /var/run/docker.sock GID\n  ansible.builtin.stat:\n    path: /var/run/docker.sock\n  register: sock_stat\n\n- name: Run Jenkins with dynamic docker socket GID\n  community.docker.docker_container:\n    name: jenkins\n    image: jenkins/jenkins:lts-jdk17\n    groups:\n      - \"{{ sock_stat.stat.gid }}\"\n    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n```",
+      "explanationMd": "Dùng `stat.gid` chính xác tuyệt đối hơn `getent` vì dựa trực tiếp trên chủ sở hữu hiện tại của file socket.",
+      "verifyMd": "`docker exec jenkins id` hiển thị thêm group ID khớp với `stat -c '%g' /var/run/docker.sock` trên host.",
+      "pitfallsMd": "Hardcode `999` khi host dùng GID `998` → Jenkins vẫn bị `permission denied` khi chạy `docker build`!",
+      "alternativeMd": "Build custom Jenkins image cài sẵn `docker-ce-cli`, `kubectl`, `helm`, `awscli` bên trong.",
+      "extensionMd": "Thêm task kiểm tra `docker exec jenkins docker ps` bằng module `command` để xác nhận ngay trong playbook.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Cài đặt AWS CLI v2 Idempotent bằng Ansible (`creates:`)",
+      "promptMd": "Viết task Ansible tải và cài đặt AWS CLI v2 trên Ubuntu x86_64 đảm bảo tính idempotent (nếu `/usr/local/bin/aws` đã tồn tại đúng version thì không tải lại mỗi lần chạy playbook).",
+      "criteria": [
+        "Dùng `unarchive` + `command` có `creates: /usr/local/bin/aws` (hoặc kiểm tra version)."
+      ],
+      "hint1": "AWS CLI v2 cung cấp file zip tại `https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip`.",
+      "hint2": "Dùng `creates: /usr/local/bin/aws` trong task `./aws/install`.",
+      "solutionMd": "```yaml\n- name: Check if AWS CLI v2 is installed\n  ansible.builtin.stat:\n    path: /usr/local/bin/aws\n  register: aws_bin\n\n- name: Download and install AWS CLI v2\n  when: not aws_bin.stat.exists\n  block:\n    - name: Unarchive AWS CLI v2\n      ansible.builtin.unarchive:\n        src: https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip\n        dest: /tmp\n        remote_src: yes\n    - name: Run AWS CLI installer\n      ansible.builtin.command: /tmp/aws/install\n      args:\n        creates: /usr/local/bin/aws\n```",
+      "explanationMd": "Dùng `stat` + `block` giúp bỏ qua luôn cả bước tải 50MB file zip nếu máy đã cài AWS CLI rồi.",
+      "verifyMd": "Chạy playbook lần 2 thấy task cài AWS CLI có trạng thái `skipped` (`ok`).",
+      "pitfallsMd": "Cài gói `awscli` cũ từ `apt` Ubuntu (bản v1 cũ không hỗ trợ tốt `aws eks` mới và SSO).",
+      "alternativeMd": "Thêm cờ `--update` vào `/tmp/aws/install --update` khi muốn nâng cấp.",
+      "extensionMd": "Dọn file `/tmp/aws` sau khi cài xong để tiết kiệm dung lượng.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Kích hoạt Git Pre-commit Hook dùng chung cho cả Team (`core.hooksPath`)",
+      "promptMd": "Mặc định thư mục `.git/hooks/` không được commit lên Git. Làm sao lưu hook bảo mật vào thư mục `.githooks/` trong repo để mọi thành viên kích hoạt chỉ bằng 1 lệnh Git?",
+      "criteria": [
+        "Dùng `git config core.hooksPath .githooks` và `chmod +x .githooks/pre-commit`."
+      ],
+      "hint1": "Từ Git 2.9+, `core.hooksPath` cho phép trỏ thư mục hooks về một thư mục nằm trong Git tracking.",
+      "hint2": "Đừng quên cấp quyền thực thi `+x` cho file script hook!",
+      "solutionMd": "```bash\nmkdir -p .githooks\nchmod +x .githooks/pre-commit\ngit config core.hooksPath .githooks\n```",
+      "explanationMd": "Lưu hooks trong `.githooks/` và kích hoạt qua `core.hooksPath` giúp cả team dùng chung bộ quy tắc chặn secret trước khi commit.",
+      "verifyMd": "Chạy `git config --get core.hooksPath` in `.githooks`; thử `git add test.tfstate && git commit` bị chặn ngay.",
+      "pitfallsMd": "Quên `chmod +x .githooks/pre-commit` trên Linux/macOS khiến Git âm thầm bỏ qua không chạy hook!",
+      "alternativeMd": "Dùng framework `pre-commit` (`.pre-commit-config.yaml`) kết hợp `gitleaks` và `terraform_fmt`.",
+      "extensionMd": "Thêm bước kiểm tra `helm lint` vào `.githooks/pre-commit` nếu có thay đổi trong `charts/`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Tạo Custom Jenkins Docker Image tích hợp sẵn CLI (`docker`, `kubectl`, `helm`, `aws`)",
+      "promptMd": "Thay vì cài `kubectl`, `helm`, `awscli` trên host rồi mount từng binary vào container Jenkins, hãy viết một `Dockerfile.jenkins` kế thừa `jenkins/jenkins:lts-jdk17` cài sẵn `docker-cli`, `awscli v2`, `kubectl`, và `helm` để Jenkins Pipeline chạy trực tiếp không cần cài thêm plugin/tool nặng.",
+      "criteria": [
+        "Cài đủ `docker-cli` (hoặc `docker.io`), `aws` CLI v2, `kubectl`, `helm`.",
+        "Quay lại `USER jenkins` ở cuối `Dockerfile`."
+      ],
+      "hint1": "Base image `jenkins/jenkins:lts-jdk17` chạy mặc định với `USER jenkins` — phải chuyển `USER root` để cài gói hệ thống, rồi chuyển lại `USER jenkins` ở cuối!",
+      "hint2": "Luôn dọn `rm -rf /var/lib/apt/lists/*` để giảm kích thước image.",
+      "solutionMd": "```dockerfile\nFROM jenkins/jenkins:lts-jdk17\nUSER root\nRUN apt-get update && apt-get install -y --no-install-recommends \\\n    curl unzip gettext-base ca-certificates gnupg docker.io && \\\n    rm -rf /var/lib/apt/lists/*\n\nRUN curl -fsSL \"https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip\" -o /tmp/aws.zip && \\\n    unzip -q /tmp/aws.zip -d /tmp && /tmp/aws/install && rm -rf /tmp/aws /tmp/aws.zip\n\nRUN curl -fsSL \"https://dl.k8s.io/release/v1.30.0/bin/linux/amd64/kubectl\" -o /usr/local/bin/kubectl && \\\n    chmod +x /usr/local/bin/kubectl && \\\n    curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash\n\nUSER jenkins\n```",
+      "explanationMd": "Đóng gói sẵn toàn bộ CLI vào `Dockerfile.jenkins` giúp môi trường CI hoàn toàn bất biến (Immutable CI Agent) — xóa container tạo lại mất 5 giây.",
+      "verifyMd": "Kiểm tra `docker exec jenkins sh -c 'aws --version && kubectl version --client && helm version'`.",
+      "pitfallsMd": "Quên chuyển về `USER jenkins` ở cuối khiến Jenkins chạy bằng `root` không an toàn và lệch quyền thư mục `/var/jenkins_home`.",
+      "alternativeMd": "Dùng **Jenkins Kubernetes Agents** (mỗi build tự sinh 1 Pod có container riêng chứa từng công cụ) nếu chạy Jenkins ngay bên trong EKS.",
+      "extensionMd": "Thêm `helm-diff` plugin và `helmfile` vào `Dockerfile.jenkins`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Dùng Ansible Vault + Jenkins JCasC (Configuration as Code) tự động cấu hình Jenkins",
+      "promptMd": "Giải thích cách kết hợp **Ansible Vault** và **Jenkins Configuration as Code (`casc.yaml`)** để khi Ansible dựng mới server Jenkins, Jenkins tự động có sẵn tài khoản Admin, kết nối Shared Library và Credentials mà không cần bấm tay Setup Wizard trên trình duyệt.",
+      "criteria": [
+        "Nêu vai trò biến `CASC_JENKINS_CONFIG` và `JAVA_OPTS=-Djenkins.install.runSetupWizard=false`.",
+        "Dùng Ansible Template render `casc.yaml` từ biến giải mã bởi Ansible Vault."
+      ],
+      "hint1": "Tắt wizard cài đặt ban đầu bằng `-Djenkins.install.runSetupWizard=false`.",
+      "hint2": "Jenkins JCasC plugin tự đọc file YAML khai báo ở `CASC_JENKINS_CONFIG=/var/jenkins_home/casc.yaml`.",
+      "solutionMd": "1. Lưu mật khẩu Admin & Git/Slack secrets trong `group_vars/all/vault.yml` (mã hóa bằng `ansible-vault`).\n2. Tạo template `roles/jenkins_ci/templates/casc.yaml.j2` định nghĩa `jenkins.securityRealm`, `unclassified.globalLibraries`.\n3. Ansible render `casc.yaml` lên `/var/jenkins_home/casc.yaml` (mode `0600`) và chạy Jenkins container với biến môi trường:\n   - `JAVA_OPTS: \"-Djenkins.install.runSetupWizard=false\"`\n   - `CASC_JENKINS_CONFIG: \"/var/jenkins_home/casc.yaml\"`",
+      "explanationMd": "Kết hợp Ansible + JCasC giúp toàn bộ cấu hình Jenkins Server cũng trở thành Infrastructure as Code.",
+      "verifyMd": "Truy cập `http://<CI_IP>:8080` vào thẳng màn hình đăng nhập không qua bước nhập `initialAdminPassword`.",
+      "pitfallsMd": "Quên cài plugin `configuration-as-code` trong `plugins.txt` trước khi khởi động Jenkins.",
+      "alternativeMd": "Nếu dùng cho dự án nhỏ, cài thủ công 1 lần và backup volume `jenkins_home`.",
+      "extensionMd": "Tạo file `plugins.txt` và chạy `jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt` trong `Dockerfile.jenkins`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Thiết lập Quy tắc Git Flow & Branch Protection cho Capstone Repository",
+      "promptMd": "Trong Capstone, nhiều thành viên cùng sửa code ứng dụng, Terraform và Helmfile. Thiết lập bộ quy tắc Git chuẩn cho nhánh `main`: (1) yêu cầu Pull Request với tối thiểu 1 người duyệt, (2) bắt buộc Jenkins Status Check (`CI / Test & Lint`) pass mới cho phép Merge, (3) cấm `git push --force` và cấm xóa nhánh `main`, (4) khuyến nghị dùng **Squash and Merge** hoặc **Rebase** để giữ lịch sử `main` sạch.",
+      "criteria": [
+        "Nêu đủ 4 quy tắc Branch Protection & giải thích lợi ích."
+      ],
+      "hint1": "Require status checks to pass before merging chính là cơ chế gắn kết CI (Jenkins) với Git Governance.",
+      "hint2": "Cấm `push --force` bảo vệ lịch sử release trên `main`.",
+      "solutionMd": "**Cấu hình Branch Protection Rules cho `main`:**\n1. *Require a pull request before merging* (ít nhất 1 approval).\n2. *Require status checks to pass before merging*: chọn check từ Jenkins (`continuous-integration/jenkins/pr-merge`).\n3. *Do not allow bypassing the above settings* & *Restrict force pushes / deletions*.\n4. Thiết lập *Squash merging* cho các feature branch có nhiều commit nhỏ (`wip`, `fix typo`) để nhánh `main` chỉ giữ 1 commit gọn gàng cho mỗi tính năng.",
+      "explanationMd": "Branch Protection là chốt chặn quy trình đảm bảo không một dòng code chưa test nào lọt thẳng vào Production Pipeline.",
+      "verifyMd": "Thử chạy `git push origin main` trực tiếp từ máy cá nhân bị GitHub/GitLab từ chối.",
+      "pitfallsMd": "Bật *Require status checks* nhưng cho Jenkins `ci-bot` dùng tài khoản có quyền bypass rồi quên gắn `[ci skip]`.",
+      "alternativeMd": "Thêm file `CODEOWNERS` để thay đổi trong `terraform/` bắt buộc phải có DevOps Lead review.",
+      "extensionMd": "Bật tính năng *Automatically delete head branches* sau khi merge PR.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Viết Ansible Playbook kiểm tra Post-Provisioning (Smoke Check bằng `assert`)",
+      "promptMd": "Ở cuối `site.yml`, viết một Playbook/Task kiểm tra xác nhận `ci-server` đã sẵn sàng bàn giao cho Ngày 66: kiểm tra `docker info`, `aws --version`, `kubectl version --client`, `helm version` đều trả về exit code `0` và cổng `8080` của Jenkins đang `LISTEN` (dùng `wait_for` + `assert`).",
+      "criteria": [
+        "Dùng `wait_for: { port: 8080, timeout: 60 }` và kiểm tra các CLI."
+      ],
+      "hint1": "Dùng `loop: ['docker --version', 'aws --version', 'kubectl version --client', 'helm version --short']`.",
+      "hint2": "`wait_for` kiểm tra cổng `8080` mở sẵn sàng.",
+      "solutionMd": "```yaml\n- name: Verify CI server readiness\n  hosts: ci_servers\n  tasks:\n    - name: Verify required CLI tools\n      ansible.builtin.command: \"{{ item }}\"\n      loop:\n        - docker --version\n        - aws --version\n        - kubectl version --client\n        - helm version --short\n      changed_when: false\n\n    - name: Wait for Jenkins port 8080\n      ansible.builtin.wait_for:\n        host: 127.0.0.1\n        port: 8080\n        timeout: 60\n```",
+      "explanationMd": "Tự động kiểm tra (Verification) ngay cuối Playbook giúp phát hiện lỗi ngay lúc cấp phát thay vì đợi tới khi chạy Jenkins pipeline mới biết thiếu `helm`.",
+      "verifyMd": "Playbook kết thúc với `failed=0` và mọi check đều `ok`.",
+      "pitfallsMd": "Quên `changed_when: false` khiến các lệnh kiểm tra luôn báo màu vàng `changed` mỗi lần chạy Ansible.",
+      "alternativeMd": "Dùng `uri: { url: 'http://127.0.0.1:8080/login', status_code: [200, 403] }` để kiểm tra HTTP Jenkins.",
+      "extensionMd": "Kiểm tra thêm `docker exec jenkins docker ps` xác nhận Jenkins gọi được Docker daemon.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Quản lý Dynamic Inventory AWS EC2 trong Ansible (`amazon.aws.aws_ec2`)",
+      "promptMd": "Thay vì phụ thuộc vào file `inventory.ini` tĩnh do Terraform ghi ra, viết file `aws_ec2.yml` sử dụng plugin `amazon.aws.aws_ec2` để Ansible tự động tìm tất cả EC2 đang `running` có tag `Project=shop-capstone` và tự động gom nhóm theo tag `Role` (ví dụ `role_jenkins`).",
+      "criteria": [
+        "Đúng `plugin: amazon.aws.aws_ec2`, `filters`, và `keyed_groups`."
+      ],
+      "hint1": "Tên file cấu hình của `aws_ec2` plugin bắt buộc phải kết thúc bằng `aws_ec2.yml` hoặc `aws_ec2.yaml`!",
+      "hint2": "Dùng `keyed_groups: [{ key: tags.Role, prefix: role }]`.",
+      "solutionMd": "```yaml\nplugin: amazon.aws.aws_ec2\nregions:\n  - ap-southeast-1\nfilters:\n  tag:Project: shop-capstone\n  instance-state-name: running\nkeyed_groups:\n  - key: tags.Role\n    prefix: role\ncompose:\n  ansible_host: public_ip_address\n```",
+      "explanationMd": "Dynamic Inventory tự cập nhật khi EC2 bị thay thế hoặc đổi IP, không lo file `inventory.ini` bị lỗi thời.",
+      "verifyMd": "`ansible-inventory -i aws_ec2.yml --graph` hiển thị nhóm `@role_jenkins` chứa IP của EC2.",
+      "pitfallsMd": "Đặt tên file là `inventory.yml` (thiếu hậu tố `aws_ec2.yml`) khiến Ansible không nhận diện được plugin!",
+      "alternativeMd": "Dùng `inventory.ini` do Terraform sinh ra khi chỉ có 1–2 EC2 cố định.",
+      "extensionMd": "Cài collection trên máy chạy Ansible bằng `ansible-galaxy collection install amazon.aws`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Jenkins container chạy lệnh `kubectl` bị lỗi `permission denied` hoặc `exec: aws: not found`",
+      "promptMd": "Bạn cài `aws` CLI v2 trên host Ubuntu (`/usr/local/bin/aws`), nhưng khi Jenkins Pipeline chạy `sh 'aws eks update-kubeconfig ...'` bên trong container `jenkins/jenkins:lts-jdk17`, pipeline báo lỗi `aws: not found`. Giải thích tại sao và cách sửa.",
+      "criteria": [
+        "Giải thích sự cô lập filesystem giữa container Jenkins và host Ubuntu."
+      ],
+      "hint1": "Container Jenkins chỉ nhìn thấy các binary được cài bên trong image của chính nó (hoặc được bind-mount vào), không thấy `/usr/local/bin/aws` trên máy host!",
+      "hint2": "Cài đặt `awscli`, `kubectl`, `helm` trực tiếp vào `Dockerfile.jenkins` (hoặc dùng Docker agent riêng cho từng stage).",
+      "solutionMd": "**Nguyên nhân:** Container Jenkins có root filesystem tách biệt hoàn toàn với máy chủ Ubuntu bên ngoài, nên dù host đã cài `aws` và `kubectl`, bên trong container Jenkins vẫn không có các lệnh này.\n\n**Cách sửa chuẩn:** Build custom Jenkins image (`Dockerfile.jenkins` ở Bài 4) chứa sẵn `docker-cli`, `awscli v2`, `kubectl`, `helm` — hoặc dùng `agent { docker { image 'amazon/aws-cli' } }` cho các stage tương ứng.",
+      "explanationMd": "Hiểu rõ ranh giới container vs host là kiến thức nền tảng khi chạy Jenkins trong Docker.",
+      "verifyMd": "`docker exec jenkins which aws kubectl helm docker` in ra đầy đủ đường dẫn.",
+      "pitfallsMd": "Thử mount `/usr/local/bin` của host vào container (dễ gây xung đột thư viện động `glibc` giữa Ubuntu host và Debian container).",
+      "alternativeMd": "Dùng Pipeline `agent { docker ... }` cho từng stage (ví dụ stage Deploy dùng image `dtzar/helm-kubectl`).",
+      "extensionMd": "Kiểm tra `docker exec jenkins env` để xác nhận `$PATH` chứa `/usr/local/bin`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Chạy `ansible-playbook` báo `ERROR! Attempting to decrypt but no vault secrets found`",
+      "promptMd": "Khi chạy `ansible-playbook -i inventory.ini site.yml`, Ansible báo ngay:\n`ERROR! Attempting to decrypt but no vault secrets found`\nGiải thích nguyên nhân và 2 cách chạy đúng.",
+      "criteria": [
+        "Giải thích sự tồn tại của file mã hóa `ansible-vault` nhưng chưa truyền khóa giải mã."
+      ],
+      "hint1": "Ansible tự động phát hiện header `$ANSIBLE_VAULT` trong `group_vars/all/vault.yml` và đòi mật khẩu giải mã.",
+      "hint2": "Truyền `--ask-vault-pass` hoặc `--vault-password-file ~/.vault_pass`.",
+      "solutionMd": "**Nguyên nhân:** Trong thư mục `group_vars/` có file được mã hóa bằng `ansible-vault`, nhưng lệnh `ansible-playbook` không được cung cấp mật khẩu giải mã.\n\n**2 cách sửa:**\n1. Nhập mật khẩu tương tác: `ansible-playbook -i inventory.ini site.yml --ask-vault-pass`\n2. Truyền file mật khẩu (cho tự động hóa): `ansible-playbook -i inventory.ini site.yml --vault-password-file ~/.ansible_vault_pass` (hoặc đặt biến môi trường `ANSIBLE_VAULT_PASSWORD_FILE`).",
+      "explanationMd": "Tách riêng file mật khẩu ngoài thư mục Git giúp chạy Playbook tự động mà vẫn bảo vệ toàn bộ biến nhạy cảm.",
+      "verifyMd": "Playbook giải mã biến thành công và thực thi các task bình thường.",
+      "pitfallsMd": "Đặt file `.vault_pass` ngay trong thư mục repo rồi lỡ `git add .` đẩy lên Git.",
+      "alternativeMd": "Dùng `vault_id` để phân biệt mật khẩu Vault giữa môi trường `dev` và `prod`.",
+      "extensionMd": "Thử xem nội dung file đã mã hóa mà không sửa bằng `ansible-vault view group_vars/all/vault.yml`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Developer lỡ push file `terraform.tfvars` chứa DB password lên nhánh `feature/db`",
+      "promptMd": "Dù đã có `.gitignore`, một developer dùng `git add -f` hoặc đẩy nhầm file `secrets.tfvars` lên nhánh `feature/db` và mở PR. Bạn xử lý thế nào theo đúng quy trình Git & Bảo mật?",
+      "criteria": [
+        "Không chỉ xóa ở commit mới; phải rotate mật khẩu và làm sạch lịch sử commit trước khi merge (hoặc xóa nhánh).",
+        "Kiểm tra lại pre-commit hook & CI secret scanning."
+      ],
+      "hint1": "Nhánh `feature/db` chưa merge vào `main` — nếu xóa nhánh hoặc rebase/filter-repo ngay và đổi mật khẩu DB thì rất dễ xử lý!",
+      "hint2": "Bất kỳ secret nào từng lên remote Git đều phải coi là **đã bị lộ** và phải đổi (rotate).",
+      "solutionMd": "1. **Đổi mật khẩu ngay (Rotate):** Thay đổi `db_password` mới trên RDS/Vault — không bao giờ giữ mật khẩu cũ dù đã xóa commit.\n2. **Làm sạch nhánh:** Đóng PR, xóa file khỏi lịch sử nhánh (`git filter-repo --path secrets.tfvars --invert-paths` hoặc xóa hẳn nhánh `feature/db` tạo lại nhánh sạch sau khi bỏ file).\n3. **Ngăn tái diễn:** Kích hoạt GitHub/GitLab Secret Scanning (Push Protection) và đảm bảo team bật `.githooks/pre-commit` (`core.hooksPath`).",
+      "explanationMd": "Nguyên tắc vàng DevSecOps: mật khẩu đã đẩy lên remote Git = mật khẩu đã lộ → bắt buộc Rotate.",
+      "verifyMd": "`git log --all -- secrets.tfvars` trống rỗng và mật khẩu DB mới hoạt động.",
+      "pitfallsMd": "Chỉ chạy `git rm secrets.tfvars && git commit` rồi merge vào `main` (lịch sử commit cũ vẫn chứa nguyên mật khẩu!).",
+      "alternativeMd": "Dùng `gitleaks` trong stage đầu tiên của Jenkins PR check.",
+      "extensionMd": "Chuyển sang dùng AWS Secrets Manager `manage_master_user_password = true` để không cần lưu mật khẩu DB trong `.tfvars` nữa.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Capstone Checkpoint (Ngày 65): Kiểm chứng Hook Chặn Secret & Syntax Check",
+      "promptMd": "Viết script kiểm thử `test_d65_git_hook.sh` tạo một Git repo tạm trong `/tmp`, cài `.githooks/pre-commit`, thử `git add test.tfstate && git commit` và xác nhận hook **chặn thành công** (trả exit code khác 0), sau đó thử commit file `app.txt` sạch và xác nhận thành công. Chạy kiểm chứng thật trong Docker!",
+      "criteria": [
+        "Tạo repo tạm, test cả 2 case: chặn `.tfstate` và cho phép file sạch."
+      ],
+      "hint1": "Nhớ đặt `git config user.email` và `user.name` trong repo tạm để `git commit` không báo lỗi thiếu tác giả.",
+      "hint2": "Dùng `if git commit -m \"bad\"; then exit 1; fi` để kiểm tra rằng commit xấu BẮT BUỘC phải fail!",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\nTMP=$(mktemp -d)\ntrap 'rm -rf \"$TMP\"' EXIT\ncd \"$TMP\"\ngit init -q\ngit config user.email \"test@local\" && git config user.name \"Test\"\nmkdir -p .githooks\ncp /work/.githooks/pre-commit .githooks/pre-commit\nchmod +x .githooks/pre-commit\ngit config core.hooksPath .githooks\n\ntouch bad.tfstate && git add bad.tfstate\nif git commit -q -m \"should fail\"; then\n  echo \"FAIL: Hook did not block .tfstate!\"\n  exit 1\nfi\ngit reset -q HEAD bad.tfstate && rm -f bad.tfstate\necho \"clean\" > ok.txt && git add ok.txt && git commit -q -m \"ok\"\necho \"CAPSTONE DAY 65 HOOK VERIFIED!\"\n```",
+      "explanationMd": "Kiểm thử tự động hóa cho chính Pre-commit hook đảm bảo cơ chế bảo vệ Git hoạt động chính xác trước khi cả team sử dụng.",
+      "verifyMd": "Chạy thành công trong container có `git`, in ra `CAPSTONE DAY 65 HOOK VERIFIED!`.",
+      "pitfallsMd": "Quên `git reset HEAD bad.tfstate` trước khi test commit file sạch `ok.txt` (khiến `bad.tfstate` vẫn nằm trong staging area và làm commit `ok.txt` bị chặn!).",
+      "alternativeMd": "Bổ sung test case chặn chuỗi `AKIAIOSFODNN7EXAMPLE` bên trong file `.tf`.",
+      "extensionMd": "Tích hợp kiểm tra YAML syntax cho các file Ansible playbook vào cùng script.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao trong Capstone ta phải đóng gói `awscli`, `kubectl`, `helm`, `docker-cli` vào `Dockerfile.jenkins` thay vì cài tay trực tiếp lên container đang chạy?",
+      "suggestedAnswerMd": "Container mang tính tạm thời (ephemeral): nếu cài tay bằng `docker exec -u root ...`, khi nâng cấp image `jenkins/jenkins:lts` tất cả công cụ cài tay sẽ biến mất. Đóng gói vào `Dockerfile.jenkins` giúp CI Server hoàn toàn tái lập được (reproducible)."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Tại sao một hệ thống phòng thủ Git tốt cần kết hợp cả **Client-side (Pre-commit hook)** lẫn **Server-side (Branch Protection + Secret Scanning)**?",
+      "suggestedAnswerMd": "Client-side hook giúp phát hiện lỗi sớm ngay trên máy developer (nhanh nhất), nhưng developer vẫn có thể bỏ qua bằng `git commit --no-verify`. Server-side Branch Protection & CI Check là chốt chặn cứng không thể vượt qua trước khi code vào `main`."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Khi nào trong Ansible bạn dùng `inventory.ini` tĩnh từ Terraform và khi nào chuyển sang Dynamic Inventory (`aws_ec2.yml`)?",
+      "suggestedAnswerMd": "Khi chỉ có 1–2 máy chủ phụ trợ cố định (như `ci-server`), `inventory.ini` tĩnh từ Terraform rất đơn giản và nhanh. Khi quản lý cụm nhiều EC2 thay đổi liên tục qua Auto Scaling Group, bắt buộc dùng Dynamic Inventory `aws_ec2.yml` lọc theo Tag."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Cách chính xác và linh hoạt nhất trong Ansible để lấy GID của `/var/run/docker.sock` trên máy host rồi truyền vào container Jenkins là gì?",
+      "payload": {
+        "options": [
+          "Hardcode `999`",
+          "Dùng module `ansible.builtin.stat` trên `/var/run/docker.sock` và đọc `sock_stat.stat.gid`",
+          "Chạy Jenkins bằng `root`",
+          "Tắt Docker socket"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Mỗi hệ điều hành Linux có thể cấp GID khác nhau cho nhóm `docker`; `stat.gid` luôn lấy đúng giá trị thực tế.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Cấu hình Git nào cho phép cả team dùng chung các Git hooks được lưu trong thư mục `.githooks/` của repository?",
+      "payload": {
+        "options": [
+          "git config hooks.dir .githooks",
+          "git config core.hooksPath .githooks",
+          "git hooks enable .githooks",
+          "git init --hooks=.githooks"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`core.hooksPath` trỏ Git tới thư mục hooks được track trong repository.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Nếu một developer lỡ push file chứa mật khẩu thật lên nhánh `feature/db`, chỉ cần tạo thêm 1 commit mới chạy `git rm` xóa file đó là mật khẩu đã an toàn, không cần đổi mật khẩu nữa.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Mật khẩu vẫn nằm nguyên trong lịch sử commit cũ trên remote Git. Bất kỳ secret nào từng push lên remote đều phải **Rotate (đổi mới)** ngay lập tức.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `Dockerfile.jenkins` kế thừa từ `jenkins/jenkins:lts-jdk17`, vì sao ta phải viết `USER root` trước khi `apt-get install` và viết `USER jenkins` ở cuối file?",
+      "payload": {
+        "options": [
+          "Vì image gốc đang ở `USER jenkins` (không cài gói hệ thống được), và cần quay lại `USER jenkins` ở cuối để container chạy non-root an toàn",
+          "Vì `helm` yêu cầu `USER jenkins` mới cài được",
+          "Để tăng dung lượng image",
+          "Không cần viết `USER jenkins` ở cuối"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Cài đặt gói OS cần `root`, nhưng chạy dịch vụ Jenkins luôn phải chạy dưới `USER jenkins`.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Biến môi trường nào tắt màn hình Setup Wizard ban đầu của Jenkins để cấu hình hoàn toàn tự động qua JCasC (`casc.yaml`)?",
+      "payload": {
+        "options": [
+          "JENKINS_NO_WIZARD=1",
+          "JAVA_OPTS=\"-Djenkins.install.runSetupWizard=false\"",
+          "CASC_SKIP_SETUP=true",
+          "JENKINS_AUTO=true"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`-Djenkins.install.runSetupWizard=false` bỏ qua bước nhập `initialAdminPassword`.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi sử dụng Ansible Dynamic Inventory plugin `amazon.aws.aws_ec2`, tên file cấu hình bắt buộc phải có hậu tố nào?",
+      "payload": {
+        "options": [
+          "`inventory.ini`",
+          "Kết thúc bằng `aws_ec2.yml` hoặc `aws_ec2.yaml`",
+          "`ec2_hosts.json`",
+          "`dynamic.conf`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Ansible dựa vào hậu tố `aws_ec2.yml`/`aws_ec2.yaml` để tự kích hoạt plugin `amazon.aws.aws_ec2`.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Tham số `changed_when: false` trên một task `ansible.builtin.command` dùng để kiểm tra phiên bản (`docker --version`) có tác dụng gì?",
+      "payload": {
+        "options": [
+          "Bỏ qua không chạy lệnh",
+          "Báo với Ansible rằng lệnh chỉ đọc này không làm thay đổi hệ thống (`ok` thay vì `changed`), giữ tính chính xác cho báo cáo idempotency",
+          "Tự động chạy lại nếu lỗi",
+          "Ẩn output của lệnh"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Module `command`/`shell` mặc định luôn báo `changed`; dùng `changed_when: false` cho các lệnh chỉ đọc.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những quy tắc nào nên bật trong **Branch Protection** cho nhánh `main` của Capstone?",
+      "payload": {
+        "options": [
+          "Require a pull request before merging",
+          "Require status checks (Jenkins CI) to pass before merging",
+          "Cấm force push và cấm xóa nhánh `main`",
+          "Cho phép mọi thành viên push trực tiếp không cần review"
+        ],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "Bảo vệ nhánh `main` bằng PR review + CI status checks + chặn force push.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Khi chạy `ansible-playbook` có sử dụng file mã hóa bởi `ansible-vault`, ta truyền cờ `--vault-password-______` để chỉ định file chứa mật khẩu giải mã trong tự động hóa.",
+      "payload": {
+        "acceptedAnswers": ["file"]
+      },
+      "explanationMd": "`--vault-password-file <path>` (hoặc `--ask-vault-pass` để nhập tay).",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Bạn đã tạo `.githooks/pre-commit` nhưng khi thử `git commit` file `.tfstate`, Git vẫn cho commit trót lọt không hề chạy script kiểm tra. Nguyên nhân có thể là gì?",
+      "payload": {
+        "options": [
+          "Chưa chạy `git config core.hooksPath .githooks` hoặc file `.githooks/pre-commit` chưa có quyền thực thi (`chmod +x`)",
+          "Git không hỗ trợ kiểm tra file `.tfstate`",
+          "Phải restart máy tính",
+          "Vì chưa chạy `terraform init`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Kiểm tra cả `git config core.hooksPath` và quyền `+x` của file hook.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi muốn xem nội dung một file đã mã hóa bằng `ansible-vault` trên terminal mà KHÔNG giải mã vĩnh viễn file trên đĩa, bạn dùng lệnh nào?",
+      "payload": {
+        "options": [
+          "ansible-vault decrypt vault.yml",
+          "ansible-vault view vault.yml",
+          "cat vault.yml",
+          "ansible-vault show vault.yml"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`ansible-vault view` hiển thị tạm ra màn hình, còn `ansible-vault edit` cho phép sửa trực tiếp rồi mã hóa lại.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Vì sao không nên cài `awscli` bằng lệnh `apt install awscli` mặc định của Ubuntu mà nên tải bộ cài chính thức AWS CLI v2?",
+      "payload": {
+        "options": [
+          "Vì gói `apt` thường là AWS CLI v1 rất cũ, thiếu nhiều tính năng mới của EKS/SSO",
+          "Vì `apt` không cài được trên Ubuntu",
+          "Vì AWS CLI v2 miễn phí còn v1 tính phí",
+          "Vì v1 không chạy được trong Ansible"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "AWS CLI v2 là bản chính thức được hỗ trợ đầy đủ cho `aws eks` và SSO.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự cấu hình `ci-server` ở Ngày 65 Capstone:",
+      "payload": {
+        "items": [
+          "Chạy playbook kiểm tra các CLI (`docker`, `aws`, `kubectl`, `helm`) và port `8080` sẵn sàng",
+          "Nhận `inventory.ini` từ Terraform Ngày 64 và kiểm tra `ansible all -m ping`",
+          "Chạy `site.yml` với `--vault-password-file` để cài Docker, CLI tools và Jenkins container",
+          "Thiết lập `.githooks/pre-commit` và Branch Protection cho repo Capstone"
+        ],
+        "correctOrder": [
+          "Nhận `inventory.ini` từ Terraform Ngày 64 và kiểm tra `ansible all -m ping`",
+          "Chạy `site.yml` với `--vault-password-file` để cài Docker, CLI tools và Jenkins container",
+          "Chạy playbook kiểm tra các CLI (`docker`, `aws`, `kubectl`, `helm`) và port `8080` sẵn sàng",
+          "Thiết lập `.githooks/pre-commit` và Branch Protection cho repo Capstone"
+        ]
+      },
+      "explanationMd": "Ping Inventory → Run Playbook + Vault → Verify Readiness → Git Governance.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi công cụ/cơ chế Ngày 65 với vai trò tương ứng:",
+      "payload": {
+        "pairs": {
+          "Ansible Vault": "Mã hóa AES-256 biến nhạy cảm trước khi lưu Git",
+          "Dockerfile.jenkins": "Đóng gói sẵn awscli, kubectl, helm, docker-cli vào Jenkins",
+          "JCasC (casc.yaml)": "Tự động hóa cấu hình Jenkins không cần bấm Setup Wizard",
+          "core.hooksPath": "Kích hoạt pre-commit hook dùng chung chặn lộ secret"
+        }
+      },
+      "explanationMd": "4 trụ cột tự động hóa CI Server & Git Governance ở Ngày 65.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Developer có thể vượt qua Client-side Git hook bằng cờ `--no-verify`. Lớp bảo vệ nào ở phía Server ngăn chặn triệt để việc lọt code lỗi hoặc secret lên `main`?",
+      "payload": {
+        "options": [
+          "Xóa quyền Git của developer",
+          "Branch Protection Rules + Server-side Secret Scanning (Push Protection) + CI Status Checks bắt buộc",
+          "Cài lại Git trên máy developer",
+          "Gửi email nhắc nhở"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Kết hợp Client-side (nhanh) và Server-side (cứng) tạo thành hàng rào bảo vệ toàn diện.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Lấy GID của `/var/run/docker.sock` trong Ansible bằng module nào?",
+      "backMd": "`ansible.builtin.stat` trên `/var/run/docker.sock` → `sock_stat.stat.gid`."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Lệnh kích hoạt thư mục `.githooks/` dùng chung cho repo Git?",
+      "backMd": "`git config core.hooksPath .githooks` (kèm `chmod +x .githooks/pre-commit`)."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "2 biến môi trường chính để chạy Jenkins Configuration as Code (JCasC)?",
+      "backMd": "`JAVA_OPTS=\"-Djenkins.install.runSetupWizard=false\"` và `CASC_JENKINS_CONFIG=/var/jenkins_home/casc.yaml`."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Lệnh xem nội dung file `vault.yml` đã mã hóa mà không giải mã trên đĩa?",
+      "backMd": "`ansible-vault view group_vars/all/vault.yml`"
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Khi lỡ push AWS key lên nhánh `feature`, 2 việc BẮT BUỘC phải làm?",
+      "backMd": "1. **Rotate (đổi/vô hiệu hóa)** key đó ngay trên AWS IAM.\n2. Làm sạch lịch sử commit / xóa nhánh."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Bạn làm thế nào để dựng mới một Jenkins Server hoàn toàn tự động mà không cần thao tác tay qua Web Setup Wizard?",
+      "answerMd": "Tôi đóng gói sẵn `Dockerfile.jenkins` (kèm `plugins.txt`, `awscli`, `kubectl`, `helm`, `docker-cli`), dùng **Ansible Role** lấy GID `/var/run/docker.sock` động để chạy container Jenkins, mã hóa mật khẩu bằng **Ansible Vault** và render file `casc.yaml` (**Jenkins Configuration as Code**) kết hợp `-Djenkins.install.runSetupWizard=false`."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Cách ngăn chặn lập trình viên vô tình commit mật khẩu, `.tfstate` hoặc `.pem` lên Git repository?",
+      "answerMd": "Áp dụng 3 lớp: (1) `.gitignore` chuẩn, (2) Client-side **`.githooks/pre-commit`** kích hoạt qua `core.hooksPath` chặn tên file `.tfstate`/`.pem` và regex `AKIA...`, (3) Server-side **Secret Scanning / Push Protection** + **Branch Protection** bắt buộc CI check (`gitleaks`/`trivy`) pass trước khi merge vào `main`."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Trong Ansible, làm sao đảm bảo một Playbook cài công cụ (như AWS CLI, Helm) có tính Idempotency?",
+      "answerMd": "Kiểm tra sự tồn tại trước bằng `ansible.builtin.stat` hoặc dùng tham số `creates: /usr/local/bin/aws` trong `command`/`shell`, và đặt `changed_when: false` cho các lệnh chỉ đọc kiểm tra phiên bản."
+    }
+  ],
+  "resources": [
+    {
+      "title": "Lesson 5: Ansible Roles, Vault & Dynamic Inventory",
+      "sourcePath": "NEW handouts + checklists/15 - Ansible Checklist.pdf",
+      "resourceType": "checklist"
+    },
+    {
+      "title": "Lesson 7.Git & 02 - Git Handout",
+      "sourcePath": "NEW handouts + checklists/02 - Git Handout.pdf",
+      "resourceType": "handout"
+    }
+  ]
+}

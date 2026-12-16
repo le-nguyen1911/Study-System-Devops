@@ -1,0 +1,572 @@
+{
+  "dayNumber": 34,
+  "moduleCode": "M09",
+  "title": "Sonatype Nexus Repository Manager (Hosted/Proxy/Group, Publish, API) & Mini-Project M09",
+  "type": "learn",
+  "week": 5,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hiểu vai trò của Artifact Repository Manager (Sonatype Nexus OSS) trong quy trình CI/CD và cách cài đặt trên Linux (user `nexus`, `nexus.rc`, port `8081`) hoặc Docker (`sonatype/nexus3`).",
+    "Phân biệt 3 loại Repository trong Nexus: **Hosted**, **Proxy**, **Group**, cùng các khái niệm **Blob Store**, **Component vs Asset** và **Cleanup Policies**.",
+    "Cấu hình Publish Artifact từ **Maven** (`pom.xml` + `settings.xml`) / **Gradle** (`maven-publish`) lên Nexus và truy vấn kho bằng **Nexus REST API**.",
+    "Hoàn thành Mini-Project Module 9: Quy trình Build & Publish Artifact lên Nexus (hoặc mô phỏng Nexus API/Maven Local Repo)."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 32-33: nắm vững Maven, Gradle, npm và Dockerized Artifacts."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Sonatype Nexus Repository Manager là gì?\n**Sonatype Nexus** là kho lưu trữ Artifact tập trung cho doanh nghiệp, hỗ trợ đa định dạng (`maven2`, `npm`, `docker`, `pypi`, `nuget`, `raw`).\n\n### Ba loại Repository cốt lõi trong Nexus\n```mermaid\nflowchart LR\n    CI[\"CI / Dev (mvn / npm)\"] -->|\"Read via 1 URL\"| G[\"Group Repository\\n(VD: maven-public)\"]\n    G --> H[\"Hosted Repo\\n(Artifact nội bộ công ty)\"]\n    G --> P[\"Proxy Repo\\n(Cache từ Maven Central / npmjs)\"]\n    P <-->|\"Cache miss mới tải\"| Ext[\"Public Internet Repo\"]\n```\n- **Hosted:** Lưu trữ các artifact do chính công ty bạn build và đẩy lên (`mvn deploy`, `npm publish`, `docker push`). Phân tách `releases` (bản chốt bất biến) và `snapshots` (bản đang phát triển).\n- **Proxy:** Đứng giữa làm bộ nhớ đệm (cache) tới kho công khai (Maven Central, registry.npmjs.org, Docker Hub). Giúp tăng tốc build trong mạng LAN và không bị chết build khi Internet/kho ngoài gián đoạn.\n- **Group:** Gom nhiều repo (`Hosted` + `Proxy`) dưới **một URL duy nhất** để client/CI cấu hình gọn nhẹ.\n\n---\n\n## 2. Cài đặt & Cấu trúc nội bộ Nexus (`06 - Nexus Handout/Checklist`)\n- **Yêu cầu tối thiểu:** 4GB RAM, 2 vCPU, mở cổng **`8081`** (Web UI & REST API).\n- **Cài đặt trên Ubuntu Server:**\n  1. Cài OpenJDK 8 (cho Nexus 3.x truyền thống) và tạo user riêng `useradd -M -r nexus` (không chạy bằng `root`!).\n  2. Cấu hình `/opt/nexus/bin/nexus.rc`: `run_as_user=\"nexus\"`.\n  3. Chạy qua `systemd` service hoặc chạy nhanh bằng Docker: `docker run -d -p 8081:8081 --name nexus -v nexus-data:/nexus-data sonatype/nexus3`.\n- **Blob Store, Component & Asset:**\n  - **Blob Store:** Vùng lưu trữ vật lý các file nhị phân trên ổ đĩa (nên tách Blob Store riêng cho từng dự án/định dạng lớn để dễ quản lý dung lượng).\n  - **Component vs Asset:** *Component* là gói phần mềm ở mức logic (VD `my-app:1.0.0`), còn *Asset* là từng file cụ thể thuộc component đó (`my-app-1.0.0.jar`, `my-app-1.0.0.pom`, `.sha1`).\n- **Cleanup Policies & Scheduled Tasks:** Tạo policy tự động xóa snapshot cũ hơn 30 ngày, sau đó chạy Task **Admin - Compact blob store** để thực sự thu hồi dung lượng ổ cứng!\n\n---\n\n## 3. Publish Maven/Gradle lên Nexus & Nexus REST API\n- **Maven:** Khai báo `<distributionManagement>` trong `pom.xml` (trỏ tới URL của Hosted `releases` và `snapshots`) và khai báo `<server><id>...</id><username>...</username><password>...</password></servers>` trong `~/.m2/settings.xml`, rồi chạy `mvn deploy`.\n- **Gradle:** Dùng plugin `id 'maven-publish'` với khối `publishing { repositories { maven { ... } } }` rồi chạy `./gradlew publish`.\n- **Nexus REST API (`/service/rest/v1/...`):**\n  - `GET /service/rest/v1/repositories`: liệt kê các repo.\n  - `GET /service/rest/v1/components?repository=maven-snapshots`: liệt kê các component đang có.\n  - `GET /service/rest/v1/search?repository=...&name=...`: tìm kiếm artifact mới nhất để script deploy tải về.",
+  "walkthroughMd": "## Walkthrough: Cấu hình Maven/Gradle Publish lên Nexus & Kiểm tra Nexus REST API\n\n### Bước 1: Khởi chạy Nexus bằng Docker (lưu ý cần ~2-4GB RAM trống)\n```bash\ndocker volume create nexus-data\ndocker run -d --name nexus -p 8081:8081 -v nexus-data:/nexus-data sonatype/nexus3\n# Đợi 1-2 phút cho Nexus khởi động xong, lấy mật khẩu admin ban đầu:\ndocker exec nexus cat /nexus-data/admin.password\n```\n\n### Bước 2: Cấu hình `<distributionManagement>` trong `pom.xml` và `<server>` trong `settings.xml`\n```xml\n<!-- pom.xml -->\n<distributionManagement>\n  <repository>\n    <id>nexus-releases</id>\n    <url>http://localhost:8081/repository/maven-releases/</url>\n  </repository>\n  <snapshotRepository>\n    <id>nexus-snapshots</id>\n    <url>http://localhost:8081/repository/maven-snapshots/</url>\n  </snapshotRepository>\n</distributionManagement>\n```\n```xml\n<!-- ~/.m2/settings.xml -->\n<settings>\n  <servers>\n    <server>\n      <id>nexus-releases</id>\n      <username>ci-deployer</username>\n      <password>${env.NEXUS_PASS}</password>\n    </server>\n    <server>\n      <id>nexus-snapshots</id>\n      <username>ci-deployer</username>\n      <password>${env.NEXUS_PASS}</password>\n    </server>\n  </servers>\n</settings>\n```\n\n### Bước 3: Truy vấn Nexus REST API bằng `curl`\n```bash\ncurl -s -u admin:<password> http://localhost:8081/service/rest/v1/repositories | jq '.[].name'\n```",
+  "summaryMd": "## Tóm tắt Ngày 34\n- **Nexus Repository Types:** **Hosted** (nội bộ), **Proxy** (cache kho ngoài), **Group** (gom nhiều repo thành 1 URL).\n- **Quản trị Nexus:** Chạy dưới user `nexus` riêng; phân biệt **Component** vs **Asset**; luôn chạy **Compact blob store** sau **Cleanup Policy** mới thu hồi được dung lượng đĩa.\n- **Tích hợp Build Tools:** `mvn deploy` (cần khớp `<id>` giữa `pom.xml` và `settings.xml`) và `./gradlew publish` (`maven-publish` plugin); dùng **REST API** để tự động hóa kiểm tra & tải artifact.\n- **Kết thúc Module 9:** Bạn đã nắm trọn quy trình Build → Test → Publish Artifact, sẵn sàng đưa vào tự động hóa hoàn toàn với **Jenkins CI/CD (Module 10)**.",
+  "nextDayNoteMd": "Ngày mai (Ngày 35) là ngày **Ôn tập & Kiểm tra tổng hợp Tuần 5** (Docker Nâng cao + Build Tools + Nexus). Sau đó ở Tuần 6 chúng ta bắt đầu **Module 10: Jenkins CI/CD**.",
+  "lab": {
+    "title": "Lab Chính: Cấu hình Publish Maven/Gradle Artifact và Kiểm chứng Kho Lưu Trữ",
+    "requirementsMd": "- Docker Engine (`maven:3.9-eclipse-temurin-17-alpine`, tùy chọn `sonatype/nexus3` nếu máy còn >= 4GB RAM trống).",
+    "problemMd": "1. Tạo dự án Maven `nexus-demo` (`com.devops:nexus-demo:1.0.0-SNAPSHOT`).\n2. Khai báo `<distributionManagement>` trong `pom.xml` hỗ trợ biến `${env.REPO_URL}` (hoặc trỏ tới `file:///repo-store` để test offline không tốn 4GB RAM, hoặc `http://nexus:8081/repository/maven-snapshots/` khi nối với Nexus).\n3. Tạo `settings.xml` chứa cặp `<server>` dùng biến môi trường `${env.NEXUS_USER}` / `${env.NEXUS_PASS}` (tuyệt đối không hardcode mật khẩu!).\n4. Chạy `mvn -s settings.xml clean deploy` và kiểm tra artifact `.jar` + `.pom` + `maven-metadata.xml` đã được đẩy vào kho đích.",
+    "solutionMd": "```bash\nmkdir -p lab34-nexus/src/main/java/com/devops lab34-repo-store && cd lab34-nexus\ncat <<'EOF' > src/main/java/com/devops/App.java\npackage com.devops;\npublic class App { public static void main(String[] args) { System.out.println(\"Nexus Artifact v1\"); } }\nEOF\n\ncat <<'EOF' > pom.xml\n<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.devops</groupId>\n  <artifactId>nexus-demo</artifactId>\n  <version>1.0.0-SNAPSHOT</version>\n  <properties>\n    <maven.compiler.source>17</maven.compiler.source>\n    <maven.compiler.target>17</maven.compiler.target>\n  </properties>\n  <distributionManagement>\n    <snapshotRepository>\n      <id>nexus-snapshots</id>\n      <url>file:///repo-store</url>\n    </snapshotRepository>\n  </distributionManagement>\n</project>\nEOF\n\ncat <<'EOF' > settings.xml\n<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\">\n  <servers>\n    <server>\n      <id>nexus-snapshots</id>\n      <username>${env.NEXUS_USER}</username>\n      <password>${env.NEXUS_PASS}</password>\n    </server>\n  </servers>\n</settings>\nEOF\n\ndocker run --rm -v \"$(pwd):/app\" -v \"$(pwd)/../lab34-repo-store:/repo-store\" -w /app \\\n  -e NEXUS_USER=ci-user -e NEXUS_PASS=dummy maven:3.9-eclipse-temurin-17-alpine \\\n  mvn -s settings.xml clean deploy -B\n\nfind ../lab34-repo-store -type f\n```",
+    "isVerified": false,
+    "objectiveMd": "Thiết lập cấu hình Maven `pom.xml` + `settings.xml` và Gradle `maven-publish` chuẩn xác để publish artifact lên Repository Manager (chạy kiểm thử thực tế qua `mvn deploy` tới kho file-backed hoặc Nexus container nếu đủ RAM).",
+    "verifyMd": "- `mvn -s settings.xml clean deploy` trả về `BUILD SUCCESS`.\n- Kho đích chứa đầy đủ `.jar`, `.pom` và checksum `.sha1` / `.md5`."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Phân biệt 3 loại Repository trong Nexus (Hosted, Proxy, Group)",
+      "promptMd": "Giải thích vai trò của từng loại Repository trong Sonatype Nexus (`Hosted`, `Proxy`, `Group`) và vẽ luồng tìm kiếm khi Maven/npm yêu cầu tải thư viện thông qua một Group Repository.",
+      "hint1": "Group không tự lưu trữ file — nó chỉ là cổng tổng hợp trỏ tới danh sách các Hosted và Proxy bên dưới.",
+      "hint2": "Khi tìm một gói, Group tra theo thứ tự các thành viên khai báo bên trong.",
+      "solutionMd": "1. **Hosted Repository:** Kho lưu trữ các artifact nội bộ do team tự build và publish lên (tách riêng `releases` và `snapshots`).\n2. **Proxy Repository:** Kho trung gian trỏ ra Internet (Maven Central, npmjs, PyPI) để cache lại các thư viện công khai trong mạng nội bộ.\n3. **Group Repository:** Gom nhiều Hosted và Proxy lại dưới **1 URL duy nhất** (VD `maven-public`). Khi client yêu cầu tải thư viện từ Group URL, Nexus tìm trong các member theo thứ tự (Hosted trước → Proxy sau); nếu Proxy chưa có cache thì Proxy tự tải từ Internet về lưu vào Blob Store rồi trả cho client.",
+      "explanationMd": "Nhờ Group Repository, developer và Jenkins chỉ cần cấu hình đúng 1 URL duy nhất để vừa tải được thư viện nội bộ vừa tải được thư viện công khai.",
+      "alternativeMd": "Trên npm tương tự có `npm-hosted`, `npm-proxy`, `npm-group`.",
+      "extensionMd": "Giải thích vì sao nên đặt `Hosted` đứng trên `Proxy` trong danh sách thành viên của `Group` (tránh tấn công Dependency Confusion).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Nêu đúng định nghĩa 3 loại và thứ tự tìm kiếm trong Group."
+      ],
+      "verifyMd": "Khớp hoàn toàn kiến thức trong `06 - Nexus Handout`.",
+      "pitfallsMd": "Cố gắng chạy `mvn deploy` đẩy artifact lên một **Group** hoặc **Proxy** repository (chỉ có **Hosted** repository mới cho phép publish artifact lên!)."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Cài đặt Nexus trên Ubuntu Server chuẩn bảo mật (Non-root & Systemd)",
+      "promptMd": "Dựa theo `06 - Nexus Checklist`: viết các bước lệnh cài đặt Nexus OSS trên Ubuntu server (tạo user riêng `nexus`, giải nén vào `/opt/nexus`, cấu hình `run_as_user=\"nexus\"` trong `nexus.rc`, tạo systemd service `nexus.service` và mở cổng `8081`).",
+      "hint1": "Nexus cần cấp quyền sở hữu cho cả thư mục `/opt/nexus` và `/opt/sonatype-work` cho user `nexus`.",
+      "hint2": "Chạy `Type=forking` trong systemd vì `/opt/nexus/bin/nexus start` tự fork tiến trình nền.",
+      "solutionMd": "```bash\nsudo apt-get update && sudo apt-get install -y openjdk-8-jdk\nsudo useradd -r -m -U -d /opt/nexus -s /bin/bash nexus\n# Sau khi tải & giải nén nexus vào /opt/nexus và sonatype-work vào /opt/sonatype-work:\nsudo chown -R nexus:nexus /opt/nexus /opt/sonatype-work\necho 'run_as_user=\"nexus\"' | sudo tee /opt/nexus/bin/nexus.rc\n\nsudo tee /etc/systemd/system/nexus.service > /dev/null <<'EOF'\n[Unit]\nDescription=Sonatype Nexus Service\nAfter=network.target\n[Service]\nType=forking\nLimitNOFILE=65536\nExecStart=/opt/nexus/bin/nexus start\nExecStop=/opt/nexus/bin/nexus stop\nUser=nexus\nRestart=on-abort\n[Install]\nWantedBy=multi-user.target\nEOF\nsudo systemctl daemon-reload && sudo systemctl enable --now nexus\nsudo ufw allow 8081/tcp\n```",
+      "explanationMd": "`LimitNOFILE=65536` rất quan trọng vì Nexus mở rất nhiều file descriptor (Elasticsearch/OrientDB nội bộ) và cảnh báo nếu giới hạn mặc định quá thấp.",
+      "alternativeMd": "Chạy bằng Docker container `sonatype/nexus3` gắn volume `nexus-data:/nexus-data`.",
+      "extensionMd": "Tìm hiểu cách chỉnh bộ nhớ JVM của Nexus trong `/opt/nexus/bin/nexus.vmoptions` (`-Xms`, `-Xmx`).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Tạo user `nexus` không chạy bằng `root`.",
+        "Đặt `run_as_user=\"nexus\"` trong `bin/nexus.rc`.",
+        "Có systemd unit file hoặc lệnh bật service và mở port `8081`."
+      ],
+      "verifyMd": "`systemctl is-active nexus` trả về `active` và `curl -I http://localhost:8081` trả về HTTP 200.",
+      "pitfallsMd": "Chạy Nexus bằng `root` (Nexus log cảnh báo bảo mật đỏ ngay khi khởi động) hoặc tạo VM 1GB RAM (Nexus cần tối thiểu 4GB RAM)."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Truy vấn Nexus REST API bằng curl & jq",
+      "promptMd": "Viết 3 lệnh `curl` gọi **Nexus REST API v1** (với tài khoản qua `-u`) để: (1) liệt kê toàn bộ danh sách repository; (2) liệt kê các component trong repo `maven-snapshots`; (3) tìm kiếm asset mới nhất của `artifactId=my-app` trong `maven-releases`.",
+      "hint1": "Endpoint tìm kiếm tài nguyên là `/service/rest/v1/search?repository=...&name=...`.",
+      "hint2": "Có thể thêm `&sort=version` vào `/service/rest/v1/search/assets`.",
+      "solutionMd": "```bash\nNEXUS=\"http://localhost:8081\"\n\n# 1. Danh sách repositories\ncurl -sf -u \"$NEXUS_USER:$NEXUS_PASS\" \"$NEXUS/service/rest/v1/repositories\" | jq '.[].name'\n\n# 2. Danh sách components trong maven-snapshots\ncurl -sf -u \"$NEXUS_USER:$NEXUS_PASS\" \"$NEXUS/service/rest/v1/components?repository=maven-snapshots\" | jq '.items[].name'\n\n# 3. Tìm kiếm asset theo tên\ncurl -sf -u \"$NEXUS_USER:$NEXUS_PASS\" \"$NEXUS/service/rest/v1/search/assets?repository=maven-releases&maven.artifactId=my-app&maven.extension=jar\" | jq '.items[].downloadUrl'\n```",
+      "explanationMd": "Nexus REST API cho phép script triển khai (Ansible/Python/Bash) tự động tra cứu URL tải về của phiên bản mới nhất mà không cần vào Web UI bấm tay.",
+      "alternativeMd": "Dùng Python `requests.get(..., auth=(user, pass))` xử lý phân trang `continuationToken` của Nexus API.",
+      "extensionMd": "Thử gọi endpoint kiểm tra trạng thái sẵn sàng của Nexus: `GET /service/rest/v1/status`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đúng endpoint `/service/rest/v1/repositories`, `/components`, `/search/assets`."
+      ],
+      "verifyMd": "Các lệnh trả về JSON chứa danh sách repo, component và `downloadUrl`.",
+      "pitfallsMd": "Hardcode password trong lệnh `curl -u admin:123456` rồi lưu vào script/Git."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Cấu hình Gradle maven-publish Plugin đẩy Artifact lên Nexus",
+      "promptMd": "Viết đoạn cấu hình `build.gradle` sử dụng plugin `maven-publish` để khi chạy `./gradlew publish`, Gradle tự động đẩy file `.jar` lên `maven-releases` (nếu version không kết thúc bằng `-SNAPSHOT`) hoặc `maven-snapshots` (nếu version có `-SNAPSHOT`), lấy username/password từ biến môi trường `NEXUS_USER` và `NEXUS_PASS`.",
+      "hint1": "Dùng `allowInsecureProtocol = true` nếu Nexus nội bộ chạy HTTP thuần (Gradle 7+ bắt buộc tham số này cho HTTP!).",
+      "hint2": "Đọc biến môi trường trong Groovy bằng `System.getenv('NEXUS_USER')`.",
+      "solutionMd": "```groovy\nplugins {\n    id 'java'\n    id 'maven-publish'\n}\ngroup = 'com.devops'\nversion = '1.0.0-SNAPSHOT'\n\npublishing {\n    publications {\n        mavenJava(MavenPublication) {\n            from components.java\n        }\n    }\n    repositories {\n        maven {\n            def baseUrl = 'http://nexus.local:8081/repository'\n            url = version.toString().endsWith('SNAPSHOT') ? \"${baseUrl}/maven-snapshots/\" : \"${baseUrl}/maven-releases/\"\n            allowInsecureProtocol = true\n            credentials {\n                username = System.getenv('NEXUS_USER')\n                password = System.getenv('NEXUS_PASS')\n            }\n        }\n    }\n}\n```",
+      "explanationMd": "Từ Gradle 7+, URL `http://` bị chặn mặc định trừ khi khai báo tường minh `allowInsecureProtocol = true` (hoặc bọc HTTPS cho Nexus).",
+      "alternativeMd": "Đặt credentials trong `~/.gradle/gradle.properties` thay vì biến môi trường.",
+      "extensionMd": "Thêm `tasks.named('publish') { dependsOn test }` để đảm bảo không bao giờ publish code lỗi test.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Khai báo `id 'maven-publish'`.",
+        "Có khối `publishing { publications { ... } repositories { maven { ... } } }`.",
+        "Chọn URL động theo `version.endsWith('SNAPSHOT')`."
+      ],
+      "verifyMd": "`./gradlew publish` đẩy cả `.jar` và `.pom` lên đúng kho snapshots hoặc releases tương ứng.",
+      "pitfallsMd": "Quên `allowInsecureProtocol = true` khi kết nối tới Nexus HTTP nội bộ làm Gradle báo lỗi `Using insecure protocols with repositories... has been deprecated`."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Cấu hình npm publish & npm install qua Nexus npm Repositories",
+      "promptMd": "Không chỉ Java, Nexus còn hỗ trợ kho `npm` (`npm-hosted`, `npm-proxy`, `npm-group`). Hãy viết file `.npmrc` và chuỗi lệnh `npm` để: (1) mọi `npm ci` / `npm install` tải gói qua `http://nexus.local:8081/repository/npm-group/`; (2) `npm publish` đẩy gói nội bộ của công ty lên `http://nexus.local:8081/repository/npm-hosted/`.",
+      "hint1": "Đặt `\"publishConfig\": { \"registry\": \"http://nexus.local:8081/repository/npm-hosted/\" }` trong `package.json` để tránh nhầm đẩy code công ty ra `npmjs.org` công khai!",
+      "hint2": "Chạy `npm login --registry=http://nexus.local:8081/repository/npm-hosted/`.",
+      "solutionMd": "```ini\n# .npmrc\nregistry=http://nexus.local:8081/repository/npm-group/\n```\n```json\n// Trong package.json của gói nội bộ:\n{\n  \"name\": \"@company/ui-kit\",\n  \"version\": \"1.0.0\",\n  \"publishConfig\": {\n    \"registry\": \"http://nexus.local:8081/repository/npm-hosted/\"\n  }\n}\n```\n```bash\nnpm login --registry=http://nexus.local:8081/repository/npm-hosted/\nnpm publish\n```",
+      "explanationMd": "Dùng scoped package (`@company/...`) + `publishConfig` bảo vệ doanh nghiệp khỏi việc vô tình đẩy thư viện nội bộ lên kho công khai `npmjs.org`.",
+      "alternativeMd": "Dùng `NPM_TOKEN` trong `.npmrc` (`//nexus.local:8081/repository/npm-hosted/:_authToken=${NPM_TOKEN}`) khi chạy trên CI/CD.",
+      "extensionMd": "Tìm hiểu lỗ hổng *Dependency Confusion* và cách cấu hình Nexus Routing Rules để phòng tránh.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Thiết lập `registry=` trỏ vào `npm-group`.",
+        "Thiết lập `publishConfig` trong `package.json` trỏ vào `npm-hosted`.",
+        "Bật `npm Bearer Token Realm` trên Nexus."
+      ],
+      "verifyMd": "Package `@company/ui-kit@1.0.0` xuất hiện trong `npm-hosted` trên Nexus và cài lại được qua `npm-group`.",
+      "pitfallsMd": "Quên bật **npm Bearer Token Realm** trong Nexus Realms dẫn đến lỗi `401 Unauthorized` dù đã gõ đúng mật khẩu `npm login`."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Quản lý Blob Store, Cleanup Policy và Compact Blob Store trong Nexus",
+      "promptMd": "Một hệ thống Nexus chạy 6 tháng báo đầy 100% ổ cứng `/nexus-data`. Admin vào tạo Cleanup Policy xóa các snapshot cũ hơn 14 ngày và chạy Task dọn dẹp, nhưng kiểm tra `df -h` thấy dung lượng ổ đĩa **vẫn chưa giảm chút nào**! Hãy giải thích nguyên nhân theo `06 - Nexus Handout` (liên quan tới Soft Delete & Compact Blob Store) và nêu đúng thứ tự 2 Task cần chạy.",
+      "hint1": "Bước 1: Cleanup Policy đánh dấu xóa Asset/Component (Soft Delete).",
+      "hint2": "Bước 2: Chạy Scheduled Task `Admin - Compact blob store` để xóa vật lý các file blob trên ổ đĩa.",
+      "solutionMd": "**Nguyên nhân:** Trong Nexus, **Cleanup Policy** chỉ xóa liên kết Component/Asset trong cơ sở dữ liệu nội bộ của Nexus và đánh dấu các blob tương ứng là 'đã xóa' (**Soft Delete**). Các file nhị phân vật lý trong thư mục `blobs/` vẫn nằm nguyên trên ổ cứng cho tới khi chạy tác vụ nén/thu hồi.\n\n**Thứ tự 2 Task định kỳ bắt buộc trên Nexus:**\n1. Tạo và gán **Cleanup Policy** (VD xóa snapshot > 14 ngày) cho repository, chạy Task `Cleanup service` (hoặc đợi lịch hàng ngày).\n2. Tạo Scheduled Task **`Admin - Compact blob store`** (chọn đúng Blob Store cần dọn) chạy sau bước 1 để xóa vật lý các blob đã đánh dấu và giải phóng dung lượng `df -h`.",
+      "explanationMd": "Đây là câu hỏi thực tế rất hay gặp khi vận hành Nexus lâu dài (và có hẳn mục riêng trong `06 - Nexus Handout`).",
+      "alternativeMd": "Tách mỗi loại repository lớn (`docker-blobs`, `maven-blobs`, `npm-blobs`) ra một Blob Store riêng để quản lý và compact nhanh hơn.",
+      "extensionMd": "Với Docker Hosted Repo trong Nexus, nhớ chạy thêm Task `Docker - Delete unused manifests and images` trước khi chạy `Admin - Compact blob store`!",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích Cleanup Policy chỉ thực hiện **Soft Delete** (xóa metadata/đánh dấu xóa).",
+        "Nêu Task thứ 2 bắt buộc: **`Admin - Compact blob store`**."
+      ],
+      "verifyMd": "Sau khi chạy `Admin - Compact blob store`, dung lượng trống trên `df -h /nexus-data` tăng lên rõ rệt.",
+      "pitfallsMd": "Vào thẳng thư mục `/nexus-data/blobs/` trên Linux rồi chạy `rm -rf` xóa tay các file blob (làm hỏng toàn bộ index của Nexus!)."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Phân quyền Least Privilege cho CI User trong Nexus (Privileges & Roles)",
+      "promptMd": "Thay vì dùng tài khoản `admin` toàn quyền trong Jenkins `settings.xml` để chạy `mvn deploy`, hãy thiết kế Role `ci-maven-deployer` trong Nexus theo nguyên tắc Least Privilege: chỉ được phép đọc từ `maven-public` và ghi/sửa vào `maven-snapshots` + `maven-releases` (KHÔNG có quyền xóa repository hay tạo user).",
+      "hint1": "Trong Nexus Security → Roles, tạo Role mới và gán các privilege dạng `nx-repository-view-maven2-<repo-name>-*`.",
+      "hint2": "Tạo User `ci-deployer` và gán Role `ci-maven-deployer` cho user đó.",
+      "solutionMd": "**Thiết kế phân quyền trong Nexus Security:**\n1. **Tạo Role `ci-maven-deployer`** với đúng các Privileges sau:\n   - `nx-repository-view-maven2-maven-public-read` (đọc/tải dependencies)\n   - `nx-repository-view-maven2-maven-snapshots-add`, `...-edit`, `...-read` (đẩy & cập nhật snapshot)\n   - `nx-repository-view-maven2-maven-releases-add`, `...-read` (chỉ thêm release mới, **không** cần `edit`/`delete` để bảo vệ tính bất biến của bản release!)\n2. **Tạo User `ci-deployer`** (trạng thái Active), gán duy nhất Role `ci-maven-deployer`.\n3. Lưu credentials của `ci-deployer` vào Jenkins Credentials.",
+      "explanationMd": "Nếu Jenkins bị lộ token của `ci-deployer`, kẻ xấu cũng không thể xóa sạch toàn bộ kho dữ liệu công ty hay sửa các bản Release cũ đã phát hành.",
+      "alternativeMd": "Tạo riêng user cho từng team/dự án và giới hạn theo từng Blob Store/Repository.",
+      "extensionMd": "Tắt quyền **Anonymous Access** nếu kho chứa mã nguồn/artifact nội bộ bảo mật cao.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Tách riêng tài khoản `ci-deployer` khỏi `admin`.",
+        "Nêu các Privilege chuẩn của Nexus (`nx-repository-view-maven2-...-read`, `add`, `edit`)."
+      ],
+      "verifyMd": "`ci-deployer` chạy `mvn deploy` thành công nhưng khi truy cập mục Admin Server Settings trên UI bị từ chối.",
+      "pitfallsMd": "Gán role `nx-admin` cho tài khoản Jenkins cho 'tiện'."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Viết Script Python tự động tải Artifact mới nhất từ Nexus REST API để Deploy",
+      "promptMd": "Viết một script Python sử dụng `requests` gọi Nexus REST API `/service/rest/v1/search/assets/download` (hoặc `/service/rest/v1/search/assets`) để tự động tìm và tải file `.jar` mới nhất của `artifactId=payment-api` trong repository `maven-releases` về thư mục `/opt/app/app.jar`.",
+      "hint1": "Nexus cung cấp sẵn endpoint cực tiện là `/service/rest/v1/search/assets/download?sort=version&repository=...&maven.artifactId=...&maven.extension=jar` (trả về HTTP 302 redirect thẳng tới file mới nhất!).",
+      "hint2": "Bọc trong `try/except RequestException` và dùng `stream=True` khi tải file lớn.",
+      "solutionMd": "```python\nimport os\nimport requests\n\nnexus_url = os.environ.get(\"NEXUS_URL\", \"http://localhost:8081\")\nauth = (os.environ[\"NEXUS_USER\"], os.environ[\"NEXUS_PASS\"])\nparams = {\n    \"sort\": \"version\",\n    \"repository\": \"maven-releases\",\n    \"maven.groupId\": \"com.devops\",\n    \"maven.artifactId\": \"payment-api\",\n    \"maven.extension\": \"jar\",\n}\n\nresp = requests.get(\n    f\"{nexus_url}/service/rest/v1/search/assets/download\",\n    params=params,\n    auth=auth,\n    stream=True,\n    timeout=30,\n)\nresp.raise_for_status()\n\nwith open(\"app.jar\", \"wb\") as f:\n    for chunk in resp.iter_content(chunk_size=8192):\n        f.write(chunk)\nprint(\"[OK] Downloaded latest artifact to app.jar\")\n```",
+      "explanationMd": "Endpoint `/search/assets/download` của Nexus tự động sắp xếp theo `version` và tải trực tiếp file mới nhất mà không cần tự viết logic phân tích URL.",
+      "alternativeMd": "Dùng `curl -L -u ... \"http://.../search/assets/download?...\" -o app.jar`.",
+      "extensionMd": "Thêm kiểm tra `sha256`/`sha1` của file tải về so với metadata từ Nexus API.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `requests.get` với `timeout=15`, `auth=(user, pass)` từ `os.environ`.",
+        "Dùng `sort=version` và `direction=desc` hoặc dùng endpoint `/search/assets/download`."
+      ],
+      "verifyMd": "Script tải thành công file `app.jar` có kích thước > 0 byte.",
+      "pitfallsMd": "Quên truyền `maven.extension=jar` khiến API tải nhầm file `.pom` hoặc `.md5`!"
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi Maven '401 Unauthorized' hoặc '400 Repository does not allow updating assets' khi mvn deploy",
+      "promptMd": "Khi chạy `mvn deploy` đẩy artifact lên Nexus, pipeline gặp 2 lỗi rất phổ biến:\n1. `Return code is: 401, ReasonPhrase: Unauthorized.`\n2. `Return code is: 400, ReasonPhrase: Repository does not allow updating assets: maven-releases.`\nHãy giải thích nguyên nhân và cách sửa cho cả 2 lỗi trên.",
+      "hint1": "Maven đối chiếu cặp user/pass dựa trên trường `<id>` phải giống hệt nhau giữa `pom.xml` và `settings.xml`!",
+      "hint2": "Với `maven-releases`, mỗi lần deploy phải tăng `version` (hoặc dùng `-SNAPSHOT` lên `maven-snapshots`).",
+      "solutionMd": "**Lỗi 1 (`401 Unauthorized`):**\n- *Nguyên nhân:* `<id>` của `<repository>`/`<snapshotRepository>` trong `pom.xml` không trùng khớp chính xác với `<id>` của `<server>` trong `~/.m2/settings.xml`, hoặc quên truyền `-s settings.xml`, hoặc sai username/password.\n- *Cách sửa:* Đảm bảo `<id>nexus-snapshots</id>` (hoặc `nexus-releases`) khớp 100% ở cả 2 file.\n\n**Lỗi 2 (`400 Repository does not allow updating assets`):**\n- *Nguyên nhân:* Bạn đang chạy `mvn deploy` với phiên bản Release cố định (VD `1.0.0`, không có `-SNAPSHOT`) nhưng phiên bản `1.0.0` đã tồn tại trên `maven-releases` và kho này mặc định đặt `Deployment Policy = Disable redeploy` để bảo vệ tính bất biến.\n- *Cách sửa:* Tăng số phiên bản trong `pom.xml` lên `1.0.1` (hoặc dùng `1.0.1-SNAPSHOT` trong quá trình phát triển để đẩy vào `maven-snapshots`).",
+      "explanationMd": "Khóa `Disable redeploy` trên `maven-releases` là tính năng bảo vệ tuyệt vời của Nexus ngăn ghi đè nhầm bản đã phát hành.",
+      "alternativeMd": "Dùng plugin tự động tăng version trong Jenkins pipeline (học ở Ngày 39).",
+      "extensionMd": "Kiểm tra lại đường dẫn file `settings.xml` đang được Maven đọc bằng `mvn -X deploy | grep settings`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Lỗi 1: `<id>` trong `pom.xml` (`<distributionManagement>`) không khớp `<id>` trong `settings.xml` (`<server>`), hoặc sai user/pass.",
+        "Lỗi 2: Đang cố `mvn deploy` ghi đè cùng một số version `1.0.0` (không có `-SNAPSHOT`) lên repo `maven-releases` vốn bật Deployment Policy = `Disable redeploy`."
+      ],
+      "verifyMd": "Sau khi khớp `<id>` và tăng version, `mvn deploy` trả về `201 Created` / `BUILD SUCCESS`.",
+      "pitfallsMd": "Chỉnh `maven-releases` sang `Allow redeploy` để ghi đè bừa bãi làm hỏng tính bất biến của bản phát hành."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Nexus khởi động rất chậm hoặc bị OOM (Exit Code 137) khi chạy trong Docker/VM",
+      "promptMd": "Một học viên chạy `docker run -d --name nexus -p 8081:8081 sonatype/nexus3` trên VM chỉ có `1GB` RAM. Sau 30 giây container tự tắt với `ExitCode 137`, hoặc giao diện web `localhost:8081` báo lỗi `502 Bad Gateway` / không kết nối được. Hãy giải thích nguyên nhân và cấu hình tối ưu bộ nhớ JVM cho Nexus.",
+      "hint1": "Mặc định `sonatype/nexus3` đặt `-Xms2703m -Xmx2703m -XX:MaxDirectMemorySize=2703m` (~5.4GB tổng!), nên trên VM 1-2GB RAM chắc chắn bị OOM Kill!",
+      "hint2": "Thời gian khởi động lần đầu của Nexus thường mất 60-90 giây.",
+      "solutionMd": "**Nguyên nhân:** Image `sonatype/nexus3` mặc định cấu hình JVM Heap `2703MB` + Direct Memory `2703MB`. Khi chạy trên VM 1GB–2GB RAM, Linux Kernel OOM Killer sẽ giết ngay tiến trình Java (`ExitCode 137`). Ngoài ra Nexus mất ~1-2 phút để khởi tạo ở lần đầu tiên.\n\n**Cách khắc phục:**\n- **Chuẩn Production (theo `06 - Nexus Checklist`):** Cấp server tối thiểu **4GB RAM, 2 vCPU**.\n- **Môi trường Lab ít RAM:** Truyền biến môi trường thu gọn JVM khi chạy Docker:\n```bash\ndocker run -d --name nexus -p 8081:8081 \\\n  -e INSTALL4J_ADD_VM_PARAMS=\"-Xms1024m -Xmx1024m -XX:MaxDirectMemorySize=1024m\" \\\n  -v nexus-data:/nexus-data \\\n  sonatype/nexus3\n```",
+      "explanationMd": "Biết điều chỉnh `INSTALL4J_ADD_VM_PARAMS` giúp chạy được Nexus mượt mà ngay cả trên laptop/VM lab có RAM khiêm tốn.",
+      "alternativeMd": "Nếu chỉ test Docker Registry nhẹ trên máy yếu 1GB RAM, dùng `registry:2` (tốn < 30MB RAM) thay vì Nexus.",
+      "extensionMd": "Kiểm tra log khởi động Nexus bằng `docker logs -f nexus`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích yêu cầu RAM thực tế của Nexus (JVM Heap + Direct Memory + OS >= 4GB, tối thiểu ~2.5-4GB).",
+        "Nêu cách chỉnh `INSTALL4J_ADD_VM_PARAMS=\"-Xms1024m -Xmx1024m -XX:MaxDirectMemorySize=1024m\"` nếu chạy môi trường lab hạn chế RAM."
+      ],
+      "verifyMd": "`docker logs -f nexus` hiện dòng `Started Sonatype Nexus OSS` và không bị `ExitCode 137`.",
+      "pitfallsMd": "Mới chạy được 15 giây chưa kịp boot xong đã vội `docker rm` tưởng lỗi."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Bảo vệ công ty trước sự cố kho công khai (Maven Central / npmjs) bị chặn hoặc sập",
+      "promptMd": "Một thư viện phổ biến trên `npmjs.org` bất ngờ bị tác giả gỡ bỏ (như sự cố `left-pad` nổi tiếng) hoặc mạng quốc tế ra Maven Central bị đứt cáp quang khiến toàn bộ các pipeline build của công ty bạn bị dừng trệ hoàn toàn. Hãy trình bày cách thiết kế hệ thống **Nexus Proxy + Group Repository** để công ty vẫn build bình thường ngay cả khi mất kết nối tới kho công khai.",
+      "hint1": "Khi Proxy đã tải một phiên bản về Blob Store nội bộ, các lần sau nó phục vụ trực tiếp từ ổ cứng của công ty (kể cả khi upstream sập).",
+      "hint2": "Kết hợp đặt `Hosted` lên trước `Proxy` trong `Group`.",
+      "solutionMd": "**Kiến trúc phòng thủ với Nexus:**\n1. **Bắt buộc mọi Dev & CI đi qua Nexus Proxy/Group:** Cấu hình `settings.xml` (`<mirrorOf>*</mirrorOf>`) cho Maven và `.npmrc` cho npm trỏ duy nhất vào Nexus nội bộ.\n2. **Cơ chế Cache của Proxy Repo:** Mọi thư viện bên ngoài đã từng được tải sẽ nằm bền vững trong Blob Store của Nexus. Khi đứt cáp hoặc kho gốc bị xóa gói, Nexus vẫn phục vụ ngay lập tức từ cache nội bộ.\n3. **Tăng độ sẵn sàng & Backup:** Đặt **Negative Cache** hợp lý, backup định kỳ `/nexus-data` (cả OrientDB/H2 metadata lẫn `blobs/`), và dùng **Cleanup Policy** chỉ xóa snapshot nội bộ, giữ lại các gói release bên ngoài đang dùng.",
+      "explanationMd": "Nexus không chỉ lưu artifact nội bộ mà còn là lá chắn bảo vệ tính liên tục (Business Continuity) cho toàn bộ hoạt động phát triển phần mềm.",
+      "alternativeMd": "Bật tính năng **Nexus Firewall / IQ** (bản Pro) hoặc quét Trivy trước khi cho phép tải gói mới vào doanh nghiệp.",
+      "extensionMd": "Tìm hiểu khái niệm *Dependency Confusion* và tại sao phải giữ thứ tự `Hosted` trước `Proxy` trong `Group`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Cấu hình `Proxy Repository` cache trong mạng nội bộ.",
+        "Cấu hình `Group Repository` và bắt buộc toàn bộ Dev + CI trỏ qua Nexus thay vì tải thẳng từ Internet."
+      ],
+      "verifyMd": "Ngắt kết nối Internet ra ngoài hoặc đổi upstream test → các dự án đã build trước đó vẫn `mvn package` / `npm ci` thành công từ Nexus LAN.",
+      "pitfallsMd": "Cấu hình Nexus Proxy nhưng quên chỉnh `settings.xml` trên Jenkins khiến Jenkins vẫn đi thẳng ra Internet."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Module 9: Pipeline Local Build → Test → Publish Maven Artifact & Dockerized Image",
+      "promptMd": "Tổng hợp toàn bộ Module 9 (Ngày 32-34): Xây dựng một dự án Java Maven `m09-final-app` mô phỏng quy trình hoàn chỉnh trước khi đưa vào Jenkins:\n1. Tạo dự án Maven `com.devops:m09-final-app:1.0.0-SNAPSHOT` có hàm logic và Unit Test JUnit 5.\n2. Tạo `settings.xml` và cấu hình `<distributionManagement>` đẩy artifact lên kho đích (test thực tế với kho file-backed hoặc Nexus container).\n3. Viết `Dockerfile` Multi-stage đóng gói file `.jar` vừa build thành Dockerized Artifact non-root.\n4. Viết script `build-and-publish.sh` chạy tuần tự: `mvn test` → `mvn deploy` → `docker build` → chạy thử container kiểm chứng output.",
+      "hint1": "Dùng Docker container `maven:3.9-eclipse-temurin-17-alpine` để build `.jar` và `deploy` vào thư mục mount `/repo-store`.",
+      "hint2": "Sau đó `docker build` đóng gói `.jar` thành image `m09-final-app:1.0.0` và `docker run --rm` kiểm chứng.",
+      "solutionMd": "```bash\nmkdir -p m09-final/src/{main,test}/java/com/devops m09-repo && cd m09-final\ncat <<'EOF' > src/main/java/com/devops/App.java\npackage com.devops;\npublic class App {\n    public static String greet() { return \"M09 Artifact Ready!\"; }\n    public static void main(String[] args) { System.out.println(greet()); }\n}\nEOF\ncat <<'EOF' > src/test/java/com/devops/AppTest.java\npackage com.devops;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.assertEquals;\nclass AppTest {\n    @Test void testGreet() { assertEquals(\"M09 Artifact Ready!\", App.greet()); }\n}\nEOF\ncat <<'EOF' > pom.xml\n<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.devops</groupId>\n  <artifactId>m09-final-app</artifactId>\n  <version>1.0.0-SNAPSHOT</version>\n  <properties>\n    <maven.compiler.source>17</maven.compiler.source>\n    <maven.compiler.target>17</maven.compiler.target>\n  </properties>\n  <dependencies>\n    <dependency>\n      <groupId>org.junit.jupiter</groupId>\n      <artifactId>junit-jupiter</artifactId>\n      <version>5.10.2</version>\n      <scope>test</scope>\n    </dependency>\n  </dependencies>\n  <distributionManagement>\n    <snapshotRepository>\n      <id>nexus-snapshots</id>\n      <url>file:///repo-store</url>\n    </snapshotRepository>\n  </distributionManagement>\n</project>\nEOF\ncat <<'EOF' > Dockerfile\nFROM eclipse-temurin:17-jre-alpine\nRUN adduser -D -H appuser\nWORKDIR /app\nCOPY target/m09-final-app-*.jar app.jar\nUSER appuser\nENTRYPOINT [\"java\", \"-cp\", \"app.jar\", \"com.devops.App\"]\nEOF\n\ndocker run --rm -v \"$(pwd):/app\" -v \"$(pwd)/../m09-repo:/repo-store\" -w /app \\\n  maven:3.9-eclipse-temurin-17-alpine mvn clean deploy -B\ndocker build -t m09-final-app:1.0.0 .\ndocker run --rm m09-final-app:1.0.0\ndocker rmi m09-final-app:1.0.0\n```",
+      "explanationMd": "Đây chính là các bước cốt lõi mà Jenkins Pipeline (Module 10) sẽ tự động hóa hoàn toàn sau mỗi lần `git push`!",
+      "alternativeMd": "Thay `file:///repo-store` bằng URL thật của Nexus `http://nexus:8081/repository/maven-snapshots/`.",
+      "extensionMd": "Kiểm tra danh sách file trong `m09-repo` để thấy `maven-metadata.xml` được Nexus/Maven tạo tự động.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đủ `pom.xml`, `settings.xml`, `AppTest.java`, `Dockerfile`, `build-and-publish.sh`.",
+        "Chạy thực tế qua Docker `maven` + `eclipse-temurin` thành công."
+      ],
+      "verifyMd": "`mvn clean deploy` pass JUnit test, đẩy `.jar` vào `m09-repo`, và `docker run --rm m09-final-app:1.0.0` in ra `M09 Artifact Ready!`.",
+      "pitfallsMd": "Quên khai báo `maven-surefire-plugin` bản mới nếu JUnit 5 không tự kích hoạt trên Maven cũ (với `maven:3.9` + JUnit 5 chuẩn cần surefire >= 2.22.0 hoặc 3.x)."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Single Source of Truth cho Binaries (Git cho Code, Nexus cho Artifacts)",
+      "scenarioMd": "Có team commit luôn file `.jar` (50MB) và `node_modules/` vào Git repository để 'dễ tải về chạy'.",
+      "reflectionMd": "Vì sao tuyệt đối không lưu file build `.jar`/`.war`/binary vào Git mà phải dùng Nexus?",
+      "suggestedAnswerMd": "Git được thiết kế cho text source code, lưu binary lớn làm phình kích thước `.git` vĩnh viễn và clone cực chậm. **Git** lưu source code, còn **Nexus / Registry** lưu binary artifacts đã build kèm metadata, checksum và cleanup policy."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Tách biệt Snapshots và Releases (Tính bất biến)",
+      "scenarioMd": "Đội dev thường xuyên đẩy đè nhiều bản sửa lỗi lên cùng một số phiên bản `1.0.0` trên kho Release.",
+      "reflectionMd": "Tại sao phải khóa `Disable redeploy` trên `maven-releases`?",
+      "suggestedAnswerMd": "Nếu `1.0.0` hôm qua khác `1.0.0` hôm nay, bạn sẽ không thể truy vết lỗi hay đảm bảo các môi trường chạy cùng một artifact. Mọi thay đổi trong lúc dev đi vào `snapshots`; mỗi bản `releases` phải có số version mới và bất biến."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Vận hành Kho Lưu Trữ bền vững (Backup & Compact)",
+      "scenarioMd": "Nexus chứa toàn bộ các bản phát hành của công ty suốt 2 năm qua, nhưng đặt trên một VM không có backup và chưa từng chạy Cleanup/Compact.",
+      "reflectionMd": "Hai việc vận hành định kỳ bắt buộc với Nexus là gì?",
+      "suggestedAnswerMd": "(1) Thiết lập Cleanup Policy + `Admin - Compact blob store` để không bị đầy ổ cứng bất ngờ; (2) Sao lưu đồng bộ cả thư mục cấu hình DB lẫn `blobs/` để phục hồi khi hỏng đĩa."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Ghép mỗi loại Repository trong Sonatype Nexus với đúng vai trò của nó:",
+      "payload": {
+        "pairs": {
+          "Hosted": "Lưu trữ artifact nội bộ do team tự build và publish lên",
+          "Proxy": "Làm bộ nhớ đệm (cache) trung gian tới kho công khai như Maven Central / npmjs",
+          "Group": "Gom nhiều repo Hosted và Proxy dưới một URL duy nhất cho client đọc"
+        }
+      },
+      "explanationMd": "Ba loại repository cơ bản trong Nexus Repository Manager.",
+      "type": "match",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Đúng hay Sai: Bạn có thể chạy `mvn deploy` để publish artifact trực tiếp lên một **Group Repository** trong Nexus.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Group Repository chỉ dùng để đọc/tải về (`mvn package`/`install`); khi `mvn deploy` (publish) bắt buộc phải trỏ tới **Hosted Repository** (`maven-releases` hoặc `maven-snapshots`).",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Cổng mặc định cho giao diện Web UI và REST API của Sonatype Nexus là bao nhiêu?",
+      "payload": {
+        "options": [
+          "8080",
+          "8081",
+          "5000",
+          "9090"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Nexus mặc định chạy trên cổng `8081` (`8080` thường là Jenkins).",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Sau khi chạy **Cleanup Policy** xóa các snapshot cũ trong Nexus, tại sao dung lượng ổ đĩa (`df -h`) vẫn chưa giảm ngay, và cần chạy thêm Task nào?",
+      "payload": {
+        "options": [
+          "Vì Cleanup Policy chỉ là Soft Delete; cần chạy thêm Scheduled Task `Admin - Compact blob store` để thu hồi dung lượng vật lý",
+          "Vì phải khởi động lại máy chủ Linux",
+          "Vì Nexus không bao giờ xóa được file",
+          "Vì thiếu Java 17"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Cleanup Policy đánh dấu xóa ở tầng metadata; `Admin - Compact blob store` mới xóa các file blob trên đĩa.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Khi chạy `mvn deploy`, Maven trả về lỗi `401 Unauthorized` dù user/pass đúng. Nguyên nhân cấu hình hay gặp nhất là gì?",
+      "payload": {
+        "options": [
+          "Thẻ `<id>` trong `<distributionManagement>` của `pom.xml` không khớp với thẻ `<id>` trong `<server>` của `settings.xml`",
+          "File `App.java` thiếu hàm `main`",
+          "Chưa cài Docker",
+          "Version có chữ `-SNAPSHOT`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Maven ánh xạ thông tin đăng nhập từ `settings.xml` sang `pom.xml` thông qua giá trị `<id>` trùng khớp tuyệt đối.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Khi chạy `mvn deploy` đẩy phiên bản `1.0.0` (không có `-SNAPSHOT`) lần thứ 2 lên Nexus `maven-releases`, lỗi `400 Repository does not allow updating assets` xuất hiện vì sao?",
+      "payload": {
+        "options": [
+          "Kho `maven-releases` bật chế độ `Disable redeploy` để bảo vệ tính bất biến của bản phát hành; cần tăng số version mới",
+          "Nexus bị hết ổ cứng",
+          "Cổng 8081 bị firewall chặn",
+          "Thiếu file `settings.xml`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Bản Release là bất biến; muốn phát hành bản sửa lỗi tiếp theo phải tăng version (VD `1.0.1`).",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Trên Ubuntu Server, file cấu hình của Nexus dùng để chỉ định tài khoản không phải root (`run_as_user=\"nexus\"`) có tên là `______`.",
+      "payload": {
+        "acceptedAnswers": [
+          "nexus.rc"
+        ]
+      },
+      "explanationMd": "File `/opt/nexus/bin/nexus.rc` chứa dòng `run_as_user=\"nexus\"`.",
+      "type": "fill",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Chọn TẤT CẢ các khái niệm đúng trong kiến trúc lưu trữ của Sonatype Nexus:",
+      "payload": {
+        "options": [
+          "**Blob Store** là nơi lưu trữ nhị phân vật lý của các artifact trên ổ đĩa",
+          "**Component** là gói phần mềm mức logic (VD `my-app:1.0`), còn **Asset** là từng file cụ thể (`.jar`, `.pom`)",
+          "Nên chạy Nexus bằng tài khoản `root` để đạt hiệu năng cao nhất",
+          "Trong `Group` repository, nên đặt `Hosted` đứng trước `Proxy`"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
+      },
+      "explanationMd": "Không bao giờ chạy Nexus bằng `root`; luôn dùng user `nexus` riêng.",
+      "type": "multi",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Trong `build.gradle` khi dùng plugin `maven-publish` đẩy artifact lên một Nexus nội bộ chạy `http://` (chưa bọc HTTPS), Gradle 7+ yêu cầu thêm thuộc tính nào vào khối `maven { ... }`?",
+      "payload": {
+        "options": [
+          "disableSsl = true",
+          "allowInsecureProtocol = true",
+          "httpOnly = true",
+          "skipVerify = true"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`allowInsecureProtocol = true` cho phép Gradle giao tiếp với repo HTTP nội bộ.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Sắp xếp đúng thứ tự các bước dọn dẹp thu hồi dung lượng ổ cứng an toàn trên Nexus:",
+      "payload": {
+        "items": [
+          "Chạy Scheduled Task 'Admin - Compact blob store'",
+          "Tạo và gán Cleanup Policy cho repository (VD xóa snapshot > 30 ngày)",
+          "Chạy Cleanup task để thực hiện Soft Delete các asset hết hạn"
+        ],
+        "correctOrder": [
+          "Tạo và gán Cleanup Policy cho repository (VD xóa snapshot > 30 ngày)",
+          "Chạy Cleanup task để thực hiện Soft Delete các asset hết hạn",
+          "Chạy Scheduled Task 'Admin - Compact blob store'"
+        ]
+      },
+      "explanationMd": "Tạo Policy → chạy Cleanup (Soft Delete) → Compact Blob Store (Hard Delete).",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Đúng hay Sai: Khi chạy `sonatype/nexus3` trong Docker trên một máy lab chỉ có 1GB RAM mà không chỉnh thông số JVM, container rất dễ bị OOM Killer giết (`ExitCode 137`).",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Mặc định Nexus cấu hình Heap + Direct Memory rất lớn (tổng ~5.4GB); yêu cầu tối thiểu thường là 4GB RAM hoặc phải thu gọn qua `INSTALL4J_ADD_VM_PARAMS`.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Endpoint REST API nào của Nexus cho phép tải trực tiếp phiên bản mới nhất của một artifact Maven mà không cần biết trước URL đầy đủ?",
+      "payload": {
+        "options": [
+          "/service/rest/v1/search/assets/download?sort=version&...",
+          "/api/v2/latest/jar",
+          "/nexus/download/max",
+          "/service/rest/v1/status"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`/service/rest/v1/search/assets/download` hỗ trợ lọc theo `repository`, `maven.artifactId`, `maven.extension` và `sort=version`.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Đặt `\"publishConfig\": { \"registry\": \"http://nexus.local:8081/repository/npm-hosted/\" }` trong `package.json` giúp phòng tránh rủi ro gì?",
+      "payload": {
+        "options": [
+          "Phòng tránh việc developer vô tình chạy `npm publish` đẩy mã nguồn nội bộ công ty lên kho công khai `npmjs.org`",
+          "Tăng tốc độ biên dịch TypeScript",
+          "Tự động cài đặt Node.js",
+          "Bỏ qua bước chạy unit test"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`publishConfig` ép `npm publish` luôn đẩy vào đúng kho nội bộ thay vì registry công khai mặc định.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Trong Maven `pom.xml`, thẻ nào dùng để khai báo URL của kho Nexus đích nơi `mvn deploy` sẽ đẩy artifact lên?",
+      "payload": {
+        "options": [
+          "<repositories>",
+          "<distributionManagement>",
+          "<dependencies>",
+          "<mirrors>"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`<repositories>` dùng để tải về; `<distributionManagement>` dùng để publish (`mvn deploy`) lên Hosted repository.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Để cài đặt Nexus dưới dạng dịch vụ nền và tránh chạy bằng tài khoản root, ta đặt user riêng tên `nexus` và khai báo `______=\"nexus\"` trong file `nexus.rc`.",
+      "payload": {
+        "acceptedAnswers": [
+          "run_as_user"
+        ]
+      },
+      "explanationMd": "`run_as_user=\"nexus\"` trong `/opt/nexus/bin/nexus.rc`.",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "3 loại Repository trong Nexus",
+      "back": "Hosted (lưu nội bộ, publish lên đây), Proxy (cache kho ngoài), Group (gom Hosted + Proxy thành 1 URL đọc chung)."
+    },
+    {
+      "front": "Component vs Asset trong Nexus",
+      "back": "Component là gói logic (my-app:1.0); Asset là từng file vật lý thuộc component đó (.jar, .pom, .sha1)."
+    },
+    {
+      "front": "Tại sao Cleanup Policy chưa giảm dung lượng đĩa?",
+      "back": "Cleanup chỉ là Soft Delete; bắt buộc phải chạy tiếp Scheduled Task 'Admin - Compact blob store' để xóa vật lý."
+    },
+    {
+      "front": "Maven deploy: pom.xml vs settings.xml",
+      "back": "pom.xml khai báo <distributionManagement> (URL); settings.xml khai báo <servers> (credentials) — phải khớp chính xác thẻ <id>."
+    },
+    {
+      "front": "Nexus REST API tải artifact mới nhất",
+      "back": "GET /service/rest/v1/search/assets/download?sort=version&repository=...&maven.artifactId=..."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Giải thích sự khác nhau giữa Hosted, Proxy và Group Repository trong Sonatype Nexus.",
+      "sampleAnswer": "**Hosted** lưu trữ các artifact nội bộ do đội ngũ phát triển tự build và đẩy lên (như `maven-releases`, `maven-snapshots`). **Proxy** đóng vai trò bộ nhớ đệm trung gian kết nối ra kho công khai (Maven Central, npmjs), giúp tăng tốc build trong mạng LAN và chống gián đoạn khi mất Internet. **Group** gộp nhiều Hosted và Proxy dưới 1 URL duy nhất để client cấu hình gọn nhẹ."
+    },
+    {
+      "question": "Tại sao khi chạy `mvn deploy` lên Nexus `maven-releases` lần thứ hai với cùng số version lại bị lỗi 400?",
+      "sampleAnswer": "Vì `maven-releases` mặc định đặt chính sách `Disable redeploy` để đảm bảo tính bất biến (immutability) của các bản phát hành chính thức. Muốn đẩy bản mới cần tăng số phiên bản trong `pom.xml`, hoặc dùng hậu tố `-SNAPSHOT` để đẩy vào kho `maven-snapshots` trong quá trình dev."
+    },
+    {
+      "question": "Làm thế nào để dọn dẹp Nexus khi dung lượng ổ cứng gần đầy mà không làm hỏng dữ liệu?",
+      "sampleAnswer": "Không bao giờ xóa tay file trong thư mục `blobs/`. Hãy cấu hình **Cleanup Policy** (xóa snapshot/image cũ theo ngày) + chạy Cleanup task (Soft Delete), sau đó (với Docker thêm task `Docker - Delete unused manifests and images`) chạy Scheduled Task **`Admin - Compact blob store`** để thu hồi dung lượng vật lý an toàn."
+    }
+  ],
+  "resources": [
+    {
+      "title": "NEW Handouts: 06 - Artifact Repository Manager with Nexus",
+      "sourcePath": "NEW handouts + checklists/06 - Nexus Handout.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "NEW Checklists: 06 - Nexus Checklist",
+      "sourcePath": "NEW handouts + checklists/06 - Nexus Checklist.pdf",
+      "resourceType": "pdf"
+    }
+  ]
+}

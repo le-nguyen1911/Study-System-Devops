@@ -1,0 +1,581 @@
+{
+  "dayNumber": 39,
+  "moduleCode": "M10",
+  "title": "Dynamic Versioning, Git Commit-Back, Complete Docker CI/CD Pipeline & Mini-Project M10",
+  "type": "learn",
+  "week": 6,
+  "durationMinutes": 270,
+  "objectives": [
+    "Triển khai **Dynamic Versioning** tự động tăng phiên bản cho Maven (`build-helper-maven-plugin` / `versions:set`) và Node.js (`npm version`) ngay trong Jenkins Pipeline (`08 - Jenkins Handout` s36-43).",
+    "Thực hiện **Git Commit-Back** từ Jenkins (cập nhật `pom.xml`/`package.json` + gắn Git Tag và `git push` lại lên repo) đồng thời **ngăn chặn vòng lặp vô tận (Infinite Trigger Loop)** bằng `[skip ci]` hoặc Ignore Jenkins Commit.",
+    "Xây dựng **Complete Docker CI/CD Pipeline** (Test → Bump Version → Docker Build & Push Nexus/ECR → Git Commit-Back → Cleanup).",
+    "Hoàn thành **Mini-Project Module 10**: Thiết kế và kiểm chứng Pipeline CI/CD hoàn chỉnh từ đầu đến cuối."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 36-38: Jenkins setup, Docker-in-Jenkins, Declarative Jenkinsfile, Credentials và Shared Libraries."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Dynamic Versioning (Tự động tăng phiên bản trong CI/CD)\nNếu mỗi lần Jenkins build vẫn giữ nguyên `1.0.0-SNAPSHOT`, bạn khó phân biệt build #12 khác build #15 ở điểm nào. Theo `08 - Jenkins Handout` (s36-43), ta tự động tăng số phiên bản ngay trong pipeline:\n- **Maven (`build-helper-maven-plugin` + `versions-maven-plugin`):**\n  ```bash\n  mvn build-helper:parse-version versions:set \\\n    -DnewVersion=\\${parsedVersion.majorVersion}.\\${parsedVersion.minorVersion}.\\${parsedVersion.nextIncrementalVersion} \\\n    versions:commit\n  ```\n  (Hoặc gắn kèm `$BUILD_NUMBER`: `1.0.${BUILD_NUMBER}`).\n- **Node.js (`npm version`):**\n  ```bash\n  npm version patch --no-git-tag-version   # Tăng 1.0.0 -> 1.0.1 trong package.json\n  ```\n\n---\n\n## 2. Git Commit-Back & Bài toán Vòng lặp vô tận (Infinite Trigger Loop)\nSau khi Jenkins tăng version trong `pom.xml`/`package.json` và đẩy lên Git (`git commit && git push`), Webhook lại thấy có commit mới trên Git → kích hoạt lại Jenkins → Jenkins lại tăng version → lại push → **lặp vô tận**!\n\n```mermaid\nflowchart LR\n    Dev[\"Dev git push\"] -->|\"Webhook\"| JK[\"Jenkins Build\"]\n    JK -->|\"1. Bump version + Test + Docker Push\"| Reg[\"Nexus / ECR\"]\n    JK -->|\"2. git commit -m '[ci skip] bump version' && git push\"| Git[\"Git Repo\"]\n    Git -.->|\"[ci skip] / Ignore Jenkins user -> KHÔNG trigger lại!\"| JK\n```\n\n### 3 cách chống vòng lặp trigger chuẩn (`08 - Jenkins Checklist`)\n1. **Commit message marker (`[skip ci]` / `[ci skip]`):** Cấu hình plugin/webhook bỏ qua commit có chữ `[ci skip]` (hoặc cấu hình *Polling ignores commits with certain messages* trong Multibranch).\n2. **Ignore commits from specific user:** Đặt `git config user.name \"jenkins-ci\"` cho commit-back và cấu hình *Polling ignores commits from certain users* = `jenkins-ci`.\n3. **Hoặc không commit-back vào `main`:** Chỉ gắn **Git Tag** (`v1.0.${BUILD_NUMBER}`) hoặc dùng phiên bản dẫn xuất từ `git describe` / `${VERSION}-${BUILD_NUMBER}-${GIT_COMMIT_SHORT}` mà không sửa file trong repo.",
+  "walkthroughMd": "## Walkthrough: Đọc version từ `pom.xml`/`package.json`, Bump Version & Commit-Back an toàn\n\n### Bước 1: Tăng phiên bản Node.js bằng `npm version` và đọc ra biến `IMAGE_TAG`\n```groovy\n        stage('Increment Version') {\n            steps {\n                script {\n                    sh 'npm version patch --no-git-tag-version'\n                    def pkg = readJSON file: 'package.json'\n                    env.IMAGE_NAME = \"localhost:5050/my-node-app:${pkg.version}-${env.BUILD_NUMBER}\"\n                    echo \"New image tag: ${env.IMAGE_NAME}\"\n                }\n            }\n        }\n```\n\n### Bước 2: Git Commit-Back với Credentials & `[ci skip]`\n```groovy\n        stage('Commit Version Update') {\n            when { branch 'main' }\n            steps {\n                withCredentials([usernamePassword(\n                    credentialsId: 'git-ci-token',\n                    usernameVariable: 'GIT_USER',\n                    passwordVariable: 'GIT_PASS'\n                )]) {\n                    sh '''\n                        git config user.name \"jenkins-ci\"\n                        git config user.email \"jenkins@company.local\"\n                        git add package.json package-lock.json\n                        git commit -m \"ci: bump version [ci skip]\" || echo \"Nothing to commit\"\n                        git push https://${GIT_USER}:${GIT_PASS}@gitlab.company.local/team/app.git HEAD:main\n                    '''\n                }\n            }\n        }\n```",
+  "summaryMd": "## Tóm tắt Ngày 39\n- **Dynamic Versioning:** Tự động tăng version bằng `mvn build-helper:parse-version versions:set` (Java) hoặc `npm version patch --no-git-tag-version` (Node.js).\n- **Git Commit-Back:** Đẩy thay đổi version/tag ngược lại Git bằng credentials riêng (`jenkins-ci`), luôn kèm cơ chế chống vòng lặp trigger (`[ci skip]` hoặc *Ignore commits from user*).\n- **Complete CI/CD Flow:** Increment Version → Test → Build & Scan Docker Image → Push Registry → Git Commit-Back → Cleanup.\n- **Kết thúc Module 10 (Jenkins CI/CD):** Bạn đã hoàn thành trọn vẹn mảng CI/CD tự động hóa — nền tảng để triển khai lên Cloud/AWS (Module 11) và Kubernetes (Module 12) ở các tuần tiếp theo.",
+  "nextDayNoteMd": "Ngày mai (Ngày 40) chúng ta bước sang **Module 11: Cloud & IaaS Basics + AWS Services** — tìm hiểu IaaS/Cloud, AWS IAM, VPC, Subnets, CIDR, NACL và Security Groups.",
+  "lab": {
+    "title": "Lab Chính: Complete Docker CI/CD Jenkinsfile cho Java/Node.js (Dynamic Version + Registry Push + Cleanup)",
+    "requirementsMd": "- Bộ Jenkins + Private Registry từ Ngày 36.\n- Repo Git chứa ứng dụng Node.js (`package.json`, `package-lock.json`, `server.js`, `test.js`, `Dockerfile`, `Jenkinsfile`).",
+    "problemMd": "1. Chuẩn bị `Jenkinsfile` với đầy đủ các stage:\n   - `Increment Version`: chạy `npm version patch --no-git-tag-version` (chỉ trên `main`) và đọc `version` từ `package.json`.\n   - `Test`: chạy `npm ci && npm test` (trong Docker container `node:20-alpine` hoặc trực tiếp).\n   - `Build & Push Docker Image`: build image gắn tag `registry:5000/app:<version>-<build_number>`, đẩy lên Registry.\n   - `Commit Version Update`: cấu hình `git config user.name \"jenkins-ci\"`, commit với `[ci skip]` và push lên `HEAD:main`.\n   - `post { always { ... } }`: xóa image vừa build trên Jenkins host (`docker rmi ... || true`) và `cleanWs()`.\n2. Kiểm chứng logic bump version & build image.",
+    "solutionMd": "```groovy\npipeline {\n    agent any\n\n    options {\n        timestamps()\n        buildDiscarder(logRotator(numToKeepStr: '15'))\n    }\n\n    environment {\n        REGISTRY = 'registry:5000'\n        APP_NAME = 'm10-node-app'\n    }\n\n    stages {\n        stage('Increment Version') {\n            when { branch 'main' }\n            steps {\n                script {\n                    sh 'npm version patch --no-git-tag-version'\n                    def pkg = readJSON file: 'package.json'\n                    env.APP_VERSION = \"${pkg.version}-${env.BUILD_NUMBER}\"\n                }\n            }\n        }\n\n        stage('Test') {\n            steps {\n                sh 'docker run --rm -v \"$WORKSPACE:/app\" -w /app node:20-alpine sh -c \"npm ci && npm test\"'\n            }\n        }\n\n        stage('Build & Push Docker') {\n            when { branch 'main' }\n            steps {\n                script {\n                    env.FULL_IMG = \"${env.REGISTRY}/${env.APP_NAME}:${env.APP_VERSION}\"\n                    sh 'docker build -t \"$FULL_IMG\" .'\n                    sh 'docker push \"$FULL_IMG\"'\n                }\n            }\n        }\n\n        stage('Commit Version Update') {\n            when { branch 'main' }\n            steps {\n                withCredentials([usernamePassword(\n                    credentialsId: 'git-ci-creds',\n                    usernameVariable: 'GIT_USER',\n                    passwordVariable: 'GIT_PASS'\n                )]) {\n                    sh '''\n                        git config user.name \"jenkins-ci\"\n                        git config user.email \"jenkins-ci@example.com\"\n                        git add package.json package-lock.json\n                        git commit -m \"ci: bump version to ${APP_VERSION} [ci skip]\" || true\n                        git push https://${GIT_USER}:${GIT_PASS}@git.company.local/team/m10-node-app.git HEAD:main\n                    '''\n                }\n            }\n        }\n    }\n\n    post {\n        always {\n            sh 'docker rmi \"$FULL_IMG\" || true'\n            cleanWs()\n        }\n    }\n}\n```",
+    "isVerified": false,
+    "objectiveMd": "Xây dựng hoàn chỉnh một `Jenkinsfile` chuẩn Production cho ứng dụng Node.js (hoặc Maven): tự động tăng patch version, chạy unit test, build Docker image với tag `<version>-<build_number>`, đẩy lên Private Registry (`localhost:5050`), dọn image local và commit-back `[ci skip]`.",
+    "verifyMd": "- `package.json` tự động tăng `1.0.0` → `1.0.1`.\n- Docker image được build và push với tag `1.0.1-1`.\n- Commit message trên Git chứa `[ci skip]` và không gây lặp pipeline vô tận."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Dynamic Versioning cho Maven bằng build-helper-maven-plugin",
+      "promptMd": "Dựa theo `08 - Jenkins Handout` (s38): viết lệnh `mvn` tăng số **incremental/patch version** (VD `1.1.0-SNAPSHOT` → `1.1.1-SNAPSHOT`) tự động trong `pom.xml`, sau đó đọc phiên bản mới từ `pom.xml` vào biến `VERSION` trong `Jenkinsfile` bằng `readMavenPom`.",
+      "hint1": "Đừng quên `versions:commit` để xóa file backup `pom.xml.versionsBackup` trước khi `git commit`!",
+      "hint2": "Có thể lấy version nhanh mà không cần plugin `readMavenPom` bằng: `mvn help:evaluate -Dexpression=project.version -q -DforceStdout`.",
+      "solutionMd": "```groovy\n        stage('Increment Maven Version') {\n            steps {\n                script {\n                    sh '''\n                        mvn build-helper:parse-version versions:set \\\n                          -DnewVersion=\\${parsedVersion.majorVersion}.\\${parsedVersion.minorVersion}.\\${parsedVersion.nextIncrementalVersion}-SNAPSHOT \\\n                          versions:commit -B\n                    '''\n                    def pom = readMavenPom file: 'pom.xml'\n                    env.IMAGE_TAG = \"${pom.version}-${env.BUILD_NUMBER}\"\n                    echo \"New Maven Image Tag: ${env.IMAGE_TAG}\"\n                }\n            }\n        }\n```",
+      "explanationMd": "`build-helper:parse-version` phân tích `pom.xml` thành `majorVersion`, `minorVersion`, `nextIncrementalVersion`; còn `versions:commit` xác nhận thay đổi và xóa file `pom.xml.versionsBackup`.",
+      "alternativeMd": "Dùng `mvn versions:set -DnewVersion=1.0.${BUILD_NUMBER}` nếu muốn dùng thẳng số build của Jenkins.",
+      "extensionMd": "Thêm `grep -v` hoặc kiểm tra `pom.xml` đã thay đổi trước khi `git commit`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đúng lệnh `mvn build-helper:parse-version versions:set ... versions:commit`.",
+        "Dùng `readMavenPom().getVersion()` (hoặc `sh` + `mvn help:evaluate`)."
+      ],
+      "verifyMd": "`pom.xml` cập nhật version lên số patch kế tiếp và không còn file `.versionsBackup`.",
+      "pitfallsMd": "Quên `versions:commit` khiến `git add .` đẩy nhầm cả file `pom.xml.versionsBackup` lên Git!"
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Dynamic Versioning cho Node.js bằng npm version",
+      "promptMd": "Viết lệnh tăng version `patch` trong `package.json` và `package-lock.json` mà **không** tự tạo Git commit/tag của npm (để Jenkins tự chủ động tạo commit với `[ci skip]`), rồi lấy version đó in ra trong console.",
+      "hint1": "Mặc định `npm version patch` sẽ tự chạy `git commit` và `git tag` ngay lập tức (nhưng không có `[ci skip]`!).",
+      "hint2": "Truyền `--no-git-tag-version` để chỉ sửa file JSON.",
+      "solutionMd": "```bash\nnpm version patch --no-git-tag-version\nNEW_VER=$(node -p \"require('./package.json').version\")\necho \"Bumped to: $NEW_VER\"\n```",
+      "explanationMd": "`--no-git-tag-version` tắt hành vi tự commit của `npm`, giúp Jenkins gộp commit sạch sẽ kèm `[ci skip]`.",
+      "alternativeMd": "Dùng `npm version minor --no-git-tag-version` khi phát hành tính năng mới.",
+      "extensionMd": "Gắn thêm tiền tố/hậu tố prerelease: `npm version prerelease --preid=rc --no-git-tag-version`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `npm version patch --no-git-tag-version`.",
+        "Đọc `version` từ `package.json` bằng `node -p \"require('./package.json').version\"` hoặc `readJSON`."
+      ],
+      "verifyMd": "`package.json` đổi `\"version\": \"1.0.0\"` thành `\"version\": \"1.0.1\"` và `git status` hiện modified 2 file JSON.",
+      "pitfallsMd": "Quên `--no-git-tag-version` khi working tree đang bẩn (lệnh `npm version` sẽ báo lỗi `Git working directory not clean`) hoặc tạo commit thiếu `[ci skip]`."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Gắn Git Tag phát hành tự động từ Jenkins Pipeline",
+      "promptMd": "Thay vì sửa file `pom.xml`/`package.json` gây commit ngược vào `main` (vốn hay bị Protected Branch chặn!), nhiều team chọn chỉ gắn **Annotated Git Tag** (`v1.0.${BUILD_NUMBER}`) lên commit vừa build thành công rồi push tag lên remote. Hãy viết stage `Tag Release` làm việc này bằng `withCredentials`.",
+      "hint1": "Không dùng `git push --tags` bừa bãi nếu có tag rác ở local; chỉ push đích danh tag vừa tạo.",
+      "hint2": "Đẩy tag không kích hoạt build nhánh `main` nên tránh được hoàn toàn vòng lặp trigger!",
+      "solutionMd": "```groovy\n        stage('Tag Release') {\n            when { branch 'main' }\n            steps {\n                withCredentials([usernamePassword(\n                    credentialsId: 'git-ci-creds', usernameVariable: 'GU', passwordVariable: 'GP'\n                )]) {\n                    sh '''\n                        git config user.name \"jenkins-ci\"\n                        git config user.email \"jenkins-ci@company.local\"\n                        TAG_NAME=\"v1.0.${BUILD_NUMBER}\"\n                        git tag -a \"$TAG_NAME\" -m \"CI Release $TAG_NAME\"\n                        git push \"https://${GU}:${GP}@github.com/myorg/myapp.git\" \"$TAG_NAME\"\n                    '''\n                }\n            }\n        }\n```",
+      "explanationMd": "Gắn Git Tag vừa đánh dấu chính xác commit đã lên Production, vừa không vi phạm quy tắc Protected Branch cấm commit thẳng vào `main`.",
+      "alternativeMd": "Dùng `sshagent(['git-ssh-key'])` và push qua URL `git@github.com:myorg/myapp.git` (gọn và không lo lộ token trong URL).",
+      "extensionMd": "Cấu hình Multibranch Pipeline tránh trigger lại khi nhận tag mới.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `git tag -a \"v1.0.${BUILD_NUMBER}\" -m ...`.",
+        "Push riêng tag bằng `git push ... \"v1.0.${BUILD_NUMBER}\"`."
+      ],
+      "verifyMd": "Trên GitHub/GitLab xuất hiện tag `v1.0.<BUILD_NUMBER>` trỏ đúng tới commit vừa chạy CI.",
+      "pitfallsMd": "Quên `git config user.name` và `user.email` trên Jenkins agent khiến `git tag -a` báo lỗi `Author identity unknown`."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Xử lý Git Commit-Back qua SSH Key (sshagent) an toàn hơn HTTPS URL",
+      "promptMd": "Đẩy token vào URL `https://${USER}:${PASS}@github.com/...` có rủi ro nếu git gặp lỗi mạng và in nguyên URL (dù Jenkins thường mask `${PASS}`). Hãy viết lại stage `Commit Version Update` sử dụng **SSH Key** (`sshagent(['git-deploy-key'])`) với remote SSH (`git@gitlab.local:...`).",
+      "hint1": "Biến môi trường `GIT_SSH_COMMAND='ssh -o StrictHostKeyChecking=accept-new'` áp dụng cho mọi lệnh `git push`/`git fetch` mà không cần sửa `~/.ssh/config`!",
+      "hint2": "Nhớ kiểm tra `HEAD:main` vì khi Jenkins checkout commit thường ở trạng thái `detached HEAD`!",
+      "solutionMd": "```groovy\n        stage('Commit Version Back') {\n            when { branch 'main' }\n            steps {\n                sshagent(credentials: ['git-deploy-key']) {\n                    sh '''\n                        export GIT_SSH_COMMAND=\"ssh -o StrictHostKeyChecking=accept-new\"\n                        git config user.name \"jenkins-ci\"\n                        git config user.email \"jenkins-ci@company.local\"\n                        git add pom.xml\n                        git commit -m \"ci: bump version [ci skip]\" || echo \"No changes\"\n                        git push git@gitlab.local:team/my-app.git HEAD:main\n                    '''\n                }\n            }\n        }\n```",
+      "explanationMd": "Dùng `HEAD:main` là điểm cực kỳ quan trọng vì Jenkins checkout một commit cụ thể ở trạng thái `detached HEAD`, nên `git push origin main` sẽ báo lỗi `src refspec main does not match any` nếu không ghi `HEAD:main`!",
+      "alternativeMd": "Chạy `git checkout -B main` trước khi commit rồi `git push origin main`.",
+      "extensionMd": "Cấp quyền *Deploy Key (Write access)* trên GitLab/GitHub chỉ cho đúng 1 repo đó thay vì dùng tài khoản admin cá nhân.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `sshagent(credentials: ['git-deploy-key'])`.",
+        "Dùng `git remote set-url origin git@...` hoặc push thẳng tới SSH URL.",
+        "Có `-o StrictHostKeyChecking=accept-new` qua `GIT_SSH_COMMAND`."
+      ],
+      "verifyMd": "Commit `[ci skip]` được đẩy lên nhánh `main` qua SSH mà không gặp lỗi `detached HEAD`.",
+      "pitfallsMd": "Gõ `git push origin main` khi đang ở trạng thái `detached HEAD` trên Jenkins!"
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Ngăn vòng lặp Trigger vô tận khi Git Commit-Back trên Jenkins",
+      "promptMd": "Sau khi bạn thêm stage `Commit Version Back`, mỗi lần bạn push 1 commit lên Git, Jenkins tự động chạy build #1 → commit bump version → push lên Git → kích hoạt build #2 → commit bump version → chạy mãi tới build #100 làm sập server! Hãy nêu **2 cách cấu hình** trên Jenkins/GitLab để chặn triệt để vòng lặp này.",
+      "hint1": "Kiểm tra mục *Additional Behaviours* trong cấu hình Git/Multibranch của Jenkins.",
+      "hint2": "Plugin **Ignore Commits** hoặc **Multibranch Scan Webhook Trigger** hỗ trợ lọc theo commit message hoặc tác giả.",
+      "solutionMd": "**2 cách chặn vòng lặp Infinite Trigger Loop:**\n1. **Lọc theo tác giả hoặc thông điệp commit trong Jenkins Multibranch:**\n   - Đặt `git config user.name \"jenkins-ci\"` và thêm `[ci skip]` vào commit message.\n   - Trong cấu hình *Branch Sources → Git/GitHub/GitLab → Behaviors*, thêm: **Polling ignores commits from certain users** (`jenkins-ci`) và/hoặc **Polling ignores commits with certain messages** (`.*\\[ci skip\\].*`).\n   - *(Hoặc dùng plugin **CI Skip** trong `Additional Behaviours`).*\n2. **Lọc ở tầng Webhook / Git Push Option:**\n   - Trên GitLab, đẩy bằng `git push -o ci.skip ...`.\n   - Trên `Jenkinsfile` (lớp phòng thủ thứ 2): kiểm tra ngay ở đầu pipeline xem commit cuối có phải do `jenkins-ci` tạo không (`git log -1 --pretty=%an`), nếu đúng thì dừng êm (`currentBuild.result = 'ABORTED'; return`).",
+      "explanationMd": "Kết hợp cả cấu hình Webhook/Behaviors lẫn kiểm tra đầu `Jenkinsfile` tạo lớp phòng thủ kép chắc chắn 100% không bao giờ lặp vô tận.",
+      "alternativeMd": "Không dùng Git Commit-back vào `main` mà chỉ gắn version theo `${VERSION}-${BUILD_NUMBER}-${GIT_COMMIT_SHORT}` hoặc Git Tag.",
+      "extensionMd": "Viết đoạn `sh` kiểm tra `git log -1 --pretty=%s` có chứa `[ci skip]` trong `when` của Jenkinsfile.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Cách 1: Commit message `[ci skip]` / `[skip ci]` kết hợp cấu hình Webhook/Plugin bỏ qua.",
+        "Cách 2: *Polling ignores commits from certain users* (`jenkins-ci`) hoặc GitLab Push Option `-o ci.skip`."
+      ],
+      "verifyMd": "Jenkins đẩy commit `ci: bump version [ci skip]` lên Git xong không sinh ra build kế tiếp.",
+      "pitfallsMd": "Chỉ thêm chữ `[ci skip]` vào commit message nhưng quên cài/bật plugin hoặc Behavior lọc `[ci skip]` trên Jenkins (lưu ý: GitLab CI hỗ trợ `[ci skip]` mặc định, nhưng Jenkins cần cấu hình/plugin!)."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Dọn dẹp Docker Image trên Jenkins Agent sau mỗi Build (tránh đầy ổ đĩa)",
+      "promptMd": "Jenkins chạy 30 build Docker mỗi ngày trên cùng một VM Agent. Sau 2 tuần, ổ đĩa `/var/lib/docker` đầy 100% vì mỗi build tạo ra một tag `my-app:1.0.<BUILD_NUMBER>` mới và các dangling layers cũ. Hãy viết khối `post { always { ... } }` dọn sạch chính xác image vừa build sau khi đã `docker push`, kèm một lệnh Cron/Jenkins định kỳ dọn dangling images cũ.",
+      "hint1": "Phải bọc `|| true` sau `docker rmi` phòng trường hợp pipeline lỗi trước khi build xong image (nếu không `post` cũng sẽ báo fail theo!).",
+      "hint2": "Không dùng `docker system prune -a` bừa bãi nếu trên máy đó còn các container khác đang tắt tạm hoặc cache base image cần giữ.",
+      "solutionMd": "```groovy\n    post {\n        always {\n            sh 'if [ -n \"${FULL_IMG:-}\" ]; then docker rmi \"$FULL_IMG\" || true; fi'\n            sh 'docker image prune -f --filter \"until=72h\" || true'\n            cleanWs()\n        }\n    }\n```",
+      "explanationMd": "Xóa đúng tag vừa push giúp không làm mất base image (`node:20-alpine`, `maven:3.9`) nên các build sau vẫn tận dụng được Docker layer cache mà ổ đĩa không bị phình to.",
+      "alternativeMd": "Tạo một Jenkins Job bảo trì chạy hàng đêm với `docker builder prune -f --filter \"until=168h\"`.",
+      "extensionMd": "Kiểm tra dung lượng đĩa tự động bằng `df -h /var/lib/docker` ở bước đầu pipeline.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Xóa image vừa push trong `post { always { ... } }` bằng `docker rmi`.",
+        "Có lệnh dọn builder/image cache cũ an toàn (`--filter \"until=72h\"`)."
+      ],
+      "verifyMd": "`docker images` trên Agent không tích tụ hàng trăm tag `my-app:1.0.*`.",
+      "pitfallsMd": "Chạy `docker rmi -f $(docker images -q)` xóa luôn cả container đang chạy hoặc base image làm build sau chậm hẳn."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Tích hợp Security Gate (Trivy Image Scan) & JUnit Test Report vào Jenkinsfile",
+      "promptMd": "Nâng cấp `Jenkinsfile` để đạt chuẩn DevSecOps:\n1. Sau khi chạy `mvn test` hoặc `npm test` (xuất báo cáo XML chuẩn JUnit), dùng step `junit` trong `post { always { ... } }` để Jenkins vẽ biểu đồ lịch sử pass/fail test theo từng build.\n2. Sau khi `docker build` xong và **TRƯỚC KHI** `docker push` lên Registry, chạy `trivy image --exit-code 1 --severity CRITICAL --no-progress` để chặn không cho đẩy image chứa lỗ hổng `CRITICAL` lên Production.",
+      "hint1": "Đặt `junit` trong `post { always { ... } }` giúp vẫn xem được báo cáo test ngay cả khi có test case bị fail!",
+      "hint2": "Có thể chạy `trivy` qua container `aquasec/trivy` nếu không muốn cài sẵn trên Agent.",
+      "solutionMd": "```groovy\n        stage('Test') {\n            steps {\n                sh 'mvn test -B'\n            }\n            post {\n                always {\n                    junit '**/target/surefire-reports/*.xml'\n                }\n            }\n        }\n\n        stage('Build & Scan Image') {\n            steps {\n                sh 'docker build -t \"$FULL_IMG\" .'\n                sh '''\n                    docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \\\n                      aquasec/trivy:latest image --exit-code 1 --severity CRITICAL --no-progress \"$FULL_IMG\"\n                '''\n            }\n        }\n\n        stage('Push Image') {\n            steps {\n                sh 'docker push \"$FULL_IMG\"'\n            }\n        }\n```",
+      "explanationMd": "Đưa `trivy image --exit-code 1` làm cổng chặn trước `docker push` đảm bảo nguyên tắc Shift-Left Security: image có lỗ hổng nghiêm trọng không bao giờ lọt vào Registry.",
+      "alternativeMd": "Gắn `allowEmptyResults: true` cho `junit` nếu có nhánh tạm chưa có test.",
+      "extensionMd": "Cache database lỗ hổng của Trivy vào một Named Volume (`-v trivy_cache:/root/.cache`) để mỗi lần quét không phải tải lại DB.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `junit '**/target/surefire-reports/*.xml'` trong `post { always { ... } }`.",
+        "Chạy `trivy image --exit-code 1 --severity CRITICAL` trước `docker push`."
+      ],
+      "verifyMd": "Trên Jenkins UI xuất hiện biểu đồ *Test Result Trend*; nếu image có CVE `CRITICAL`, stage `Build & Scan Image` fail và không chạy `Push Image`.",
+      "pitfallsMd": "Chạy `trivy` SAU khi đã `docker push` lên Registry (lúc đó image lỗi đã nằm trên kho rồi!)."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Xây dựng Complete End-to-End Pipeline: Build Artifact → Nexus → Docker → SSH Deploy",
+      "promptMd": "Kết nối Module 8, 9 và 10 thành một `Jenkinsfile` hoàn chỉnh cho dự án Java Spring Boot:\n1. Tăng version & chạy `mvn clean test`.\n2. Đẩy `.jar` lên **Sonatype Nexus** (`mvn deploy -DskipTests`).\n3. Build **Docker Multi-stage Image** với tag `${VERSION}-${BUILD_NUMBER}` và đẩy lên **Nexus Docker Hosted** (`nexus:8083`).\n4. Triển khai sang Staging server (`192.168.56.20`) bằng `sshagent` chạy `docker pull` và `docker compose up -d` (truyền biến `APP_IMAGE`).",
+      "hint1": "Dùng `configFileProvider` (plugin Config File Provider) hoặc `withCredentials([file(...)])` để nạp `settings.xml` an toàn cho `mvn deploy`.",
+      "hint2": "Trên Staging server, `compose.yaml` dùng `image: ${APP_IMAGE}` để cập nhật tag mới chỉ bằng `APP_IMAGE=... docker compose up -d`.",
+      "solutionMd": "```groovy\npipeline {\n    agent any\n    environment {\n        DOCKER_REG   = 'nexus:8083'\n        IMAGE_NAME   = \"${DOCKER_REG}/orders-api\"\n        DOCKER_CREDS = credentials('nexus-docker-creds')\n    }\n    stages {\n        stage('Test & Publish JAR to Nexus') {\n            steps {\n                withCredentials([file(credentialsId: 'maven-settings-xml', variable: 'MVN_SETTINGS')]) {\n                    sh 'mvn -s \"$MVN_SETTINGS\" clean deploy -B'\n                }\n                script {\n                    def pom = readMavenPom file: 'pom.xml'\n                    env.FULL_IMAGE = \"${env.IMAGE_NAME}:${pom.version}-${env.BUILD_NUMBER}\"\n                }\n            }\n        }\n        stage('Build & Push Docker Image') {\n            steps {\n                sh 'docker build -t \"$FULL_IMAGE\" .'\n                sh 'echo \"$DOCKER_CREDS_PSW\" | docker login \"$DOCKER_REG\" -u \"$DOCKER_CREDS_USR\" --password-stdin'\n                sh 'docker push \"$FULL_IMAGE\"'\n            }\n        }\n        stage('Deploy to Staging') {\n            when { branch 'main' }\n            steps {\n                sshagent(credentials: ['staging-ssh-key']) {\n                    sh 'ssh -o StrictHostKeyChecking=accept-new deploy@192.168.56.20 \"cd /opt/orders && APP_IMAGE=$FULL_IMAGE docker compose pull && APP_IMAGE=$FULL_IMAGE docker compose up -d\"'\n                }\n            }\n        }\n    }\n    post {\n        always {\n            sh 'docker rmi \"$FULL_IMAGE\" || true'\n            cleanWs()\n        }\n    }\n}\n```",
+      "explanationMd": "Đây là kiến trúc CI/CD kinh điển nối liền Git → Maven → Nexus → Docker → Staging Deployment (trước khi chuyển sang AWS EC2 và Kubernetes ở Module 11–12).",
+      "alternativeMd": "Thay bước `sshagent` ở cuối bằng bước gọi **Ansible Playbook** hoặc **ArgoCD / `kubectl set image`** trên Kubernetes.",
+      "extensionMd": "Thêm bước Smoke Test (`curl -sf http://192.168.56.20:8080/health`) ngay sau khi deploy Staging.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đủ 4 giai đoạn liên kết chặt chẽ từ Maven → Nexus → Docker → SSH Deploy.",
+        "Dùng Credentials riêng cho Maven (`settings.xml` / Secret File), Docker Registry và SSH."
+      ],
+      "verifyMd": "Mỗi commit vào `main` tự động kiểm thử, lưu `.jar` trên Nexus, tạo Docker image bất biến và cập nhật container mới trên Staging.",
+      "pitfallsMd": "Quên truyền biến `$FULL_IMAGE` vào lệnh SSH hoặc quên cấu hình `insecure-registries` cho `nexus:8083` trên cả Jenkins và Staging."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi 'src refspec main does not match any' khi Jenkins chạy git push",
+      "promptMd": "Trong stage `Commit Version Update`, Jenkins chạy `git commit -m \"bump [ci skip]\" && git push origin main` và bị báo lỗi:\n```text\nerror: src refspec main does not match any\nerror: failed to push some refs to 'origin'\n```\nHãy giải thích nguyên nhân (liên quan tới cách Jenkins SCM plugin checkout) và sửa lại lệnh `git push` đúng.",
+      "hint1": "Trên Jenkins, `git branch` hiện `* (HEAD detached at a1b2c3d)`, không có nhánh local tên `main`!",
+      "hint2": "Cú pháp `HEAD:main` báo cho Git đẩy commit hiện tại của `HEAD` lên nhánh `main` trên remote.",
+      "solutionMd": "**Nguyên nhân:** Khi Jenkins clone và checkout mã nguồn qua SCM plugin, mặc định nó checkout trực tiếp commit hash ở trạng thái **`detached HEAD`** chứ không tạo nhánh local tên `main`. Vì vậy `git push origin main` không tìm thấy nhánh local `main` để đẩy.\n\n**Cách sửa đúng:**\n```bash\ngit push origin HEAD:main\n# Hoặc tổng quát trong Multibranch Pipeline:\ngit push origin \"HEAD:${BRANCH_NAME}\"\n```",
+      "explanationMd": "Đây là một trong những lỗi thực tế phổ biến nhất khi viết bước Git Commit-back trong Jenkins (`08 - Jenkins Handout` s40).",
+      "alternativeMd": "Thêm *Check out to specific local branch* trong *Additional Behaviours* của Git SCM trên Jenkins.",
+      "extensionMd": "Luôn dùng `HEAD:${BRANCH_NAME}` trong Multibranch Pipeline để chạy đúng cho cả `main` lẫn `develop`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích Jenkins checkout ở trạng thái `detached HEAD` (không checkout nhánh local tên `main`).",
+        "Sửa thành `git push origin HEAD:main` (hoặc `HEAD:${env.BRANCH_NAME}`)."
+      ],
+      "verifyMd": "`git push origin HEAD:main` đẩy thành công commit lên nhánh `main` trên remote.",
+      "pitfallsMd": "Cố chạy `git checkout main` ở cuối stage trước khi commit (làm mất commit vừa tạo ở detached HEAD!)."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Lỗi 'Protected branch' hoặc 'non-fast-forward' khi Jenkins Commit-Back",
+      "promptMd": "Khi Jenkins thực hiện Commit-Back lên nhánh `main` của GitLab CE, pipeline bị từ chối với 1 trong 2 lỗi:\n1. `remote: GitLab: You are not allowed to push code to protected branches on this project.`\n2. `rejected (fetch first) / non-fast-forward` (khi có dev khác vừa push commit mới trong lúc Jenkins đang chạy build suốt 5 phút).\nHãy giải thích và nêu cách xử lý cho cả 2 trường hợp.",
+      "hint1": "GitLab Protected Branch mặc định chặn mọi user kể cả CI bot push thẳng vào `main`.",
+      "hint2": "Nếu có 2 build chạy song song, bật `options { disableConcurrentBuilds() }` tránh dẫm chân nhau.",
+      "solutionMd": "**Xử lý Lỗi 1 (`Protected branch`):**\n- Trên GitLab → *Settings → Repository → Protected Branches*: trong mục *Allowed to push and merge* cho nhánh `main`, thêm riêng tài khoản bot `jenkins-ci` (hoặc dùng Deploy Key có quyền push vào protected branch). *Hoặc tốt hơn:* Không commit sửa `pom.xml` vào `main` nữa mà chỉ đẩy **Git Tag** (`v1.0.${BUILD_NUMBER}`).\n\n**Xử lý Lỗi 2 (`non-fast-forward`):**\n- Thêm `options { disableConcurrentBuilds() }` trong `Jenkinsfile` để 2 build trên cùng nhánh không chạy đè nhau.\n- Trước khi `git push`, chạy `git pull --rebase origin \"$BRANCH_NAME\"`.",
+      "explanationMd": "Thiết kế kỹ phần phân quyền bot `jenkins-ci` và tránh xung đột đồng thời giúp bước Git Commit-back chạy ổn định lâu dài.",
+      "alternativeMd": "Không dùng Commit-Back vào `main` — dùng Git Tag hoặc giữ nguyên version trong Git và gắn `${VERSION}-${BUILD_NUMBER}` vào Docker Image/Artifact.",
+      "extensionMd": "Tìm hiểu mô hình GitOps (ArgoCD) nơi CI chỉ cập nhật tag trong một repo `infra-manifests` riêng thay vì commit ngược vào repo app.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Lỗi 1: Cấp quyền *Allowed to push* riêng cho bot user `jenkins-ci` trên Protected Branch (hoặc chuyển sang dùng Git Tag / nhánh release).",
+        "Lỗi 2: Chạy `git pull --rebase` trước khi `git push` (hoặc bật `disableConcurrentBuilds()`)."
+      ],
+      "verifyMd": "Bot `jenkins-ci` push thành công mà developer thường vẫn bị chặn push thẳng vào `main`.",
+      "pitfallsMd": "Mở *Allowed to push: Developers + Maintainers* cho toàn bộ mọi người trên `main` chỉ để sửa lỗi cho bot Jenkins!"
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: So sánh Jenkins vs GitHub Actions / GitLab CI khi tư vấn chọn công cụ cho công ty mới",
+      "promptMd": "Sau khi hoàn thành Module 10 (Jenkins), một khách hàng startup hỏi bạn: 'Chúng tôi đang dùng GitHub/GitLab, có nên dựng riêng server Jenkins hay dùng luôn GitHub Actions / GitLab CI?'. Hãy đưa ra bảng so sánh khách quan 4 tiêu chí (Chi phí vận hành, Tính tùy biến/Plugin, Bảo mật/On-prem, Khởi đầu nhanh) và khuyến nghị rõ ràng cho từng quy mô.",
+      "hint1": "Jenkins miễn phí phần mềm nhưng tốn công bảo trì server, nâng cấp plugin và quản lý agent.",
+      "hint2": "Khi hiểu sâu Jenkinsfile (stages, credentials, shared libraries, docker agents), bạn học GitLab CI hay GitHub Actions chỉ trong 1 buổi vì tư duy giống nhau 90%!",
+      "solutionMd": "| Tiêu chí | Jenkins | GitHub Actions / GitLab CI |\n| --- | --- | --- |\n| **Vận hành & Bảo trì** | Tự dựng server, nâng cấp Jenkins & hàng chục plugin | Managed SaaS (hoặc Runner nhẹ), ít công bảo trì |\n| **Tùy biến & Plugin** | Cực cao (>1.800 plugins, Shared Library Groovy) | Hệ sinh thái Action/Template hiện đại, YAML dễ đọc |\n| **On-Premise / Air-gapped** | Xuất sắc (chạy hoàn toàn trong mạng nội bộ ngân hàng/doanh nghiệp) | Cần bản Enterprise/Self-hosted GitLab |\n| **Chi phí** | Chỉ tốn tiền VM/Server (không giới hạn phút build) | Tính phí theo phút build nếu vượt hạn mức Free/Team |\n\n**Khuyến nghị:** Startup nhỏ đang dùng sẵn GitHub/GitLab Cloud nên bắt đầu bằng GitHub Actions/GitLab CI cho nhanh; doanh nghiệp lớn có hạ tầng On-prem, quy trình duyệt phức tạp, hoặc muốn tối ưu chi phí build lớn rất phù hợp với Jenkins.",
+      "explanationMd": "Hiểu bản chất CI/CD qua Jenkins giúp bạn làm chủ mọi công cụ CI/CD khác trên thị trường.",
+      "alternativeMd": "Kết hợp: dùng GitLab CI cho build/test nhanh và ArgoCD cho CD lên Kubernetes.",
+      "extensionMd": "Thử đối chiếu cú pháp một `Jenkinsfile` với một file `.gitlab-ci.yml` tương đương.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "So sánh khách quan đủ 4 tiêu chí.",
+        "Khuyến nghị hợp lý: SaaS CI cho startup nhỏ nhanh gọn vs Jenkins cho doanh nghiệp On-prem/tùy biến sâu/hạ tầng riêng."
+      ],
+      "verifyMd": "Tư vấn cân bằng, không thiên vị mù quáng công cụ nào.",
+      "pitfallsMd": "Nói Jenkins 'lỗi thời' hoặc ngược lại ép mọi startup nhỏ phải tự dựng và bảo trì cụm Jenkins phức tạp."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Module 10: Pipeline CI/CD Hoàn chỉnh cho Node.js/Java (Dynamic Version + Docker + Registry + Cleanup)",
+      "promptMd": "Tổng hợp toàn bộ Module 10 (Ngày 36-39): Xây dựng một dự án mẫu hoàn chỉnh `m10-cicd-project/` sẵn sàng chạy trên cụm Jenkins + Registry (hoặc kiểm chứng từng bước bằng Docker CLI) gồm:\n1. Ứng dụng Node.js (`package.json`, `package-lock.json`, `server.js`, `test.js`, `.dockerignore`, Multi-stage non-root `Dockerfile`).\n2. `Jenkinsfile` Declarative đầy đủ:\n   - `options`: `timestamps()`, `disableConcurrentBuilds()`, `buildDiscarder(logRotator(numToKeepStr: '10'))`, `timeout(time: 20, unit: 'MINUTES')`.\n   - `stage('Bump Version')` (chỉ trên `main`, dùng `npm version patch --no-git-tag-version`).\n   - `stage('Parallel Test & Audit')`: `Unit Test` (`npm ci && npm test`) và `Audit`.\n   - `stage('Build & Scan Docker Image')`: build image với Immutable Tag `<version>-<build_number>`, chạy `trivy` (hoặc kiểm tra health).\n   - `stage('Push to Private Registry')`: `withCredentials` login & push.\n   - `stage('Commit Version Back')`: `sshagent` hoặc `withCredentials` push `[ci skip]` lên `HEAD:main`.\n   - `post { always { ... } }`: `docker rmi`, `cleanWs()`.",
+      "hint1": "Kiểm chứng các bước `npm ci && npm test`, `docker build`, `docker push` bằng Docker local ngay cả khi chưa mở Jenkins UI.",
+      "hint2": "Đọc kỹ lại từng stage trong `Jenkinsfile` đảm bảo không có lỗi Groovy interpolation.",
+      "solutionMd": "```groovy\n// m10-cicd-project/Jenkinsfile\npipeline {\n    agent any\n\n    options {\n        timestamps()\n        disableConcurrentBuilds()\n        timeout(time: 20, unit: 'MINUTES')\n        buildDiscarder(logRotator(numToKeepStr: '10'))\n    }\n\n    environment {\n        REGISTRY = 'registry:5000'\n        APP_NAME = 'm10-cicd-app'\n    }\n\n    stages {\n        stage('Bump Version') {\n            when { branch 'main' }\n            steps {\n                script {\n                    sh 'docker run --rm -v \"$WORKSPACE:/app\" -w /app node:20-alpine npm version patch --no-git-tag-version'\n                    def pkg = readJSON file: 'package.json'\n                    env.FULL_IMG = \"${env.REGISTRY}/${env.APP_NAME}:${pkg.version}-${env.BUILD_NUMBER}\"\n                }\n            }\n        }\n\n        stage('Parallel Test & Audit') {\n            failFast true\n            parallel {\n                stage('Unit Test') {\n                    steps {\n                        sh 'docker run --rm -v \"$WORKSPACE:/app\" -w /app node:20-alpine sh -c \"npm ci && npm test\"'\n                    }\n                }\n                stage('Security Audit') {\n                    steps {\n                        sh 'docker run --rm -v \"$WORKSPACE:/app\" -w /app node:20-alpine npm audit --omit=dev --audit-level=high || true'\n                    }\n                }\n            }\n        }\n\n        stage('Build Docker Image') {\n            when { branch 'main' }\n            steps {\n                sh 'docker build -t \"$FULL_IMG\" .'\n            }\n        }\n\n        stage('Push Private Registry') {\n            when { branch 'main' }\n            steps {\n                sh 'docker push \"$FULL_IMG\"'\n            }\n        }\n\n        stage('Git Commit-Back') {\n            when { branch 'main' }\n            steps {\n                withCredentials([usernamePassword(credentialsId: 'git-ci-creds', usernameVariable: 'GU', passwordVariable: 'GP')]) {\n                    sh '''\n                        git config user.name \"jenkins-ci\"\n                        git config user.email \"jenkins-ci@company.local\"\n                        git add package.json package-lock.json\n                        git commit -m \"ci: bump version [ci skip]\" || echo \"No version change\"\n                        git push \"https://${GU}:${GP}@git.local/team/m10-cicd-app.git\" HEAD:main\n                    '''\n                }\n            }\n        }\n    }\n\n    post {\n        success { echo \"CI/CD Pipeline PASSED -> ${env.FULL_IMG}\" }\n        failure { echo \"CI/CD Pipeline FAILED on build #${env.BUILD_NUMBER}\" }\n        always {\n            sh 'if [ -n \"${FULL_IMG:-}\" ]; then docker rmi \"$FULL_IMG\" || true; fi'\n            cleanWs()\n        }\n    }\n}\n```",
+      "explanationMd": "Mini-Project Module 10 hội tụ toàn bộ kiến thức từ Tuần 1 đến Tuần 6: Git workflow, Linux/Bash, Docker Multi-stage, Private Registry, Build Tools và Jenkins Pipeline as Code.",
+      "alternativeMd": "Rút gọn toàn bộ `Jenkinsfile` trên vào một hàm trong Shared Library để tái sử dụng cho nhiều repo.",
+      "extensionMd": "Bổ sung stage Deploy lên AWS EC2 hoặc Kubernetes EKS (nội dung của Tuần 6–7 tiếp theo!).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đầy đủ mã nguồn app + `Dockerfile` + `Jenkinsfile` chuẩn Production.",
+        "Kiểm chứng chạy thử bước Test + Docker Build + Push lên `registry:2` thành công."
+      ],
+      "verifyMd": "Pipeline chạy qua đủ 5 stages, đẩy image bất biến lên Registry, cập nhật `[ci skip]` lên Git mà không bị lặp vô tận và dọn sạch Agent.",
+      "pitfallsMd": "Quên xử lý `detached HEAD` (`HEAD:main`) hoặc quên `if [ -n \"${FULL_IMG:-}\" ]` khi xóa image ở `post` trong trường hợp build chạy ở nhánh `feat/*` (vốn bỏ qua stage tạo `FULL_IMG`)."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Truy xuất nguồn gốc 100% (Traceability) từ Git đến Container",
+      "scenarioMd": "Trên Production đang chạy một container lỗi nhưng không ai biết nó được build từ commit nào và phiên bản nào.",
+      "reflectionMd": "Dynamic Versioning + Immutable Image Tag giải quyết bài toán Traceability thế nào?",
+      "suggestedAnswerMd": "Khi mỗi build tự động tăng version và gắn kèm `BUILD_NUMBER` hoặc `GIT_COMMIT_SHORT` (`1.2.4-42-a1b2c3d`) lên cả Git Tag lẫn Docker Image Tag, bạn chỉ cần nhìn vào tag container đang chạy là lần ngược ra chính xác bản build Jenkins và commit Git tương ứng trong 5 giây."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Phòng thủ vòng lặp tự động hóa (Preventing Automation Loops)",
+      "scenarioMd": "CI tự động ghi ngược lại Git, và Git lại tự động kích hoạt CI.",
+      "reflectionMd": "Bài học kiến trúc khi hai hệ thống tự động hóa kích hoạt chéo nhau là gì?",
+      "suggestedAnswerMd": "Mọi vòng phản hồi tự động đều phải có điều kiện dừng rõ ràng (`[ci skip]`, ignore user `jenkins-ci`, hoặc dùng Git Tag thay vì commit vào nhánh trigger) kèm `disableConcurrentBuilds()` để tránh bão build làm sập hạ tầng."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Tư duy 'Clean Agent' sau mỗi lần chạy",
+      "scenarioMd": "Máy CI Agent sau 1 tháng chạy đầy 100% ổ đĩa và xuất hiện lỗi kỳ lạ do file sót từ lần build cũ.",
+      "reflectionMd": "Tại sao mọi pipeline đều cần `post { always { cleanWs(); docker rmi ... } }`?",
+      "suggestedAnswerMd": "Build Agent phải luôn được trả về trạng thái sạch sẽ sau mỗi job để đảm bảo lần build sau không bị nhiễm bẩn file tạm hay cạn kiệt dung lượng đĩa."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Vấn đề **Infinite Trigger Loop** (vòng lặp vô tận) xảy ra trong Jenkins khi bạn thêm bước **Git Commit-Back** là do đâu?",
+      "payload": {
+        "options": [
+          "Jenkins commit & push file version mới lên Git -> Webhook thấy có commit mới lại kích hoạt Jenkins chạy build mới -> lặp lại mãi",
+          "Docker build bị treo vòng lặp",
+          "Maven tải thư viện vô hạn",
+          "Cron chạy mỗi giây"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Khi Jenkins tự push commit lên nhánh đang được Webhook theo dõi, nó sẽ tự kích hoạt lại chính mình nếu không cấu hình bỏ qua.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Chọn TẤT CẢ các cách hợp lệ để ngăn chặn vòng lặp trigger khi Jenkins thực hiện Git Commit-Back:",
+      "payload": {
+        "options": [
+          "Cấu hình Multibranch/Git plugin bỏ qua commit từ user `jenkins-ci` (Polling ignores commits from certain users)",
+          "Thêm `[ci skip]` vào commit message và bật rule/plugin bỏ qua commit message đó",
+          "Không commit sửa file vào nhánh chính mà chỉ gắn và push **Git Tag** phát hành",
+          "Tắt hoàn toàn Git server sau mỗi lần build"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Cả 3 biện pháp đầu đều được sử dụng rộng rãi trong thực tế.",
+      "type": "multi",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Khi Jenkins thực hiện `git push origin main` sau khi bump version, lỗi `error: src refspec main does not match any` xảy ra vì lý do gì và sửa thế nào?",
+      "payload": {
+        "options": [
+          "Vì Jenkins checkout ở trạng thái `detached HEAD` (không có nhánh local tên `main`); cần sửa thành `git push origin HEAD:main`",
+          "Vì sai mật khẩu Git",
+          "Vì chưa chạy `npm install`",
+          "Vì thiếu `Jenkinsfile`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`HEAD:main` đẩy commit hiện tại của `detached HEAD` thẳng lên nhánh `main` trên remote.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Khi dùng `npm version patch` để tăng phiên bản trong `Jenkinsfile`, tại sao nên truyền thêm cờ `--no-git-tag-version`?",
+      "payload": {
+        "options": [
+          "Để `npm` chỉ sửa file `package.json`/`package-lock.json` mà không tự ý chạy `git commit` & `git tag` thiếu `[ci skip]`",
+          "Để không cần tăng số phiên bản",
+          "Để xóa file `package.json`",
+          "Để bỏ qua kiểm tra Node.js"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`--no-git-tag-version` giúp Jenkins chủ động tạo commit kèm thông điệp `[ci skip]` và đẩy lên nhánh đích.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Khi dùng Maven `versions:set` để tự động tăng phiên bản trong `pom.xml`, bạn phải chạy thêm mục tiêu `versions:______` để xác nhận thay đổi và tự động xóa file `pom.xml.versionsBackup`.",
+      "payload": {
+        "acceptedAnswers": [
+          "commit"
+        ]
+      },
+      "explanationMd": "`mvn ... versions:set ... versions:commit` xóa file backup tạm để không bị commit nhầm lên Git.",
+      "type": "fill",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Đúng hay Sai: Chạy công cụ quét lỗ hổng `trivy image --exit-code 1 --severity CRITICAL` TRƯỚC bước `docker push` giúp ngăn chặn image chứa lỗ hổng nghiêm trọng bị đẩy lên Private Registry.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Đặt Security Gate trước bước Push là nguyên tắc Shift-Left Security.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Trong `Jenkinsfile`, tùy chọn nào trong khối `options { ... }` ngăn không cho 2 lượt build của cùng một job chạy đè lên nhau cùng lúc?",
+      "payload": {
+        "options": [
+          "singleBuild()",
+          "disableConcurrentBuilds()",
+          "noParallel()",
+          "lockBuild()"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`disableConcurrentBuilds()` bắt buộc build sau phải đợi build trước xong mới chạy.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Để Jenkins hiển thị biểu đồ xu hướng Unit Test Pass/Fail từ kết quả `mvn test`, bạn đặt step nào trong `post { always { ... } }`?",
+      "payload": {
+        "options": [
+          "archiveArtifacts '**/target/*.jar'",
+          "junit '**/target/surefire-reports/*.xml'",
+          "echo 'Test done'",
+          "stash 'tests'"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Step `junit` phân tích các file XML JUnit report và vẽ biểu đồ lịch sử trên Jenkins UI.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Ghép mỗi bước trong Complete Docker CI/CD Pipeline với đúng mục đích:",
+      "payload": {
+        "pairs": {
+          "Dynamic Versioning": "Tự động tăng version (1.0.1 -> 1.0.2) theo mỗi build",
+          "Trivy Image Scan": "Chặn đẩy Docker image nếu có lỗ hổng CRITICAL",
+          "Git Commit-Back [ci skip]": "Lưu lại version mới lên Git mà không gây lặp pipeline",
+          "post { always { docker rmi ... } }": "Giải phóng dung lượng đĩa trên Build Agent"
+        }
+      },
+      "explanationMd": "Bốn mảnh ghép hoàn thiện pipeline CI/CD chuyên nghiệp.",
+      "type": "match",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Sắp xếp đúng thứ tự các stage trong Complete Docker CI/CD Pipeline:",
+      "payload": {
+        "items": [
+          "Docker Build & Security Scan (Trivy)",
+          "Increment Version & Run Unit Tests",
+          "Git Commit-Back [ci skip] & Post Cleanup",
+          "Docker Login & Push lên Private Registry (Nexus/ECR)"
+        ],
+        "correctOrder": [
+          "Increment Version & Run Unit Tests",
+          "Docker Build & Security Scan (Trivy)",
+          "Docker Login & Push lên Private Registry (Nexus/ECR)",
+          "Git Commit-Back [ci skip] & Post Cleanup"
+        ]
+      },
+      "explanationMd": "Bump Version & Test → Build & Scan → Push Registry → Commit-Back & Cleanup.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Đúng hay Sai: Trong khối `post { always { sh 'docker rmi $FULL_IMG' } }`, bạn KHÔNG cần thêm `|| true` vì `FULL_IMG` luôn tồn tại ở mọi nhánh.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Nếu build bị lỗi ở stage Test (trước khi `docker build` chạy) hoặc chạy trên nhánh feature bỏ qua stage build Docker, `docker rmi` không có `|| true` sẽ báo lỗi và làm hỏng bước dọn dẹp.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Nếu nhánh `main` trên GitLab được bật **Protected Branch** (chặn mọi người push thẳng), khi Jenkins chạy Commit-Back báo lỗi `You are not allowed to push code to protected branches`, giải pháp nào đúng chuẩn bảo mật nhất?",
+      "payload": {
+        "options": [
+          "Tắt Protected Branch cho toàn bộ mọi người",
+          "Chỉ cấp quyền *Allowed to push* cho riêng tài khoản bot `jenkins-ci` (hoặc chuyển sang chỉ gắn Git Tag / dùng tag dẫn xuất không commit sửa file)",
+          "Dùng tài khoản admin cá nhân của sếp dán vào Jenkins",
+          "Chạy `git push --force`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Giữ nguyên Protected Branch cho con người và chỉ cấp quyền tối thiểu cho bot CI (hoặc bỏ commit-back bằng cách dùng Git Tag / Build Number).",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Trong Maven, plugin nào kết hợp với `versions-maven-plugin` để tự động tách và tăng thành phần `nextIncrementalVersion` của `pom.xml`?",
+      "payload": {
+        "options": [
+          "maven-clean-plugin",
+          "build-helper-maven-plugin (`build-helper:parse-version`)",
+          "maven-compiler-plugin",
+          "exec-maven-plugin"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`build-helper:parse-version` là lệnh chuẩn được nêu trong `08 - Jenkins Handout`.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Biến môi trường nào trong `Jenkinsfile` (trên Linux shell) cho phép mọi lệnh `git` dùng SSH key từ `sshagent` mà không bị dừng hỏi `StrictHostKeyChecking` ở lần kết nối đầu tiên?",
+      "payload": {
+        "options": [
+          "GIT_SSL_NO_VERIFY=true",
+          "GIT_SSH_COMMAND='ssh -o StrictHostKeyChecking=accept-new'",
+          "GIT_AUTO_YES=1",
+          "SSH_SKIP_CHECK=true"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`GIT_SSH_COMMAND` truyền trực tiếp tùy chọn cho lệnh `ssh` mà Git sử dụng bên dưới.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Chuỗi đánh dấu phổ biến thường đặt trong commit message khi Jenkins đẩy commit bump version lên Git để ngăn kích hoạt lại pipeline là `[______]` (hoặc `[skip ci]`).",
+      "payload": {
+        "acceptedAnswers": [
+          "ci skip",
+          "skip ci"
+        ]
+      },
+      "explanationMd": "`[ci skip]` hoặc `[skip ci]` là quy ước chuẩn trên Jenkins (với plugin/behavior), GitLab CI và GitHub Actions.",
+      "type": "fill",
+      "level": "remember"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "Dynamic Versioning (Maven & npm)",
+      "back": "Maven: mvn build-helper:parse-version versions:set ... versions:commit. Node: npm version patch --no-git-tag-version."
+    },
+    {
+      "front": "Lỗi git push trên Jenkins (detached HEAD)",
+      "back": "Jenkins checkout ở detached HEAD -> dùng git push origin HEAD:main (hoặc HEAD:${BRANCH_NAME}) thay vì git push origin main."
+    },
+    {
+      "front": "Chống Infinite Trigger Loop khi Commit-Back",
+      "back": "Dùng [ci skip] + Ignore commit message/user 'jenkins-ci' trong Multibranch Behaviors, hoặc chỉ đẩy Git Tag."
+    },
+    {
+      "front": "Security Gate trước docker push",
+      "back": "Chạy trivy image --exit-code 1 --severity CRITICAL trước docker push để chặn image lỗ hổng nặng lên Registry."
+    },
+    {
+      "front": "Dọn Agent sau build Docker",
+      "back": "post { always { sh 'docker rmi \"$FULL_IMG\" || true'; cleanWs() } }."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Khi bạn cấu hình Jenkins tự động tăng version và `git push` ngược lại repo (Commit-Back), làm sao tránh vòng lặp vô tận?",
+      "sampleAnswer": "Cấu hình Multibranch/Git plugin bỏ qua commit từ user bot `jenkins-ci` (*Polling ignores commits from certain users*) và/hoặc bỏ qua commit message chứa `[ci skip]` (*Polling ignores commits with certain messages*), kết hợp kiểm tra đầu pipeline và `disableConcurrentBuilds()`. Hoặc đơn giản hơn là không commit sửa file mà chỉ gắn **Git Tag** phát hành."
+    },
+    {
+      "question": "Tại sao `git push origin main` trong Jenkins pipeline hay bị lỗi `src refspec main does not match any`?",
+      "sampleAnswer": "Do Jenkins SCM checkout commit cụ thể ở trạng thái `detached HEAD`, không có nhánh local tên `main`. Phải dùng `git push origin HEAD:main` (hoặc `HEAD:${BRANCH_NAME}`)."
+    },
+    {
+      "question": "Hãy mô tả trọn vẹn một Pipeline CI/CD hoàn chỉnh cho ứng dụng Dockerized từ lúc `git push` đến khi sẵn sàng deploy.",
+      "sampleAnswer": "Webhook kích hoạt Jenkins → Checkout code → Dynamic Versioning (`npm version`/`build-helper`) → Chạy song song Unit Test & Dependency Audit (xuất JUnit report) → Docker Multi-stage Build với Immutable Tag (`<version>-<build>`) → Quét lỗ hổng bằng Trivy (`--exit-code 1`) → Login Credentials an toàn & Push lên Nexus/ECR → Commit-Back `[ci skip]` / Tag Release → Cleanup image & `cleanWs()`."
+    }
+  ],
+  "resources": [
+    {
+      "title": "NEW Handouts: 08 - CI/CD with Jenkins (s36-43)",
+      "sourcePath": "NEW handouts + checklists/08 - Jenkins Handout.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "NEW Checklists: 08 - Jenkins Checklist (p6-9)",
+      "sourcePath": "NEW handouts + checklists/08 -Jenkins Checklist.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "Lesson 9: DevOps Introduction - Gradle & Jenkins (s36-47)",
+      "sourcePath": "Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf",
+      "resourceType": "pdf"
+    }
+  ]
+}

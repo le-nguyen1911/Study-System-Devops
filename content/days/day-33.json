@@ -1,0 +1,571 @@
+{
+  "dayNumber": 33,
+  "moduleCode": "M09",
+  "title": "Package Managers JS (npm/yarn/webpack), Công cụ đa ngôn ngữ & Dockerized Artifacts",
+  "type": "learn",
+  "week": 5,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hiểu quy trình build và quản lý gói cho JavaScript/Frontend/Node.js: `package.json`, `package-lock.json`, `npm install` vs `npm ci`, `npm run build`, `yarn`, và vai trò của bundler **Webpack/Vite** (transpile, bundle, minify).",
+    "Nhận diện được hệ sinh thái Build Tool & Package Manager đa ngôn ngữ theo `04 - Build Tools Handout`: Python (`pip`), Go (`go mod`), C# (`.NET / NuGet`), C/C++ (`conan`), Ruby (`RubyGems`).",
+    "Hiểu tư duy **Dockerized Artifacts** (vì sao Docker Image trở thành chuẩn Artifact thống nhất thay thế việc deploy riêng lẻ `.jar`/`.war`/`dist.zip` lên server)."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 29-32: nắm vững Multi-stage Dockerfile và Build Tools Java (Maven/Gradle)."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Package Managers & Build Tools cho JavaScript (`npm`, `yarn`, `webpack`)\nTrong hệ sinh thái Node.js / React / Vue:\n- **`package.json`:** Khai báo tên app, scripts (`start`, `test`, `build`) và `dependencies` (lúc chạy) vs `devDependencies` (chỉ dùng lúc build/test như ESLint, Webpack).\n- **`package-lock.json` / `yarn.lock`:** Ghim chính xác cây phiên bản từng gói con (transitive dependencies) — **bắt buộc phải commit lên Git**!\n- **`npm install` vs `npm ci` (Clean Install):**\n  - `npm install`: dùng lúc dev khi thêm gói mới, có thể tự cập nhật `package-lock.json`.\n  - **`npm ci`:** Dùng trong **CI/CD và Dockerfile** — xóa `node_modules` cũ và cài **chính xác 100%** theo `package-lock.json`, nhanh hơn và không làm thay đổi lockfile.\n- **Webpack / Vite (Bundling & Transpiling):** Trình duyệt không hiểu trực tiếp JSX/TypeScript/SCSS. Công cụ bundler sẽ transpile (chuyển sang JS chuẩn), gộp các file thành bundle tối ưu và **minify** (nén nhỏ) vào thư mục `dist/` hoặc `build/`.\n\n---\n\n## 2. Bản đồ Build Tools & Package Managers đa ngôn ngữ (`04 - Build Tools Handout`)\n| Ngôn ngữ | Package Manager / Build Tool | File khai báo | Artifact / Đầu ra |\n| --- | --- | --- | --- |\n| **Java** | Maven, Gradle | `pom.xml`, `build.gradle` | `.jar`, `.war` |\n| **JavaScript / TS** | `npm`, `yarn`, `pnpm` + Webpack/Vite | `package.json` + lockfile | `dist/` (HTML/JS/CSS) hoặc Node app |\n| **Python** | `pip`, `poetry`, `uv` | `requirements.txt` / `pyproject.toml` | `.whl` (Wheel) / source dist |\n| **Go** | `go build`, `go mod` | `go.mod`, `go.sum` | 1 file binary tĩnh duy nhất |\n| **C# / .NET** | `dotnet CLI`, NuGet | `*.csproj` | `.dll` / binary |\n| **C / C++** | Conan, CMake | `conanfile.txt` / `CMakeLists.txt` | binary / `.so` / `.a` |\n| **Ruby** | RubyGems, Bundler | `Gemfile` | `.gem` |\n\n---\n\n## 3. Dockerized Artifacts — Chuẩn đóng gói thống nhất\n```mermaid\nflowchart LR\n    J[\"Java (.jar) + JRE 17\"] --> DI[\"Docker Image (Artifact thống nhất)\"]\n    N[\"React (dist/) + Nginx\"] --> DI\n    P[\"Python (app.py + venv)\"] --> DI\n    DI -->|\"Cùng 1 lệnh triển khai\"| Run[\"docker run / Kubernetes\"]\n```\nTrước đây, team Ops phải cài riêng JRE 17 cho Java, Node 20 cho Frontend, Python 3.11 cho AI service lên từng server. Khi dùng **Dockerized Artifact**, mọi ngôn ngữ đều được đóng gói cùng đúng runtime của nó thành một **Docker Image**, giúp quy trình lưu trữ (Nexus/ECR) và triển khai (Compose/K8s) hoàn toàn đồng nhất.",
+  "walkthroughMd": "## Walkthrough: Build Node.js/JS Artifact với `npm ci`, Test & Đóng gói Dockerized Artifact\n\n### Bước 1: Tạo ứng dụng Node.js có unit test và `package-lock.json`\n```bash\nmkdir -p ~/build-day33 && cd ~/build-day33\ncat <<'EOF' > package.json\n{\n  \"name\": \"day33-api\",\n  \"version\": \"1.0.0\",\n  \"scripts\": {\n    \"start\": \"node server.js\",\n    \"test\": \"node test.js\"\n  }\n}\nEOF\n\ncat <<'EOF' > server.js\nconst http = require('http');\nhttp.createServer((req, res) => {\n  res.writeHead(200, { 'Content-Type': 'application/json' });\n  res.end(JSON.stringify({ service: 'day33-api', status: 'ok' }));\n}).listen(3000, '0.0.0.0', () => console.log('Listening on 3000'));\nEOF\n\ncat <<'EOF' > test.js\nconst assert = require('assert');\nassert.strictEqual(1 + 1, 2);\nconsole.log('All JS unit tests passed!');\nEOF\n```\n\n### Bước 2: Chạy `npm test` và đóng gói Dockerized Artifact bằng `node:20-alpine`\n```bash\ndocker run --rm -v \"$(pwd):/app\" -w /app node:20-alpine npm test\n```",
+  "summaryMd": "## Tóm tắt Ngày 33\n- **JS Build:** Hiểu `package.json` (`dependencies` vs `devDependencies`), luôn commit `package-lock.json`, dùng **`npm ci`** trong CI/CD, và bundler (`webpack`/`vite`) tạo `dist/`.\n- **Đa ngôn ngữ:** Nắm bản đồ Maven/Gradle (Java), npm/yarn (JS), pip (Python), go mod (Go), NuGet (C#), Conan (C/C++), RubyGems (Ruby).\n- **Dockerized Artifacts:** Đóng gói cả artifact + runtime thành 1 Docker Image thống nhất mọi ngôn ngữ.",
+  "nextDayNoteMd": "Ngày mai (Ngày 34) chúng ta sẽ học **Sonatype Nexus Repository Manager** — dựng kho lưu trữ artifact nội bộ cho Maven, npm, Docker và hoàn thành **Mini-Project Module 9**.",
+  "lab": {
+    "title": "Lab Chính: Đóng gói Dockerized Artifact cho Node.js App với npm ci, Test Gate & Non-root",
+    "requirementsMd": "- Docker Engine (`node:20-alpine`).",
+    "problemMd": "1. Tạo thư mục `lab33-node` với `package.json` (chỉ định script `start` và `test`), `server.js` (cổng `3000`, endpoint `/health`) và `test.js`.\n2. Sinh `package-lock.json` bằng `docker run --rm -v \"$(pwd):/app\" -w /app node:20-alpine npm install --package-lock-only`.\n3. Viết `Dockerfile` dùng `node:20-alpine`, copy `package*.json`, chạy `npm ci --omit=dev`, copy code, chạy `npm test`, chuyển sang `USER node` và `CMD [\"node\", \"server.js\"]`.\n4. Build image `lab33-node:1.0.0`, chạy container map cổng `8097:3000` và `curl http://localhost:8097/health`.",
+    "solutionMd": "```bash\nmkdir -p lab33-node && cd lab33-node\ncat <<'EOF' > package.json\n{\n  \"name\": \"lab33-node\",\n  \"version\": \"1.0.0\",\n  \"scripts\": {\n    \"start\": \"node server.js\",\n    \"test\": \"node test.js\"\n  }\n}\nEOF\n\ncat <<'EOF' > server.js\nconst http = require('http');\nhttp.createServer((req, res) => {\n  res.writeHead(200, { 'Content-Type': 'application/json' });\n  res.end(JSON.stringify({ status: 'ok', path: req.url }));\n}).listen(3000, '0.0.0.0');\nEOF\n\ncat <<'EOF' > test.js\nconst assert = require('assert');\nassert.strictEqual(2 * 3, 6);\nconsole.log('Unit tests OK');\nEOF\n\ndocker run --rm -v \"$(pwd):/app\" -w /app node:20-alpine npm install --package-lock-only\n\ncat <<'EOF' > Dockerfile\nFROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY server.js test.js ./\nRUN npm test\nUSER node\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\nEOF\n\ndocker build -t lab33-node:1.0.0 .\ndocker run -d --name node-test -p 8097:3000 lab33-node:1.0.0\ndocker exec node-test whoami\ncurl -s http://localhost:8097/health\ndocker rm -f node-test && docker rmi lab33-node:1.0.0\n```",
+    "isVerified": true,
+    "objectiveMd": "Tạo ứng dụng Node.js đầy đủ `package.json`, `package-lock.json`, unit test, viết `Dockerfile` chạy `npm ci --only=production` + kiểm thử trước khi đóng gói và chạy kiểm chứng container.",
+    "verifyMd": "- `docker build` chạy `npm ci` và `npm test` pass.\n- `docker exec ... whoami` trả về `node`.\n- `curl http://localhost:8097/health` trả về HTTP 200."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Phân biệt npm install vs npm ci trong CI/CD",
+      "promptMd": "Giải thích 3 điểm khác biệt quan trọng giữa `npm install` và `npm ci`, và vì sao mọi pipeline CI/CD và `Dockerfile` đều bắt buộc dùng `npm ci`.",
+      "hint1": "`ci` viết tắt của Clean Install.",
+      "hint2": "`npm install` có thể âm thầm nâng cấp minor/patch version trong `node_modules` khác với máy dev.",
+      "solutionMd": "**3 điểm khác biệt chính:**\n1. `npm ci` cài đặt **chính xác** phiên bản trong `package-lock.json` (không bao giờ tự ý sửa file lock); `npm install` có thể cập nhật `package-lock.json`.\n2. Nếu `package.json` và `package-lock.json` không khớp nhau, `npm ci` **báo lỗi dừng ngay** thay vì âm thầm cài lệch.\n3. `npm ci` xóa sạch `node_modules` cũ trước khi cài, cho tốc độ nhanh hơn và kết quả **100% reproducible** giữa máy dev và CI/CD.",
+      "explanationMd": "Dùng `npm ci` loại bỏ tình trạng 'hôm qua build chạy tốt, hôm nay cùng commit đó lại lỗi do thư viện con vừa ra bản mới'.",
+      "alternativeMd": "Với Yarn dùng `yarn install --frozen-lockfile`; với pnpm dùng `pnpm install --frozen-lockfile`.",
+      "extensionMd": "Dùng `npm ci --omit=dev` (trước đây là `--only=production`) khi đóng gói runtime image không cần `devDependencies`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Nêu đủ 3 điểm: đọc cứng `package-lock.json`, xóa `node_modules` cũ trước khi cài, báo lỗi ngay nếu `package.json` và `package-lock.json` lệch nhau."
+      ],
+      "verifyMd": "Thử xóa `package-lock.json` rồi chạy `npm ci` sẽ thấy `npm ci` từ chối chạy ngay lập tức.",
+      "pitfallsMd": "Thêm `package-lock.json` vào `.gitignore` rồi chạy `npm install` trên CI."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Đóng gói thư viện/ứng dụng Go thành Binary tĩnh siêu nhẹ (Scratch/Alpine)",
+      "promptMd": "Ngôn ngữ Go (`go build`) có ưu điểm vượt trội là biên dịch ra **1 file binary duy nhất** không cần cài runtime. Hãy viết `Dockerfile` Multi-stage cho một chương trình Go nhỏ (`CGO_ENABLED=0`), copy file binary sang stage `scratch` (image trống 0MB) hoặc `alpine:3.20` để đạt kích thước image dưới `15MB`.",
+      "hint1": "`CGO_ENABLED=0` tạo static binary không phụ thuộc glibc/musl của hệ điều hành.",
+      "hint2": "Image `FROM scratch` hoàn toàn trống (0MB) nhưng không có shell `/bin/sh` để `exec` vào debug.",
+      "solutionMd": "```dockerfile\nFROM golang:1.22-alpine AS builder\nWORKDIR /src\nCOPY main.go .\nRUN CGO_ENABLED=0 GOOS=linux go build -ldflags=\"-s -w\" -o /out/app main.go\n\nFROM scratch\nCOPY --from=builder /out/app /app\nENTRYPOINT [\"/app\"]\n```",
+      "explanationMd": "Cờ `-ldflags=\"-s -w\"` lược bỏ symbol debug giúp file binary Go nhỏ hơn nữa (~2-6MB tổng dung lượng Docker image!).",
+      "alternativeMd": "Dùng `gcr.io/distroless/static-debian12` nếu cần thêm CA certificates (HTTPS client) và non-root user sẵn.",
+      "extensionMd": "Thêm `COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/` nếu app trong `scratch` cần gọi HTTPS API ra ngoài.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `CGO_ENABLED=0 GOOS=linux go build -o /app/server`.",
+        "Stage 2 dùng `scratch` hoặc `alpine:3.20`."
+      ],
+      "verifyMd": "`docker images` hiển thị kích thước image chỉ vài MB.",
+      "pitfallsMd": "Quên `CGO_ENABLED=0` khi copy binary sang `scratch` hoặc `alpine` gây lỗi `no such file or directory` do thiếu thư viện động `libc`."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Nhận diện Build Tools & File khai báo của 5 hệ sinh thái ngôn ngữ",
+      "promptMd": "Lập bảng đối chiếu 5 ngôn ngữ (`Java`, `JavaScript`, `Python`, `Go`, `C#/.NET`) gồm: Tên Package Manager/Build Tool chính, Tên file khai báo dependencies, và Tên lệnh build/test chuẩn trên CI.",
+      "hint1": "Xem lại bảng tổng hợp ở phần Lý thuyết.",
+      "hint2": "Chú ý cả lockfile cho JS (`package-lock.json` / `yarn.lock`) và Go (`go.sum`).",
+      "solutionMd": "| Ngôn ngữ | Tool chính | File khai báo | Lệnh Build / Test CI |\n| --- | --- | --- | --- |\n| **Java** | Maven / Gradle | `pom.xml` / `build.gradle` | `mvn clean package` / `./gradlew clean build` |\n| **JavaScript** | `npm` / `yarn` + Webpack | `package.json` + lockfile | `npm ci && npm test && npm run build` |\n| **Python** | `pip` / `poetry` | `requirements.txt` / `pyproject.toml` | `pip install -r requirements.txt && pytest` |\n| **Go** | `go` CLI | `go.mod` + `go.sum` | `go test ./... && go build` |\n| **C# / .NET** | `dotnet` + NuGet | `*.csproj` | `dotnet test && dotnet publish -c Release` |",
+      "explanationMd": "Kỹ sư DevOps thường phải thiết lập CI/CD cho nhiều team dùng nhiều ngôn ngữ khác nhau — bảng này giúp định hướng nhanh ngay khi nhận repo mới.",
+      "alternativeMd": "Dùng Docker Multi-stage để CI runner không phải cài đặt thủ công tất cả các runtime này.",
+      "extensionMd": "Tìm hiểu thêm `conan` cho C/C++ và `bundler` (`Gemfile`) cho Ruby.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đủ 5 ngôn ngữ, chính xác theo `04 - Build Tools Handout`."
+      ],
+      "verifyMd": "Khớp 100% tài liệu `04 - Build Tools Handout`.",
+      "pitfallsMd": "Cài đặt gói Python/Node toàn cục thay vì đọc từ `requirements.txt`/`package-lock.json`."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Đóng gói React/Frontend Bundle (Webpack/Vite) phục vụ bằng Nginx Multi-stage",
+      "promptMd": "Khi build ứng dụng Frontend (React/Vue dùng Webpack hoặc Vite), lệnh `npm run build` tạo ra thư mục tĩnh `dist/` (HTML/CSS/JS). Lúc chạy trên Production **không cần Node.js** nữa! Hãy viết `Dockerfile` Multi-stage: Stage 1 dùng `node:20-alpine` chạy `npm ci` + `npm run build`, Stage 2 dùng `nginx:1.27-alpine` copy `dist/` vào `/usr/share/nginx/html` và giải thích vì sao cần file `nginx.conf` có `try_files $uri /index.html;` cho Single Page App (SPA).",
+      "hint1": "Nếu không có `try_files ... /index.html;`, khi người dùng F5 ở đường dẫn `/dashboard/day/1`, Nginx sẽ tìm file thật `/dashboard/day/1` và trả về lỗi `404 Not Found`!",
+      "hint2": "Chính Nginx của Study System frontend cũng sử dụng cơ chế `try_files` này.",
+      "solutionMd": "```dockerfile\nFROM node:20-alpine AS builder\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\n\nFROM nginx:1.27-alpine\nCOPY --from=builder /app/dist /usr/share/nginx/html\nCOPY nginx.conf /etc/nginx/conf.d/default.conf\nEXPOSE 80\nCMD [\"nginx\", \"-g\", \"daemon off;\"]\n```\n```nginx\n# nginx.conf cho SPA (React/Vue)\nserver {\n    listen 80;\n    root /usr/share/nginx/html;\n    index index.html;\n    location / {\n        try_files $uri $uri/ /index.html;\n    }\n}\n```\n**Giải thích:** Trong SPA, các route như `/modules/M08` do JavaScript (React Router) xử lý ở trình duyệt. Nếu user bấm F5 tải lại trang ở URL đó, Nginx cần trả về `index.html` thay vì báo 404.",
+      "explanationMd": "Mô hình Node builder + Nginx static server giúp Frontend image chỉ nặng ~40MB và phục vụ static files nhanh gấp nhiều lần so với chạy `npm run dev` hay Node server.",
+      "alternativeMd": "Dùng `nginxinc/nginx-unprivileged:1.27-alpine` (cổng `8080`) để chạy hoàn toàn non-root.",
+      "extensionMd": "Thêm cấu hình `gzip on;` và cache header `Cache-Control` cho thư mục `/assets/` trong `nginx.conf`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Stage 1 `npm ci` + `npm run build`; Stage 2 `nginx:1.27-alpine`.",
+        "Giải thích `try_files $uri $uri/ /index.html;` cho SPA routing."
+      ],
+      "verifyMd": "Image kết quả chỉ chứa Nginx + file tĩnh trong `dist/`, truy cập route con và F5 không bị 404.",
+      "pitfallsMd": "Chạy `npm run dev` (Vite/Webpack dev server) trong container Production (vừa nặng vừa chậm lại không bảo mật)."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Kiểm tra lỗ hổng bảo mật Dependencies với npm audit & pip-audit",
+      "promptMd": "Trong quy trình CI hiện đại, ngoài việc chạy unit test, chúng ta cần kiểm tra xem các thư viện bên thứ 3 trong `package-lock.json` hay `requirements.txt` có chứa lỗ hổng CVE đã biết hay không. Hãy viết lệnh chạy kiểm tra lỗ hổng cho Node.js (`npm audit`) ở mức `high`/`critical` và cho Python (`pip-audit`), kèm cách tích hợp làm bước kiểm soát trong CI.",
+      "hint1": "`npm audit --audit-level=high` trả về exit code khác 0 nếu có lỗ hổng mức High hoặc Critical.",
+      "hint2": "Tương tự với Python có công cụ `pip-audit` (`pip install pip-audit && pip-audit -r requirements.txt`).",
+      "solutionMd": "```bash\n# Node.js (chỉ kiểm tra dependencies production, bỏ qua devDependencies nếu muốn):\nnpm audit --omit=dev --audit-level=high\n\n# Python:\npip-audit -r requirements.txt\n```\n**Tích hợp CI:** Đặt bước audit ngay sau bước cài đặt dependencies (`npm ci`). Nếu có lỗ hổng `CRITICAL`, pipeline đánh dấu cảnh báo hoặc chặn merge PR/MR cho tới khi nâng cấp phiên bản gói.",
+      "explanationMd": "Tích hợp Software Composition Analysis (SCA) ngay trong bước Build Tools giúp phát hiện lỗ hổng thư viện sớm (Shift-Left Security) trước khi đóng gói Docker image.",
+      "alternativeMd": "Dùng `trivy fs .` để quét đồng thời cả `package-lock.json`, `pom.xml`, `requirements.txt` và `go.mod` bằng một công cụ duy nhất.",
+      "extensionMd": "Thử chạy `trivy fs` trên một thư mục dự án mẫu.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `npm audit --audit-level=high`.",
+        "Nêu cách đọc kết quả exit code để cảnh báo hoặc chặn build."
+      ],
+      "verifyMd": "Chạy `npm audit --audit-level=high` trả về `0` khi không có CVE mức cao.",
+      "pitfallsMd": "Chạy `npm audit fix --force` mù quáng trên CI (có thể tự động nâng major version làm gãy ứng dụng!)."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Xây dựng Makefile chuẩn hóa lệnh Build/Test cho mọi ngôn ngữ trong dự án Polyglot",
+      "promptMd": "Một dự án Microservices có 3 thư mục: `service-java/` (Maven), `service-node/` (npm), `service-py/` (Python). Để kỹ sư mới hoặc Jenkins không phải nhớ từng lệnh riêng lẻ của mỗi ngôn ngữ, hãy viết một file `Makefile` ở thư mục gốc định nghĩa 3 target chuẩn: `make test`, `make build`, `make clean` chạy đồng bộ cho cả 3 service.",
+      "hint1": "Khác với YAML cấm Tab, `Makefile` **bắt buộc** dùng 1 phím Tab trước các dòng lệnh trong mỗi target.",
+      "hint2": "Dùng `$(MAKE)` hoặc chạy tuần tự trong từng thư mục con.",
+      "solutionMd": "```makefile\n.PHONY: test build clean\n\ntest:\n\tcd service-java && mvn test -B\n\tcd service-node && npm ci && npm test\n\tcd service-py && pytest\n\nbuild:\n\tcd service-java && mvn package -DskipTests -B\n\tcd service-node && npm run build\n\tcd service-py && python3 -m pip wheel -r requirements.txt -w dist/\n\nclean:\n\tcd service-java && mvn clean\n\trm -rf service-node/dist service-py/dist\n```",
+      "explanationMd": "`Makefile` đóng vai trò giao diện thống nhất (Unified Interface) cho cả dev trên local lẫn Jenkins/GitLab CI: ở repo nào cũng chỉ cần gõ `make test` và `make build`.",
+      "alternativeMd": "Dùng `Taskfile.yml` (go-task) nếu muốn cú pháp YAML hiện đại đa nền tảng cả Windows/Linux.",
+      "extensionMd": "Thêm target `docker-build` gọi `docker compose build`.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Đúng cú pháp `Makefile` (dùng **Tab** trước lệnh trong target!).",
+        "Có `.PHONY: test build clean`."
+      ],
+      "verifyMd": "`make -n test` in ra đúng chuỗi lệnh sẽ chạy cho cả 3 ngôn ngữ.",
+      "pitfallsMd": "Dùng 4 dấu cách (spaces) thay vì phím Tab trong `Makefile` gây lỗi `missing separator`."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Tối ưu tốc độ cài Python Wheel & C Extensions trong Multi-stage Docker",
+      "promptMd": "Một số thư viện Python (như `cryptography`, `psycopg2`, `numpy`) cần trình biên dịch C (`gcc`, `musl-dev`, `libpq-dev`) khi `pip install` từ source, làm image tăng thêm 200MB và build chậm. Hãy viết `Dockerfile` Multi-stage sao cho chỉ cài `gcc`/`dev` ở Stage 1 (`builder`) để build `.whl` hoặc cài vào `/install`, còn Stage 2 chỉ giữ runtime library nhẹ (VD `libpq`) và copy gói đã biên dịch sang.",
+      "hint1": "Mẫu `pip wheel` ở Stage 1 + `pip install --no-index --find-links=/wheels` ở Stage 2 là mẫu chuẩn trong Python Docker packaging.",
+      "hint2": "Có thể xóa `/wheels` ngay trong cùng lệnh `RUN` ở Stage 2 hoặc dùng `--mount=from=builder`.",
+      "solutionMd": "```dockerfile\nFROM python:3.11-alpine AS builder\nWORKDIR /build\nRUN apk add --no-cache gcc musl-dev postgresql-dev\nCOPY requirements.txt .\nRUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt\n\nFROM python:3.11-alpine\nRUN apk add --no-cache libpq && adduser -D -H appuser\nWORKDIR /app\nCOPY --from=builder /wheels /wheels\nCOPY requirements.txt .\nRUN pip install --no-cache-dir --no-index --find-links=/wheels -r requirements.txt && rm -rf /wheels\nCOPY . .\nUSER appuser\nCMD [\"python\", \"app.py\"]\n```",
+      "explanationMd": "Loại bỏ hoàn toàn `gcc` và header files (`*-dev`) khỏi image Production giúp giảm hàng trăm MB dung lượng và loại bỏ công cụ biên dịch mà kẻ tấn công có thể lợi dụng.",
+      "alternativeMd": "Dùng `psycopg2-binary` hoặc `psycopg[binary]` trên Alpine/Debian slim để không cần biên dịch C.",
+      "extensionMd": "So sánh kích thước image `python:3.11-slim` vs `python:3.11-alpine` khi cài các gói khoa học dữ liệu (`numpy`/`pandas` thường có wheel sẵn cho `slim` Debian nên build nhanh hơn Alpine rất nhiều!).",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Stage 1 cài `build-base` / `gcc` và build wheels (`pip wheel --wheel-dir /wheels -r requirements.txt`).",
+        "Stage 2 chỉ `pip install --no-index --find-links=/wheels -r requirements.txt` mà không cần `gcc`."
+      ],
+      "verifyMd": "Image Production không có `gcc` nhưng vẫn `import psycopg2` thành công.",
+      "pitfallsMd": "Quên cài runtime library `libpq` (không phải `-dev`) ở Stage 2 khiến `import psycopg2` báo lỗi thiếu shared library `libpq.so`."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Xây dựng Dockerized Build Environment đồng nhất cho toàn bộ Pipeline",
+      "promptMd": "Thay vì phải cài đặt Maven, Node 20, Python 3.11 và Go 1.22 trực tiếp lên máy chủ Jenkins (gây xung đột phiên bản giữa các dự án dùng Node 16 và Node 20), hãy trình bày kiến trúc **Dockerized Build Agents** (chạy các bước build bên trong container công cụ tương ứng) kèm ví dụ lệnh Jenkins/CI.",
+      "hint1": "Trong Jenkinsfile Declarative, có thể khai báo `agent { docker { image 'node:20-alpine' } }` riêng cho từng `stage`!",
+      "hint2": "Nhờ vậy dự án A chạy Node 18 và dự án B chạy Node 20 trên cùng 1 Jenkins server mà không xung đột.",
+      "solutionMd": "**Kiến trúc Dockerized Build Agents:**\n- Máy chủ CI chỉ cần cài **Docker Engine** (không cần cài sẵn JDK, Node, Python, Go).\n- Mỗi dự án chỉ định phiên bản build tool ngay trong pipeline bằng container image chính thức:\n```groovy\n// Ví dụ minh họa trong Jenkins Pipeline (sẽ học kỹ ở M10):\nstage('Build Frontend') {\n    agent { docker { image 'node:20-alpine' } }\n    steps { sh 'npm ci && npm test && npm run build' }\n}\nstage('Build Backend') {\n    agent { docker { image 'maven:3.9-eclipse-temurin-17-alpine' } }\n    steps { sh 'mvn clean package' }\n}\n```\n- **Lợi ích:** Tách biệt hoàn toàn phiên bản tool giữa các dự án, dễ nâng cấp từng dự án độc lập, và môi trường build sạch sẽ 100% mỗi lần chạy.",
+      "explanationMd": "Tư duy 'Build inside Containers' kết hợp hoàn hảo Module 8 (Docker) và Module 9 (Build Tools), chuẩn bị trực tiếp cho Module 10 (Jenkins).",
+      "alternativeMd": "Dùng Docker Multi-stage builds trực tiếp.",
+      "extensionMd": "Tìm hiểu cách mount volume cache (`.m2`, `.npm`) vào build agent container để giữ tốc độ build nhanh.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích vấn đề xung đột runtime trên máy CI tĩnh.",
+        "Nêu cách dùng image công cụ (`maven:3.9-...`, `node:20-alpine`) mount workspace để build."
+      ],
+      "verifyMd": "Hai pipeline chạy đồng thời Node 18 và Node 20 trên cùng một máy CI không xung đột.",
+      "pitfallsMd": "Cài 3 phiên bản Node và 4 phiên bản Java lẫn lộn lên cùng một máy Jenkins rồi chỉnh `$PATH` thủ công."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi 'npm ci' thất bại trên CI với thông báo EUSAGE (lockfile out of sync)",
+      "promptMd": "Developer thêm thư viện `axios` vào `package.json` bằng tay (hoặc nâng version trong `package.json`) nhưng quên chạy `npm install` để cập nhật `package-lock.json` trước khi push. Trên CI, lệnh `npm ci` báo lỗi:\n```text\nnpm ERR! `npm ci` can only install packages when your package.json and package-lock.json are in sync.\n```\nHãy giải thích lý do `npm ci` chặn trường hợp này và cách developer khắc phục đúng.",
+      "hint1": "Không bao giờ tự sửa `package.json` bằng tay mà quên cập nhật `package-lock.json`.",
+      "hint2": "Không nên 'sửa' bằng cách đổi CI từ `npm ci` sang `npm install`!",
+      "solutionMd": "**Nguyên nhân:** `npm ci` kiểm tra nghiêm ngặt sự khớp nhau giữa `package.json` và `package-lock.json`. Khi developer sửa tay `package.json` mà không chạy `npm install` ở local, hai file bị lệch nhau nên `npm ci` từ chối cài đặt để bảo vệ tính nhất quán của build.\n\n**Cách khắc phục đúng:**\nTrên máy cá nhân của developer:\n```bash\nnpm install   # Cập nhật lại package-lock.json khớp với package.json\ngit add package.json package-lock.json\ngit commit -m \"chore: sync package-lock.json\"\ngit push\n```",
+      "explanationMd": "Việc `npm ci` báo lỗi chính là tính năng bảo vệ tuyệt vời giúp phát hiện ngay sai lệch lockfile trước khi build ra sản phẩm không đồng nhất.",
+      "alternativeMd": "Cài pre-commit hook hoặc CI lint kiểm tra `package-lock.json` luôn đồng bộ.",
+      "extensionMd": "Kiểm tra sự khác biệt giữa `^1.2.3` và `~1.2.3` trong `package.json` (SemVer ranges).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích cơ chế kiểm tra đồng bộ của `npm ci`.",
+        "Nêu lệnh sửa trên máy dev (`npm install` rồi commit cả `package.json` và `package-lock.json`)."
+      ],
+      "verifyMd": "Sau khi commit `package-lock.json` mới, `npm ci` trên CI chạy thành công.",
+      "pitfallsMd": "Đổi lệnh trên CI thành `npm install` để 'cho qua lỗi' (làm mất tác dụng khóa phiên bản của lockfile)."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Lỗi 'Cannot find module' hoặc 'devDependencies missing' khi chạy Webpack/Vite build trong Docker",
+      "promptMd": "Trong `Dockerfile` Multi-stage cho React app, developer viết:\n```dockerfile\nFROM node:20-alpine AS builder\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nRUN npm run build\n```\nLệnh `RUN npm run build` lập tức báo lỗi `sh: vite: not found` (hoặc `webpack: not found`). Hãy giải thích nguyên nhân và sửa lại đúng.",
+      "hint1": "Ở Stage 1 (`builder`), ta CẦN các công cụ build (`devDependencies`) để biên dịch ra `dist/`!",
+      "hint2": "Chỉ dùng `--omit=dev` cho Stage chạy thực tế (runtime) của ứng dụng Node.js backend, KHÔNG dùng cho Stage `builder` của Frontend.",
+      "solutionMd": "**Nguyên nhân:** Các công cụ biên dịch như `vite`, `webpack`, `typescript`, `@babel/core` được khai báo trong mục `devDependencies` của `package.json`. Khi bạn truyền `--omit=dev` (hoặc đặt `NODE_ENV=production`) ở Stage 1 `builder`, `npm ci` bỏ qua không cài `devDependencies`, làm `npm run build` không tìm thấy `vite`/`webpack`.\n\n**Cách sửa đúng:**\n```dockerfile\nFROM node:20-alpine AS builder\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\n\nFROM nginx:1.27-alpine\nCOPY --from=builder /app/dist /usr/share/nginx/html\n```",
+      "explanationMd": "Ở Stage 1 `builder`, cứ cài đầy đủ `npm ci` để biên dịch và chạy unit test; Stage 2 dùng `nginx` chỉ lấy thư mục `dist/` nên `devDependencies` không hề tồn tại trong image cuối cùng.",
+      "alternativeMd": "Nếu là Node.js backend có TypeScript: Stage 1 chạy `npm ci && npm run build` (ra `dist/`), Stage 2 chạy `npm ci --omit=dev` + `COPY --from=builder /app/dist ./dist`.",
+      "extensionMd": "Áp dụng thử mô hình 2-stage cho dự án Node.js TypeScript.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Chỉ ra `vite`/`webpack`/`typescript` nằm trong `devDependencies`.",
+        "Bỏ `--omit=dev` ở Stage 1 (`builder`)."
+      ],
+      "verifyMd": "`npm run build` tìm thấy `vite`/`webpack` và sinh thành công thư mục `/app/dist`.",
+      "pitfallsMd": "Đặt `ENV NODE_ENV=production` ở đầu Stage 1 `builder` (vì `NODE_ENV=production` cũng khiến `npm ci` tự động bỏ qua `devDependencies`!)."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Quản lý nhiều phiên bản Artifact & Runtime trong cùng một hệ thống Microservices",
+      "promptMd": "Công ty bạn có 4 team độc lập phát triển 4 service bằng 4 ngôn ngữ khác nhau (Java Spring Boot, Node.js, Python FastAPI, Go). Trước đây team Ops phải duy trì 4 loại server VM khác nhau với đủ loại runtime, gây khó khăn khi deploy và scale. Hãy giải thích cách **Dockerized Artifacts** giải quyết bài toán này cho cả team CI/CD lẫn team vận hành.",
+      "hint1": "Với Dockerized Artifact, bước 'Build' của mọi ngôn ngữ đều kết thúc bằng một Docker Image.",
+      "hint2": "Bước 'Deploy' trên server/Kubernetes dùng chung một cơ chế duy nhất (`docker run` / `kubectl apply`) bất kể bên trong viết bằng Java hay Python.",
+      "solutionMd": "**Giải pháp Dockerized Artifacts:**\n1. **Chuẩn hóa giao diện giữa Dev và Ops:** Dù bên trong dùng Maven, npm, pip hay Go build, mọi pipeline CI đều thực hiện build + test trong Multi-stage `Dockerfile` và xuất ra một **Docker Image** duy nhất kèm Immutable Tag.\n2. **Lưu trữ tập trung:** Tất cả 4 service đẩy image về cùng một Private Registry (Nexus Docker Repo / AWS ECR).\n3. **Vận hành đồng nhất:** Đội Ops/Kubernetes không cần cài đặt hay nâng cấp JDK 17, Node 20, Python 3.11 trên từng VM nữa; mọi server chỉ cần chạy Container Runtime để kéo và chạy bất kỳ service nào.",
+      "explanationMd": "Đây chính là lý do Dockerized Artifacts (từ `04 - Build Tools Handout`) trở thành nền tảng bắt buộc trước khi bước vào Jenkins CI/CD và Kubernetes.",
+      "alternativeMd": "Dùng Cloud Native Buildpacks (`pack build`) nếu muốn tự động tạo Docker image từ source code mà không cần viết Dockerfile.",
+      "extensionMd": "Tìm hiểu `Cloud Native Buildpacks`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Nêu rõ trước đây mỗi ngôn ngữ có định dạng artifact & runtime riêng (`.jar`, `dist.zip`, `.whl`, binary).",
+        "Nêu lợi ích khi chuẩn hóa 100% đầu ra thành Docker Image đẩy lên 1 Private Registry chung."
+      ],
+      "verifyMd": "Mọi service đều có `Dockerfile` Multi-stage và triển khai đồng bộ qua cùng một quy trình Compose/Kubernetes.",
+      "pitfallsMd": "Cố gộp nhiều runtime nặng vào một VM chung thay vì container hóa từng service."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Đóng gói Polyglot Pair (Frontend Static + Node API) qua Dockerized Artifacts",
+      "promptMd": "Thực hành đóng gói 2 dịch vụ khác nhau thành Dockerized Artifacts và kết nối qua Docker Compose:\n1. `frontend/`: tạo trang `index.html` + `nginx.conf` (proxy `/api/` sang `http://api:3000/`), đóng gói bằng `nginx:1.27-alpine`.\n2. `api/`: tạo Node.js API (`server.js` + `test.js` + `package.json` + `package-lock.json`), viết `Dockerfile` chạy `npm ci --omit=dev`, `npm test`, `USER node`.\n3. `compose.yaml`: kết nối `frontend` (cổng `8098:80`) và `api`.\n4. Chạy `docker compose up -d --build`, gọi `curl http://localhost:8098/api/health` kiểm chứng Frontend Nginx proxy thành công tới Node API.",
+      "hint1": "Trong `nginx.conf`, viết `location /api/ { proxy_pass http://api:3000/; }`.",
+      "hint2": "Dọn sạch bằng `docker compose down --rmi local` sau khi xong.",
+      "solutionMd": "```bash\nmkdir -p m09-day33-mini/{frontend,api} && cd m09-day33-mini\n\ncat <<'EOF' > api/package.json\n{\"name\":\"poly-api\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node test.js\"}}\nEOF\ncat <<'EOF' > api/test.js\nconst assert = require('assert'); assert.strictEqual(1+1, 2); console.log('API test OK');\nEOF\ncat <<'EOF' > api/server.js\nconst http = require('http');\nhttp.createServer((req, res) => {\n  res.writeHead(200, {'Content-Type': 'application/json'});\n  res.end(JSON.stringify({service: 'node-api', url: req.url, status: 'healthy'}));\n}).listen(3000, '0.0.0.0');\nEOF\ndocker run --rm -v \"$(pwd)/api:/app\" -w /app node:20-alpine npm install --package-lock-only\n\ncat <<'EOF' > api/Dockerfile\nFROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY server.js test.js ./\nRUN npm test\nUSER node\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\nEOF\n\ncat <<'EOF' > frontend/index.html\n<h1>Polyglot Frontend</h1>\nEOF\ncat <<'EOF' > frontend/nginx.conf\nserver {\n    listen 80;\n    root /usr/share/nginx/html;\n    location / { try_files $uri $uri/ /index.html; }\n    location /api/ { proxy_pass http://api:3000/; }\n}\nEOF\ncat <<'EOF' > frontend/Dockerfile\nFROM nginx:1.27-alpine\nCOPY index.html /usr/share/nginx/html/\nCOPY nginx.conf /etc/nginx/conf.d/default.conf\nEOF\n\ncat <<'EOF' > compose.yaml\nservices:\n  api:\n    build: ./api\n  frontend:\n    build: ./frontend\n    ports: [\"8098:80\"]\n    depends_on: [api]\nEOF\n\ndocker compose up -d --build\ncurl -s http://localhost:8098/\ncurl -s http://localhost:8098/api/health\ndocker compose down --rmi local\n```",
+      "explanationMd": "Thực hành trọn vẹn luồng đóng gói Dockerized Artifact cho Node.js (`npm ci` + test gate + non-root) kết hợp Nginx reverse proxy trong Docker Compose.",
+      "alternativeMd": "Thêm Frontend build stage với Vite/React nếu có mã nguồn React.",
+      "extensionMd": "Thêm `healthcheck` cho `api` và `condition: service_healthy` cho `frontend`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Đủ `frontend/Dockerfile`, `api/Dockerfile` (có `npm ci` + `npm test` + `USER node`), `compose.yaml`.",
+        "`curl http://localhost:8098/api/health` trả về JSON từ Node API."
+      ],
+      "verifyMd": "`curl http://localhost:8098/api/health` trả về `{\"service\":\"node-api\",\"url\":\"/health\",\"status\":\"healthy\"}`.",
+      "pitfallsMd": "Quên dấu `/` ở cuối `proxy_pass http://api:3000/;` làm đường dẫn bị giữ nguyên `/api/health` thay vì `/health` (tùy thiết kế API)."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Lockfiles là hợp đồng bất khả xâm phạm của Build Reproducibility",
+      "scenarioMd": "Một thành viên thấy file `package-lock.json` dài tới 3.000 dòng nên đề xuất đưa nó vào `.gitignore` cho Git repo nhẹ.",
+      "reflectionMd": "Điều gì xảy ra nếu bỏ qua lockfile (`package-lock.json`, `yarn.lock`, `go.sum`)?",
+      "suggestedAnswerMd": "Không có lockfile, `npm install` có thể tải phiên bản minor/patch mới nhất của một thư viện con chứa bug hoặc breaking change ngay trên máy Production, dẫn tới code chạy tốt trên máy dev nhưng lỗi trên CI/CD. Luôn commit lockfile và dùng `npm ci`."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Dockerized Artifacts: Chuẩn hóa giao tiếp giữa Dev và Ops",
+      "scenarioMd": "Mỗi dự án lại có cách đóng gói và chạy khác nhau (file `.jar`, file `.whl`, thư mục `dist/`).",
+      "reflectionMd": "Vì sao Docker Image giúp chuẩn hóa quy trình triển khai toàn công ty?",
+      "suggestedAnswerMd": "Docker Image đóng gói cả code lẫn đúng phiên bản runtime/thư viện đi kèm thành một đơn vị bất biến duy nhất. Dù app viết bằng ngôn ngữ nào, cách lưu trữ (Registry), quét bảo mật (Trivy) và triển khai (Compose/K8s) đều giống nhau 100%."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Shift-Left Security ngay từ bước quản lý gói",
+      "scenarioMd": "Rất nhiều cuộc tấn công mạng hiện đại nhắm vào lỗ hổng trong các thư viện mã nguồn mở bên thứ 3 (Supply Chain Attack).",
+      "reflectionMd": "Bạn làm gì ngay ở bước Build Tools để giảm rủi ro chuỗi cung ứng?",
+      "suggestedAnswerMd": "Ghim phiên bản qua lockfile, dùng Private Proxy Repository (Nexus) làm cổng kiểm soát trung gian, và chạy tự động `npm audit` / `pip-audit` / `trivy fs` ngay trong pipeline CI."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Trong quy trình CI/CD và `Dockerfile` cho ứng dụng Node.js, tại sao nên dùng `npm ci` thay cho `npm install`?",
+      "payload": {
+        "options": [
+          "`npm ci` cài đặt chính xác phiên bản trong `package-lock.json`, xóa `node_modules` cũ và báo lỗi ngay nếu lockfile bị lệch",
+          "`npm ci` tự động nâng cấp mọi gói lên bản mới nhất",
+          "`npm ci` không cần file `package.json`",
+          "`npm ci` tự động biên dịch TypeScript"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`npm ci` đảm bảo tính lặp lại (reproducible build) 100% theo `package-lock.json`.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Đúng hay Sai: Bạn nên đưa file `package-lock.json` (hoặc `yarn.lock`) vào `.gitignore` để tránh làm nặng Git repository.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Bắt buộc phải commit `package-lock.json` lên Git để mọi máy dev và CI cài đặt cùng một cây thư viện.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Vai trò chính của các công cụ bundler như **Webpack** hoặc **Vite** trong dự án Frontend (React/Vue) là gì?",
+      "payload": {
+        "options": [
+          "Quản lý cơ sở dữ liệu PostgreSQL",
+          "Biên dịch (transpile) JSX/TypeScript sang JavaScript trình duyệt hiểu được, gộp (bundle) và nén nhỏ (minify) thành static files",
+          "Tạo máy ảo VirtualBox",
+          "Cài đặt hệ điều hành Linux"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Webpack/Vite chuyển đổi mã nguồn hiện đại thành gói HTML/CSS/JS tối ưu sẵn sàng phục vụ qua Nginx/CDN.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Ghép mỗi ngôn ngữ với đúng Package Manager / Build Tool phổ biến tương ứng:",
+      "payload": {
+        "pairs": {
+          "Python": "pip / poetry",
+          "C# / .NET": "NuGet / dotnet",
+          "C / C++": "Conan / CMake",
+          "Ruby": "RubyGems / Bundler"
+        }
+      },
+      "explanationMd": "Khớp hoàn toàn bảng công cụ trong `04 - Build Tools Handout`.",
+      "type": "match",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Trong `Dockerfile` Multi-stage cho React app, nếu bạn chạy `npm ci --omit=dev` ở Stage 1 (`builder`), điều gì thường xảy ra khi chạy `npm run build`?",
+      "payload": {
+        "options": [
+          "Lỗi không tìm thấy `vite` hoặc `webpack` vì các công cụ build nằm trong `devDependencies`",
+          "Build thành công nhanh gấp đôi",
+          "Nginx tự động chạy `npm run build`",
+          "File `dist/` tăng gấp đôi dung lượng"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Stage 1 (`builder`) cần cài đầy đủ `npm ci` (bao gồm `devDependencies`) để build ra `dist/`.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Khi đóng gói ứng dụng Go (`go build`) để chạy trong image `scratch` siêu nhẹ không phụ thuộc thư viện C của hệ điều hành, ta đặt biến môi trường `______=0`.",
+      "payload": {
+        "acceptedAnswers": [
+          "CGO_ENABLED"
+        ]
+      },
+      "explanationMd": "`CGO_ENABLED=0` tạo static binary hoàn toàn độc lập.",
+      "type": "fill",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Khái niệm **Dockerized Artifacts** mang lại lợi ích cốt lõi nào cho quy trình triển khai nhiều ngôn ngữ?",
+      "payload": {
+        "options": [
+          "Mọi ngôn ngữ (Java, Node, Python, Go) đều đóng gói cả runtime thành 1 chuẩn Docker Image thống nhất để lưu trữ và triển khai đồng nhất",
+          "Không cần viết code nữa",
+          "Tất cả ngôn ngữ đều tự động chuyển sang Java",
+          "Loại bỏ hoàn toàn nhu cầu kiểm thử tự động"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Dockerized Artifacts chuẩn hóa cách đóng gói, lưu trữ trên Registry và deploy trên mọi môi trường.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Chọn TẤT CẢ các thực hành tốt khi xây dựng Frontend SPA (React/Vue) chạy trên Nginx trong Docker:",
+      "payload": {
+        "options": [
+          "Dùng Multi-stage build để Stage cuối chỉ có Nginx + thư mục `dist/` (không chứa Node.js)",
+          "Cấu hình `try_files $uri $uri/ /index.html;` trong `nginx.conf` để tránh lỗi 404 khi F5 ở route con",
+          "Chạy `npm run dev` trực tiếp trên container Production",
+          "Đặt `COPY package*.json ./` + `RUN npm ci` trước `COPY . .`"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
+      },
+      "explanationMd": "Không bao giờ chạy dev server (`npm run dev`) cho môi trường Production.",
+      "type": "multi",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Lệnh nào kiểm tra nhanh các lỗ hổng bảo mật đã biết trong `package-lock.json` của dự án Node.js và trả về lỗi nếu có mức `high` trở lên?",
+      "payload": {
+        "options": [
+          "npm test --security",
+          "npm audit --audit-level=high",
+          "npm check --cve",
+          "npm lint --vulnerabilities"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`npm audit --audit-level=high` quét và thoát với mã lỗi nếu phát hiện CVE từ mức High trở lên.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Sắp xếp đúng thứ tự các bước trong một Stage CI chuẩn cho dự án JavaScript/Frontend:",
+      "payload": {
+        "items": [
+          "Chạy npm test && npm run build",
+          "Chạy npm ci để cài chính xác từ package-lock.json",
+          "Checkout mã nguồn từ Git",
+          "Đóng gói thư mục dist/ vào Docker image Nginx"
+        ],
+        "correctOrder": [
+          "Checkout mã nguồn từ Git",
+          "Chạy npm ci để cài chính xác từ package-lock.json",
+          "Chạy npm test && npm run build",
+          "Đóng gói thư mục dist/ vào Docker image Nginx"
+        ]
+      },
+      "explanationMd": "Checkout → `npm ci` → test & build → đóng gói Docker image.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Đúng hay Sai: Trong một `Makefile`, các dòng lệnh bên dưới tên target (ví dụ dưới `build:`) có thể thụt lề bằng 4 dấu cách (spaces) thay cho phím Tab.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. `make` bắt buộc thụt lề các dòng recipe bằng ký tự **Tab** (`\\t`).",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Trong `package.json`, sự khác nhau giữa `dependencies` và `devDependencies` là gì?",
+      "payload": {
+        "options": [
+          "`dependencies` cần thiết khi ứng dụng chạy trên Production; `devDependencies` chỉ dùng lúc phát triển/build/test (như Jest, ESLint, Webpack)",
+          "`devDependencies` dành cho Python",
+          "`dependencies` không được cài khi chạy `npm install`",
+          "Không có sự khác biệt"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách đúng giúp dùng `npm ci --omit=dev` tạo image Node.js Production gọn nhẹ.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Khi xây dựng Python Docker image cần biên dịch thư viện có C extension (như `psycopg2`), cách nào giúp không để lại trình biên dịch `gcc` nặng nề trong image Production cuối cùng?",
+      "payload": {
+        "options": [
+          "Dùng Multi-stage build: Stage 1 cài `gcc` để tạo `pip wheel`, Stage 2 chỉ copy `/wheels` và chạy `pip install --no-index --find-links=/wheels`",
+          "Chạy `apt remove gcc` ở layer sau trong cùng 1 stage",
+          "Cài `gcc` vào host rồi mount vào container",
+          "Không thể loại bỏ `gcc`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Multi-stage với `pip wheel` giúp Stage 2 sạch sẽ không chứa `gcc` hay `*-dev` headers.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Định dạng đóng gói tiêu chuẩn mới hơn của Python thay thế cho định dạng `.egg` cũ (được `pip wheel` tạo ra) có phần mở rộng là gì?",
+      "payload": {
+        "options": [
+          ".jar",
+          ".whl (Wheel)",
+          ".gem",
+          ".nupkg"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`.whl` (Python Wheel) là chuẩn đóng gói nhị phân đã build sẵn của Python.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Trong `nginx.conf` cho Single Page App (React/Vue), chỉ thị giúp chuyển hướng các đường dẫn con về `/index.html` để không bị 404 khi F5 là `______ $uri $uri/ /index.html;`.",
+      "payload": {
+        "acceptedAnswers": [
+          "try_files"
+        ]
+      },
+      "explanationMd": "`try_files $uri $uri/ /index.html;` là cấu hình chuẩn cho mọi SPA trên Nginx.",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "npm install vs npm ci",
+      "back": "npm install dùng lúc dev (có thể sửa lockfile); npm ci dùng trong CI/Docker (xóa node_modules cũ, cài cứng theo package-lock.json)."
+    },
+    {
+      "front": "dependencies vs devDependencies",
+      "back": "dependencies cần lúc runtime; devDependencies chỉ dùng lúc build/test (Webpack, Jest, ESLint)."
+    },
+    {
+      "front": "Dockerized Artifacts",
+      "back": "Đóng gói code + runtime của bất kỳ ngôn ngữ nào thành 1 chuẩn Docker Image thống nhất."
+    },
+    {
+      "front": "Go Static Binary trong Docker",
+      "back": "CGO_ENABLED=0 GOOS=linux go build tạo binary độc lập, chạy được trên scratch / alpine (< 15MB)."
+    },
+    {
+      "front": "SPA Nginx try_files",
+      "back": "try_files $uri $uri/ /index.html; để React/Vue Router xử lý URL khi người dùng tải lại trang."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Tại sao trong pipeline CI/CD cho Node.js bạn luôn dùng `npm ci` thay vì `npm install`?",
+      "sampleAnswer": "`npm ci` đọc cứng `package-lock.json` mà không tự ý sửa đổi nó, xóa sạch `node_modules` cũ và báo lỗi ngay nếu `package.json` bị lệch với lockfile. Điều này đảm bảo bản build trên CI hoàn toàn lặp lại (reproducible) giống hệt môi trường dev."
+    },
+    {
+      "question": "Cách bạn đóng gói một ứng dụng React (Vite/Webpack) vào Docker để chạy trên Production?",
+      "sampleAnswer": "Dùng **Multi-stage Dockerfile**: Stage 1 (`node:20-alpine`) chạy `npm ci` (có đủ `devDependencies`), `npm test` và `npm run build` sinh thư mục `dist/`; Stage 2 (`nginx:alpine` hoặc `nginx-unprivileged`) chỉ copy `dist/` vào `/usr/share/nginx/html` kèm `nginx.conf` có `try_files $uri $uri/ /index.html;`."
+    },
+    {
+      "question": "Dockerized Artifacts mang lại lợi ích gì so với việc chỉ lưu `.jar` hay `.zip`?",
+      "sampleAnswer": "Mỗi ngôn ngữ trước đây cần một runtime và cách cấu hình server khác nhau. Dockerized Artifact gói cả ứng dụng lẫn đúng phiên bản runtime (JRE, Node, Python) vào một Docker Image bất biến duy nhất, giúp lưu trữ tập trung trên 1 Registry và triển khai đồng nhất trên mọi máy chủ hoặc Kubernetes."
+    }
+  ],
+  "resources": [
+    {
+      "title": "NEW Handouts: 04 - Build Tools & Package Managers (s15-31)",
+      "sourcePath": "NEW handouts + checklists/04 - Build Tools Handout.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "NEW Checklists: 04 - Build Tools Checklist",
+      "sourcePath": "NEW handouts + checklists/04 - Build Tools Checklist.pdf",
+      "resourceType": "pdf"
+    }
+  ]
+}

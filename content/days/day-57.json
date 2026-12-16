@@ -1,0 +1,582 @@
+{
+  "dayNumber": 57,
+  "moduleCode": "M15",
+  "title": "Mini-Project 1 (1/3): Kiến trúc On-Prem Multi-VM, Vagrant & Ansible Provisioning",
+  "type": "project",
+  "week": 9,
+  "durationMinutes": 270,
+  "objectives": [
+    "Thiết kế kiến trúc tổng thể Mini-Project 1: On-Prem / Multi-VM CI/CD & Artifact Platform (Vagrant + Linux + Git/GitLab + Ansible + Maven + Nexus + Docker + Jenkins)",
+    "Nắm rõ Rubric chấm điểm (100 điểm) và Checklist nghiệm thu toàn bộ Mini-Project 1",
+    "Viết `Vagrantfile` dựng cụm 3 VM (`ci-node`, `nexus-node`, `app-node`) trên Private Network kèm cấu hình SSH key",
+    "Viết Ansible `inventory.ini`, `ansible.cfg` và Role `common` + `docker` cấu hình đồng loạt cụm VM"
+  ],
+  "prerequisites": [
+    "Hoàn thành M01–M05 (Linux, Vagrant, Git, Ansible)",
+    "Hoàn thành M08–M10 (Docker, Maven/Nexus, Jenkins)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Mini-Project 1 chạy hoàn toàn **miễn phí 0 đồng** trên máy cá nhân bằng Vagrant + VirtualBox hoặc thay thế VM bằng Docker Compose.",
+  "theoryMd": "## Đề bài Mini-Project 1: On-Prem / Multi-VM CI/CD & Artifact Platform (Ngày 57–59)\n\nXây dựng một nền tảng CI/CD khép kín không phụ thuộc Public Cloud cho một ứng dụng Java Spring Boot + PostgreSQL:\n- **Ngày 57 (Phần 1 — Hạ tầng & Cấu hình):** Dựng 3 máy chủ (`ci-node`, `nexus-node`, `app-node`) bằng Vagrant + Linux hardening + Ansible Roles (`common`, `docker`, `nexus`).\n- **Ngày 58 (Phần 2 — Build & Artifact):** Cấu hình Maven `pom.xml` + `settings.xml`, Nexus Repositories (Maven Hosted + Docker Hosted), PostgreSQL và `Dockerfile` multi-stage.\n- **Ngày 59 (Phần 3 — Jenkins CI/CD & Nghiệm thu):** Thiết lập Git workflow (`[ci skip]`), Jenkinsfile Declarative hoàn chỉnh đẩy JAR + Docker image lên Nexus và tự động deploy sang `app-node`.\n\n---\n\n## Kiến trúc hệ thống Mini-Project 1\n\n```mermaid\nflowchart LR\n  Dev[Developer Git Push] --> GitLab[Git/GitLab Repo]\n  GitLab -->|Webhook| Jenkins[\"ci-node: Jenkins + Maven + Docker\"]\n  Jenkins -->|1. Deploy JAR| Nexus[\"nexus-node: Sonatype Nexus (8081/8082)\"]\n  Jenkins -->|2. Push Image| Nexus\n  Jenkins -->|3. Ansible / SSH Deploy| AppNode[\"app-node: Docker Compose + PostgreSQL\"]\n  AppNode -->|Pull Image| Nexus\n```\n\n---\n\n## Rubric chấm điểm Mini-Project 1 (Tổng 100 điểm)\n\n| Hạng mục | Tiêu chí đạt chuẩn | Điểm |\n|---|---|---|\n| **1. Hạ tầng Vagrant & Linux (Ngày 57)** | `Vagrantfile` dựng đủ 3 node Private Network (`192.168.56.11–13`), hostname, RAM hợp lý | 15 |\n| **2. Ansible Automation (Ngày 57)** | Playbook idempotent, tách Role (`common`, `docker`), dùng Ansible Vault cho mật khẩu | 20 |\n| **3. Build & Nexus Registry (Ngày 58)** | Maven `settings.xml` đẩy được artifact; Docker multi-stage build chạy non-root & đẩy lên Nexus Docker Repo | 25 |\n| **4. Jenkins CI/CD Pipeline (Ngày 59)** | `Jenkinsfile` đủ stages: Test, Dynamic Version (`[ci skip]`), Push JAR/Docker, Deploy `app-node` + Smoke Test | 25 |\n| **5. Nghiệm thu & Troubleshooting (Ngày 57–59)** | Có lệnh verify từng tầng, không hardcode secret, giải quyết được lỗi kết nối insecure registry/SSH | 15 |\n\n---\n\n## Checklist nghiệm thu Ngày 57 (Phần 1/3)\n- [ ] `Vagrantfile` khai báo đủ 3 VM với IP tĩnh `192.168.56.11` (`ci-node`), `.12` (`nexus-node`), `.13` (`app-node`).\n- [ ] `ansible all -i inventory.ini -m ping` trả về `SUCCESS` cho cả 3 host.\n- [ ] Role `common` tạo user `devops`, cài `curl/git/ufw`, bật firewall đúng port.\n- [ ] Role `docker` cài Docker Engine và thêm user `devops` vào nhóm `docker`.",
+  "walkthroughMd": "## Kiến trúc mẫu từng bước (Phần 1/3): `Vagrantfile` & Ansible Roles\n\n### Bước 1: `Vagrantfile` (3-node Topology)\n```ruby\nVagrant.configure(\"2\") do |config|\n  config.vm.box = \"ubuntu/jammy64\"\n  nodes = {\n    \"ci-node\"    => { ip: \"192.168.56.11\", mem: 2048, cpus: 2 },\n    \"nexus-node\" => { ip: \"192.168.56.12\", mem: 2048, cpus: 2 },\n    \"app-node\"   => { ip: \"192.168.56.13\", mem: 1024, cpus: 1 }\n  }\n  nodes.each do |name, cfg|\n    config.vm.define name do |node|\n      node.vm.hostname = name\n      node.vm.network \"private_network\", ip: cfg[:ip]\n      node.vm.provider \"virtualbox\" do |vb|\n        vb.memory = cfg[:mem]\n        vb.cpus   = cfg[:cpus]\n      end\n    end\n  end\nend\n```\n\n### Bước 2: `inventory.ini` & `ansible.cfg`\n```ini\n[ci]\nci-node ansible_host=192.168.56.11\n\n[nexus]\nnexus-node ansible_host=192.168.56.12\n\n[app]\napp-node ansible_host=192.168.56.13\n\n[all:vars]\nansible_user=vagrant\nansible_ssh_private_key_file=~/.vagrant.d/insecure_private_key\n```",
+  "summaryMd": "- Đã thiết kế kiến trúc tổng thể **Mini-Project 1**, Rubric 100 điểm và hoàn thành tầng Hạ tầng + Cấu hình OS/Docker bằng **Vagrant + Ansible Roles**.\n- Chuẩn bị sẵn 3 node (`ci-node`, `nexus-node`, `app-node`) giao tiếp qua Private Network `192.168.56.0/24`.",
+  "nextDayNoteMd": "Ngày mai (Ngày 58 — Phần 2/3), chúng ta cấu hình **Maven, Sonatype Nexus (Maven + Docker Hosted Repo), PostgreSQL và `Dockerfile` multi-stage** (kèm chạy kiểm chứng trên Docker Compose!).",
+  "lab": {
+    "title": "Lab MP1-01: Hoàn thiện Vagrantfile + Ansible Playbook (`site.yml`) cấu hình 3 Node",
+    "objectiveMd": "Viết đầy đủ bộ file hạ tầng Phần 1/3 của Mini-Project 1 gồm `Vagrantfile`, `ansible.cfg`, `inventory.ini`, `site.yml` và Role `docker` (kèm cấu hình `/etc/docker/daemon.json` cho Nexus HTTP Registry nội bộ).",
+    "requirementsMd": "1. Viết `Vagrantfile` tạo 3 VM (`ci-node`, `nexus-node`, `app-node`).\n2. Viết `roles/docker/tasks/main.yml` cài `docker.io`, `docker-compose-v2`, cấu hình `insecure-registries: [\"192.168.56.12:8082\"]` trong `/etc/docker/daemon.json` kèm handler `Restart docker`.\n3. Viết `site.yml` áp dụng role `common` cho `all`, role `docker` cho `ci` và `app`.",
+    "verifyMd": "- `vagrant status` hiển thị 3 VM `running` (nếu chạy VirtualBox).\n- `ansible-playbook -i inventory.ini site.yml --syntax-check` không lỗi.",
+    "solutionMd": "```yaml\n# roles/docker/tasks/main.yml\n---\n- name: Install Docker packages\n  apt:\n    name: [docker.io, docker-compose-v2]\n    state: present\n    update_cache: yes\n\n- name: Configure Docker insecure-registries for internal Nexus\n  copy:\n    dest: /etc/docker/daemon.json\n    content: |\n      {\n        \"insecure-registries\": [\"192.168.56.12:8082\"]\n      }\n  notify: Restart docker\n\n- name: Ensure devops user in docker group\n  user:\n    name: devops\n    groups: docker\n    append: yes\n\n# roles/docker/handlers/main.yml\n---\n- name: Restart docker\n  systemd:\n    name: docker\n    state: restarted\n    enabled: yes\n\n# site.yml\n---\n- hosts: all\n  become: yes\n  roles:\n    - common\n\n- hosts: ci,app\n  become: yes\n  roles:\n    - docker\n```",
+    "isVerified": false
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Viết `ansible.cfg` tối ưu cho cụm Multi-VM Lab",
+      "promptMd": "Viết file `ansible.cfg` đặt mặc định `inventory = ./inventory.ini`, tắt `host_key_checking = False`, đặt `roles_path = ./roles` và bật `pipelining = True`.",
+      "criteria": [
+        "Đúng section `[defaults]` và `[ssh_connection]`."
+      ],
+      "hint1": "`pipelining = True` nằm trong `[ssh_connection]`.",
+      "hint2": "Bật `host_key_checking = False` giúp SSH lần đầu tới các VM Vagrant mới không bị hỏi `yes/no`.",
+      "solutionMd": "```ini\n[defaults]\ninventory = ./inventory.ini\nhost_key_checking = False\nroles_path = ./roles\nretry_files_enabled = False\n\n[ssh_connection]\npipelining = True\n```",
+      "explanationMd": "Cấu hình `ansible.cfg` tại thư mục dự án giúp rút gọn lệnh thành `ansible-playbook site.yml` và tăng tốc độ chạy SSH qua `pipelining`.",
+      "verifyMd": "Chạy `ansible --version` trong thư mục dự án thấy `config file = .../ansible.cfg`.",
+      "pitfallsMd": "Đặt `pipelining = True` trong `[defaults]` thay vì `[ssh_connection]` (sẽ bị bỏ qua).",
+      "alternativeMd": "Dùng biến môi trường `ANSIBLE_CONFIG=./ansible.cfg`.",
+      "extensionMd": "Thêm `forks = 10` để chạy song song nhiều host hơn.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Viết Task Ansible cấu hình `/etc/hosts` cho 3 Node tự động",
+      "promptMd": "Để `ci-node` và `app-node` gọi Nexus bằng tên miền nội bộ `nexus.internal` (thay vì nhớ IP `192.168.56.12`), viết task Ansible dùng `ansible.builtin.lineinfile` (hoặc `blockinfile`) thêm ánh xạ `192.168.56.11 ci.internal`, `192.168.56.12 nexus.internal`, `192.168.56.13 app.internal` vào `/etc/hosts` trên tất cả các node.",
+      "criteria": [
+        "Dùng `blockinfile` hoặc `lineinfile` với `loop` đảm bảo idempotent."
+      ],
+      "hint1": "`blockinfile` rất gọn khi muốn ghi cả khối 3 dòng vào `/etc/hosts`.",
+      "hint2": "Đặt `marker: \"# {mark} ANSIBLE MANAGED HOSTS\"` để không ghi đè dữ liệu khác trong `/etc/hosts`.",
+      "solutionMd": "```yaml\n- name: Populate /etc/hosts for internal cluster\n  ansible.builtin.blockinfile:\n    path: /etc/hosts\n    marker: \"# {mark} ANSIBLE MANAGED CLUSTER HOSTS\"\n    block: |\n      192.168.56.11 ci.internal\n      192.168.56.12 nexus.internal\n      192.168.56.13 app.internal\n```",
+      "explanationMd": "`blockinfile` đảm bảo chạy lại playbook 10 lần cũng không nhân bản các dòng trong `/etc/hosts`.",
+      "verifyMd": "`ansible all -m shell -a \"getent hosts nexus.internal\"` trả về `192.168.56.12`.",
+      "pitfallsMd": "Dùng module `copy` ghi đè toàn bộ `/etc/hosts` làm mất dòng `127.0.0.1 localhost`!",
+      "alternativeMd": "Dùng `template` kết hợp biến `hostvars` tự động sinh từ `inventory.ini`.",
+      "extensionMd": "Dùng `ansible.builtin.wait_for` kiểm tra `nexus.internal:8081` sau khi cấu hình.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Hardening SSH & UFW Firewall trong Role `common`",
+      "promptMd": "Viết các task trong `roles/common/tasks/main.yml` để: (1) tạo user `devops` với SSH public key từ `~/.ssh/id_ed25519.pub`, (2) tắt đăng nhập SSH bằng `root` và tắt `PasswordAuthentication` trong `/etc/ssh/sshd_config` (có Handler `Restart ssh`), (3) bật `ufw` chỉ cho phép port `22`.",
+      "criteria": [
+        "Dùng `user`, `authorized_key`, `lineinfile`, `ufw`.",
+        "Mở port 22 trước khi `ufw: state=enabled`."
+      ],
+      "hint1": "Đừng quên `validate: '/usr/sbin/sshd -t -f %s'` trong `lineinfile` sửa `sshd_config` để không làm hỏng SSH daemon!",
+      "hint2": "Chú ý user `vagrant` vẫn cần SSH key để Ansible kết nối tiếp.",
+      "solutionMd": "```yaml\n- name: Create devops user\n  user:\n    name: devops\n    shell: /bin/bash\n    create_home: yes\n\n- name: Add SSH key for devops\n  authorized_key:\n    user: devops\n    key: \"{{ lookup('file', '~/.ssh/id_ed25519.pub') }}\"\n\n- name: Disable root SSH login\n  lineinfile:\n    path: /etc/ssh/sshd_config\n    regexp: '^#?PermitRootLogin'\n    line: 'PermitRootLogin no'\n    validate: '/usr/sbin/sshd -t -f %s'\n  notify: Restart ssh\n\n- name: Allow SSH in UFW and enable\n  ufw:\n    rule: allow\n    port: \"22\"\n    proto: tcp\n- name: Enable UFW default deny\n  ufw:\n    state: enabled\n    policy: deny\n```",
+      "explanationMd": "Tích hợp hardening Linux (M02) tự động hóa bằng Ansible (M05) ngay khi dựng VM (M03).",
+      "verifyMd": "`sudo ufw status` hiển thị `22/tcp ALLOW`; thử SSH bằng `root` bị từ chối.",
+      "pitfallsMd": "Tắt `PasswordAuthentication` trước khi đẩy SSH key sang máy đích → mất quyền truy cập hoàn toàn!",
+      "alternativeMd": "Dùng `community.general.ufw` với danh sách port truyền qua `host_vars` theo từng vai trò node (`nexus` mở `8081,8082`; `ci` mở `8080`; `app` mở `80,443`).",
+      "extensionMd": "Thêm `devops ALL=(ALL) NOPASSWD: /usr/bin/docker` vào `/etc/sudoers.d/devops` nếu cần.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Dùng `host_vars` mở Firewall UFW đúng Port cho từng Node",
+      "promptMd": "Viết 3 file `host_vars/ci-node.yml`, `host_vars/nexus-node.yml`, `host_vars/app-node.yml` khai báo biến `allowed_ports` riêng cho từng máy (`ci`: `22, 8080`; `nexus`: `22, 8081, 8082`; `app`: `22, 80, 443, 8080`) và viết 1 task Ansible duy nhất dùng `loop: \"{{ allowed_ports }}\"` để mở port.",
+      "criteria": [
+        "Tách đúng biến theo `host_vars/<hostname>.yml`.",
+        "Dùng `loop: \"{{ allowed_ports }}\"`."
+      ],
+      "hint1": "Tên file trong `host_vars/` phải khớp chính xác với tên host trong `inventory.ini`.",
+      "hint2": "Đặt giá trị mặc định `allowed_ports: [22]` trong `group_vars/all.yml` để tránh lỗi undefined.",
+      "solutionMd": "```yaml\n# host_vars/ci-node.yml\nallowed_ports: [22, 8080]\n# host_vars/nexus-node.yml\nallowed_ports: [22, 8081, 8082]\n# host_vars/app-node.yml\nallowed_ports: [22, 80, 443, 8080]\n\n# Task trong role common:\n- name: Allow required TCP ports per host\n  community.general.ufw:\n    rule: allow\n    port: \"{{ item }}\"\n    proto: tcp\n  loop: \"{{ allowed_ports | default([22]) }}\"\n```",
+      "explanationMd": "Tách dữ liệu (`host_vars`) khỏi logic (`roles`) giúp viết một Role duy nhất cấu hình chính xác bề mặt mạng cho cả 3 loại server.",
+      "verifyMd": "Trên `nexus-node`, `ufw status` chỉ mở `22, 8081, 8082`, không mở thừa port `8080` của Jenkins.",
+      "pitfallsMd": "Quên `| default([22])` khiến nếu có node mới chưa tạo `host_vars`, Ansible sẽ báo lỗi thiếu biến hoặc khóa mất port 22.",
+      "alternativeMd": "Gom theo `group_vars/nexus.yml` nếu sau này có nhiều node Nexus.",
+      "extensionMd": "Chỉ mở port `8082` trên `nexus-node` từ dải mạng nội bộ `192.168.56.0/24`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Bảo mật mật khẩu Nexus & DB bằng Ansible Vault",
+      "promptMd": "Mini-Project 1 cần lưu mật khẩu `nexus_admin_pass` và `pg_db_pass` trong `group_vars/all/vault.yml`. Viết các lệnh tạo/mã hóa file này bằng `ansible-vault`, và viết lệnh chạy `ansible-playbook` truyền mật khẩu vault qua file `--vault-password-file` (dùng trong CI).",
+      "criteria": [
+        "Dùng `ansible-vault create` hoặc `encrypt`.",
+        "Không để lộ file vault password vào Git."
+      ],
+      "hint1": "Thêm `.vault_pass` vào `.gitignore` ngay lập tức.",
+      "hint2": "Có thể đặt `vault_password_file = .vault_pass` trong `ansible.cfg` ở môi trường local.",
+      "solutionMd": "```bash\nansible-vault create group_vars/all/vault.yml\n# Nhap: vault_nexus_admin_pass: NexusPass123!\n#       vault_pg_db_pass: PgPass123!\n\nchmod 600 ~/.ansible_vault_pass\nansible-playbook site.yml --vault-password-file ~/.ansible_vault_pass\n```",
+      "explanationMd": "Ansible Vault mã hóa AES-256 giúp commit file cấu hình biến lên Git an toàn mà không lộ mật khẩu.",
+      "verifyMd": "`head -n 1 group_vars/all/vault.yml` bắt đầu bằng `$ANSIBLE_VAULT;1.1;AES256`.",
+      "pitfallsMd": "Commit luôn file `.vault_pass` lên cùng Git repository với `vault.yml`!",
+      "alternativeMd": "Dùng `ansible-vault encrypt_string` để mã hóa từng chuỗi riêng lẻ trong file YAML bình thường (dễ diff khi review PR).",
+      "extensionMd": "Thử đổi mật khẩu mã hóa bằng `ansible-vault rekey group_vars/all/vault.yml`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Viết Role `nexus` triển khai Sonatype Nexus 3 trên `nexus-node`",
+      "promptMd": "Viết `roles/nexus/tasks/main.yml` chạy trên `nexus-node` để: (1) tạo thư mục `/opt/nexus-data` với quyền `chown 200:200` (UID mặc định của container `sonatype/nexus3`), (2) chạy container `sonatype/nexus3:3.70.1` bằng Docker Compose hoặc `community.docker.docker_container` mở port `8081` (Web/Maven) và `8082` (Docker Registry).",
+      "criteria": [
+        "Set đúng owner UID `200` cho `/opt/nexus-data`.",
+        "Mở cả port `8081` và `8082`."
+      ],
+      "hint1": "Container `sonatype/nexus3` chạy dưới UID `200` (`nexus`); nếu host tạo thư mục bằng `root` (UID 0), Nexus sẽ báo `Permission denied` không khởi động được!",
+      "hint2": "Dùng `wait_for` kiểm tra port `8081` sẵn sàng (Nexus thường mất 60–90s để boot lần đầu).",
+      "solutionMd": "```yaml\n- name: Create nexus data directory with UID 200\n  file:\n    path: /opt/nexus-data\n    state: directory\n    owner: \"200\"\n    group: \"200\"\n    mode: \"0755\"\n\n- name: Run Sonatype Nexus 3 container\n  community.docker.docker_container:\n    name: nexus\n    image: sonatype/nexus3:3.70.1\n    restart_policy: unless-stopped\n    ports:\n      - \"8081:8081\"\n      - \"8082:8082\"\n    volumes:\n      - /opt/nexus-data:/nexus-data\n```",
+      "explanationMd": "UID `200` cho `/nexus-data` là lỗi kinh điển nhất khi dựng Nexus bằng Docker; tự động hóa bằng Ansible giúp không bao giờ quên.",
+      "verifyMd": "`curl -I http://192.168.56.12:8081` trả về `HTTP/1.1 200 OK`.",
+      "pitfallsMd": "Quên mở thêm port `8082` khi chạy container Nexus → về sau tạo Docker Hosted Repo trên port `8082` sẽ không kết nối được từ bên ngoài!",
+      "alternativeMd": "Dùng file `docker-compose.yml` template và module `community.docker.docker_compose_v2`.",
+      "extensionMd": "Thêm task đọc mật khẩu khởi tạo tại `/opt/nexus-data/admin.password` sau khi container boot.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế Jinja2 Template `/etc/docker/daemon.json.j2` động cho Nexus Registry",
+      "promptMd": "Thay vì hardcode IP `192.168.56.12:8082` trong `daemon.json`, hãy viết template `roles/docker/templates/daemon.json.j2` sử dụng biến danh sách `docker_insecure_registries` và cấu hình log rotation (`max-size: 10m`, `max-file: 3`), rồi dùng module `template` áp dụng lên `ci-node` và `app-node`.",
+      "criteria": [
+        "Render JSON hợp lệ bằng `to_nice_json` hoặc Jinja2 loop.",
+        "Có `log-driver` và `log-opts` chống đầy ổ cứng VM."
+      ],
+      "hint1": "Dùng `{{ docker_insecure_registries | to_json }}` trong Jinja2 xuất ra mảng JSON chuẩn không bao giờ thừa dấu phẩy!",
+      "hint2": "Bật `validate` bằng `python3 -m json.tool %s` để kiểm tra JSON trước khi ghi đè.",
+      "solutionMd": "```json\n{\n  \"insecure-registries\": {{ docker_insecure_registries | default([]) | to_json }},\n  \"log-driver\": \"json-file\",\n  \"log-opts\": {\n    \"max-size\": \"10m\",\n    \"max-file\": \"3\"\n  }\n}\n```\n```yaml\n- name: Deploy Docker daemon.json from template\n  template:\n    src: daemon.json.j2\n    dest: /etc/docker/daemon.json\n    validate: \"python3 -m json.tool %s\"\n  notify: Restart docker\n```",
+      "explanationMd": "`to_json` + `log-opts` vừa đảm bảo JSON luôn hợp lệ vừa ngăn log container làm đầy ổ cứng của VM.",
+      "verifyMd": "Kiểm tra `docker info | grep -A 3 'Insecure Registries'` trên `ci-node` hiển thị `192.168.56.12:8082`.",
+      "pitfallsMd": "Tự nối chuỗi Jinja2 có dấu phẩy cuối mảng (`[\"a\",]`) làm Docker daemon crash không khởi động được!",
+      "alternativeMd": "Cài đặt Nginx/Caddy Reverse Proxy + TLS Self-signed trước Nexus để không phải dùng `insecure-registries`.",
+      "extensionMd": "Thêm `default-address-pools` nếu dải mạng Docker `172.17.0.0/16` trùng với mạng công ty.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Thiết lập GitLab CE (hoặc Gitea) nhẹ cho On-Prem Git Server",
+      "promptMd": "Trong `Vagrantfile` 2GB RAM, GitLab CE có thể hơi nặng; nếu cần một Git server nhẹ tương đương hoặc GitLab CE với tuning RAM, hãy viết `docker-compose.yml` cho **Gitea** (nhẹ ~200MB RAM) hoặc **GitLab CE** (có giới hạn `puma['worker_processes'] = 2` nếu chạy VM >= 4GB RAM) và giải thích cách chọn phù hợp với cấu hình máy cá nhân.",
+      "criteria": [
+        "Viết đúng `docker-compose.yml` với named volumes bền vững.",
+        "Nêu rõ trade-off RAM giữa GitLab CE (tối thiểu 4GB RAM) và Gitea (~200MB RAM)."
+      ],
+      "hint1": "GitLab CE yêu cầu tối thiểu 4GB RAM; máy cá nhân 8–16GB RAM chạy 3 VM thì dùng Gitea sẽ rất mượt và vẫn hỗ trợ Webhook cho Jenkins!",
+      "hint2": "Gitea mở port `3000` (HTTP) và `2222` (SSH).",
+      "solutionMd": "```yaml\nservices:\n  gitea:\n    image: gitea/gitea:1.22-rootless\n    container_name: git-server\n    restart: unless-stopped\n    ports:\n      - \"3000:3000\"\n      - \"2222:2222\"\n    volumes:\n      - gitea_data:/var/lib/gitea\n      - gitea_config:/etc/gitea\nvolumes:\n  gitea_data:\n  gitea_config:\n```\n- **Khuyến nghị:** Máy >= 16GB RAM dùng GitLab CE (như Lesson 7); máy 8GB RAM dùng Gitea để dành RAM cho Nexus (2GB) và Jenkins (1.5GB) — cả hai đều hỗ trợ Webhook và Git HTTP/SSH giống nhau.",
+      "explanationMd": "Biết chọn công cụ phù hợp với tài nguyên phần cứng thực tế là kỹ năng quan trọng khi dựng môi trường On-Prem Lab.",
+      "verifyMd": "`docker compose config` hợp lệ; truy cập `http://localhost:3000` cài đặt được repo.",
+      "pitfallsMd": "Cố nhét GitLab CE vào VM 1GB RAM dẫn đến OOMKill liên tục và treo cả máy host.",
+      "alternativeMd": "Dùng GitHub/GitLab.com cloud repo kết hợp ngrok/smee.io nếu không muốn tự host Git server.",
+      "extensionMd": "Cấu hình Webhook trong Gitea/GitLab trỏ tới `http://192.168.56.11:8080/github-webhook/` (hoặc `/gitea-webhook/post`).",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: `vagrant up` tạo 3 VM xong nhưng `ansible all -m ping` báo `UNREACHABLE: Permission denied`",
+      "promptMd": "Sau khi chạy `vagrant up`, bạn chạy `ansible all -i inventory.ini -m ping` và gặp lỗi:\n`ci-node | UNREACHABLE! => {\"msg\": \"Failed to connect to the host via ssh: vagrant@192.168.56.11: Permission denied (publickey).\"}`.\nTìm 2 nguyên nhân phổ biến nhất với Vagrant và cách sửa.",
+      "criteria": [
+        "Kiểm tra đúng đường dẫn private key riêng của từng VM trong `.vagrant/machines/<name>/virtualbox/private_key`.",
+        "Kiểm tra `vagrant ssh-config`."
+      ],
+      "hint1": "Từ Vagrant 1.7+, mỗi VM tự sinh một private key riêng thay vì dùng chung `~/.vagrant.d/insecure_private_key`!",
+      "hint2": "Chạy `vagrant ssh-config` để xem chính xác `IdentityFile` của từng node.",
+      "solutionMd": "**Nguyên nhân:**\n1. Vagrant mặc định thay `insecure_private_key` bằng một key riêng cho từng VM nằm tại `.vagrant/machines/<vm_name>/virtualbox/private_key`.\n2. Hoặc file private key trên WSL/Linux đang có quyền quá rộng (`0644` thay vì `0600`/`0400`).\n\n**Cách sửa:**\nCập nhật `inventory.ini` trỏ đúng key của từng VM (hoặc dùng chính inventory tự sinh của Vagrant tại `.vagrant/provisioners/ansible/inventory/vagrant_ansible_inventory`):\n```ini\nci-node    ansible_host=192.168.56.11 ansible_ssh_private_key_file=.vagrant/machines/ci-node/virtualbox/private_key\nnexus-node ansible_host=192.168.56.12 ansible_ssh_private_key_file=.vagrant/machines/nexus-node/virtualbox/private_key\napp-node   ansible_host=192.168.56.13 ansible_ssh_private_key_file=.vagrant/machines/app-node/virtualbox/private_key\n```",
+      "explanationMd": "Biết vị trí private key của từng VM Vagrant giúp kết nối Ansible mượt mà không cần cấu hình lại SSH tay.",
+      "verifyMd": "`ansible all -i inventory.ini -m ping` trả về `\"ping\": \"pong\"` cho cả 3 node.",
+      "pitfallsMd": "Chạy Vagrant trên Windows nhưng chạy Ansible từ WSL2 mà để key nằm trên ổ `C:` (WSL2 mount ổ C quyền `0777` khiến SSH từ chối key!).",
+      "alternativeMd": "Dùng Vagrant `ansible` provisioner ngay trong `Vagrantfile` để Vagrant tự sinh inventory và chạy playbook.",
+      "extensionMd": "Copy key vào thư mục WSL (`~/.ssh/`) và `chmod 400` nếu dùng WSL2.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Container Nexus trên `nexus-node` vừa khởi động đã thoát (`Permission denied: /nexus-data/log`)",
+      "promptMd": "Ansible vừa chạy container `sonatype/nexus3`, nhưng `docker ps` không thấy đâu, `docker logs nexus` báo:\n`mkdir: cannot create directory '/nexus-data/log': Permission denied`\nGiải thích nguyên nhân và viết lệnh sửa.",
+      "criteria": [
+        "Xác định đúng lỗi lệch UID `200` trên thư mục host `/opt/nexus-data`."
+      ],
+      "hint1": "Tiến trình Java bên trong image `sonatype/nexus3` chạy với user `nexus` có UID = `200`, GID = `200`.",
+      "hint2": "Chạy `chown -R 200:200 /opt/nexus-data` trên host.",
+      "solutionMd": "**Nguyên nhân:** Thư mục `/opt/nexus-data` trên host do `root` (UID `0`) tạo nên user `nexus` (UID `200`) bên trong container không có quyền ghi vào volume mount `/nexus-data`.\n\n**Cách sửa:**\n```bash\nsudo chown -R 200:200 /opt/nexus-data\ndocker restart nexus\n```",
+      "explanationMd": "Bind mount thư mục host vào container non-root luôn đòi hỏi UID trên host khớp với UID user bên trong container (hoặc dùng Docker Named Volume để Docker tự quản quyền).",
+      "verifyMd": "`docker logs -f nexus` in ra `Started Sonatype Nexus OSS`.",
+      "pitfallsMd": "Chạy `chmod -R 777 /opt/nexus-data` (kém bảo mật) thay vì `chown -R 200:200`.",
+      "alternativeMd": "Dùng Docker Named Volume (`nexus_data:/nexus-data`) thay cho bind mount `/opt/nexus-data`.",
+      "extensionMd": "Kiểm tra UID user của bất kỳ image nào bằng `docker run --rm --entrypoint id sonatype/nexus3:3.70.1`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Máy cá nhân chỉ có 8GB RAM, không chạy nổi 3 VM VirtualBox cùng lúc",
+      "promptMd": "Học viên dùng laptop 8GB RAM muốn thực hành đầy đủ Mini-Project 1 (Git + Jenkins + Maven + Nexus + Docker + PostgreSQL + App), nhưng bật 3 VM Vagrant 5GB RAM làm máy treo cứng. Bạn đề xuất phương án chuyển đổi sang kiến trúc giả lập bằng Docker Compose (nhưng vẫn giữ nguyên tư duy tách node) như thế nào?",
+      "criteria": [
+        "Đề xuất thay 3 VM bằng 1 Docker Compose network mô phỏng (`ci-net`) gồm các service `gitea`, `jenkins`, `nexus`, `postgres`, `app`.",
+        "Giới hạn RAM container bằng `mem_limit` hoặc `JAVA_OPTS`."
+      ],
+      "hint1": "Thay vì tốn 3× OS Linux (~1.5GB RAM mỗi kernel VM), chạy tất cả trên chung 1 Docker Engine Linux chỉ tốn ~2.5GB RAM tổng cộng!",
+      "hint2": "Có thể giữ 1 container Ubuntu có SSHD nếu muốn test chạy `ansible-playbook` thật.",
+      "solutionMd": "**Giải pháp tối ưu RAM (8GB Laptop):**\n1. Thay 3 VM Vagrant bằng **1 file `docker-compose.mp1.yml`** trên cùng Docker bridge network `mp1-net`:\n   - `jenkins` (giới hạn `JAVA_OPTS=-Xmx512m`)\n   - `nexus` (`INSTALL4J_ADD_VM_PARAMS=-Xms512m -Xmx768m -XX:MaxDirectMemorySize=512m`)\n   - `postgres` (~100MB RAM)\n   - `gitea` (~200MB RAM)\n   - `target-ubuntu` (container Ubuntu bật `sshd` nếu muốn chạy thật `ansible-playbook` ở Ngày 57!)\n2. Toàn bộ cấu hình Maven `settings.xml`, Nexus Docker repo, `Jenkinsfile`, và deploy vẫn giữ nguyên 100% logic giống hệt mô hình 3 VM thật.",
+      "explanationMd": "Biết linh hoạt chuyển đổi giữa Multi-VM (Vagrant) và Multi-Container (Docker Compose) giúp hoàn thành dự án mượt mà trên mọi cấu hình phần cứng.",
+      "verifyMd": "`docker stats` cho thấy tổng RAM stack < 2.5GB.",
+      "pitfallsMd": "Chạy Nexus mặc định không giới hạn `MaxDirectMemorySize` trên máy 8GB RAM (Nexus mặc định đòi 2.7GB RAM!).",
+      "alternativeMd": "Chỉ bật lần lượt từng cặp service (Nexus + Jenkins lúc build, sau đó tắt bớt nếu cần).",
+      "extensionMd": "Áp dụng cách này để chạy kiểm chứng Phần 2 và Phần 3 của Mini-Project 1 ngay ở Ngày 58–59.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project 1 (Checkpoint Ngày 57): Kiểm tra cú pháp & đóng gói Playbook Cấu hình Multi-Node",
+      "promptMd": "Tổng hợp thành một cây thư mục Ansible hoàn chỉnh cho Mini-Project 1 (`ansible.cfg`, `inventory.ini`, `group_vars/all.yml`, `roles/common/tasks/main.yml`, `roles/docker/tasks/main.yml`, `site.yml`), đồng thời viết 1 script Bash `check_mp1_infra.sh` kiểm tra tất cả file cần thiết tồn tại và chạy `ansible-playbook --syntax-check` (qua Docker image Ansible nếu máy chưa cài Ansible).",
+      "criteria": [
+        "Cấu trúc thư mục Ansible Role chuẩn.",
+        "Script kiểm tra đủ file và syntax."
+      ],
+      "hint1": "Dùng `test -f` kiểm tra từng file cốt lõi.",
+      "hint2": "Tách rõ `roles/common` và `roles/docker`.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nfor f in Vagrantfile ansible.cfg inventory.ini site.yml roles/common/tasks/main.yml roles/docker/tasks/main.yml; do\n  test -f \"$f\" || { echo \"MISSING: $f\"; exit 1; }\ndone\necho \"All Mini-Project 1 Infra files present!\"\n\nif command -v ansible-playbook >/dev/null 2>&1; then\n  ansible-playbook -i inventory.ini site.yml --syntax-check\nelse\n  echo \"Ansible not installed locally; skip syntax-check or run via Docker.\"\nfi\n```",
+      "explanationMd": "Kiểm tra cấu trúc và cú pháp sớm ngay cuối Ngày 57 giúp Ngày 58–59 triển khai build & CI/CD trơn tru.",
+      "verifyMd": "Chạy `bash check_mp1_infra.sh` in ra `All Mini-Project 1 Infra files present!`.",
+      "pitfallsMd": "Đặt sai tên thư mục `tasks/main.yaml` vs `main.yml` hoặc thiếu thư mục `handlers/`.",
+      "alternativeMd": "Dùng `ansible-lint` trong container để kiểm tra chuẩn best practices.",
+      "extensionMd": "Tích hợp `check_mp1_infra.sh` vào Git pre-commit hook.",
+      "isSupplement": true,
+      "isVerified": false
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao trong Mini-Project 1 ta tách thành 3 node (`ci-node`, `nexus-node`, `app-node`) thay vì cài Jenkins, Nexus, PostgreSQL và App lên chung 1 máy?",
+      "suggestedAnswerMd": "1. **Cô lập tài nguyên & lỗi:** Jenkins build nặng CPU/RAM hoặc đầy disk không làm chết ứng dụng Production trên `app-node`.\n2. **Bảo mật:** `app-node` không cần chứa source code hay công cụ build/credentials của CI.\n3. **Mô phỏng thực tế doanh nghiệp:** Tách biệt Build Server, Artifact Registry và Runtime Server."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Tại sao cần cấu hình `/etc/docker/daemon.json` (`insecure-registries`) bằng Ansible ngay từ bước dựng hạ tầng?",
+      "suggestedAnswerMd": "Nếu cấu hình tay trên `ci-node` rồi quên cấu hình trên `app-node`, sau này Jenkins push image lên Nexus được nhưng `app-node` sẽ lỗi `http: server gave HTTP response to HTTPS client` khi pull về. Tự động hóa bằng Ansible đảm bảo mọi node đều đồng nhất."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Khi dựng dự án tích hợp nhiều công cụ (Vagrant + Ansible + Nexus + Jenkins), bạn nên kiểm thử theo cách nào để không bị ngợp bởi lỗi chồng chéo?",
+      "suggestedAnswerMd": "Áp dụng nguyên tắc **Verify từng tầng (Bottom-up)**: Hạ tầng VM/Network thông trước → Ansible SSH/Docker OK → Nexus/Maven build tay chạy được → cuối cùng mới viết `Jenkinsfile` tự động hóa toàn bộ."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong `Vagrantfile`, cấu hình nào tạo mạng nội bộ riêng cho phép 3 VM (`ci-node`, `nexus-node`, `app-node`) giao tiếp với nhau bằng IP tĩnh `192.168.56.11–13`?",
+      "payload": {
+        "options": [
+          "config.vm.network \"public_network\"",
+          "node.vm.network \"private_network\", ip: \"192.168.56.11\"",
+          "config.vm.synced_folder",
+          "vb.nat_network"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`private_network` (Host-Only Network) gán IP tĩnh nội bộ để các VM và máy host nói chuyện trực tiếp với nhau.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Vì sao container `sonatype/nexus3` thường bị lỗi `Permission denied` khi mount thư mục `/opt/nexus-data` mới tạo trên host?",
+      "payload": {
+        "options": [
+          "Vì Nexus cần quyền root",
+          "Vì tiến trình trong container chạy dưới UID `200`, không có quyền ghi vào thư mục do `root` (UID 0) sở hữu trên host",
+          "Vì Docker không hỗ trợ bind mount",
+          "Vì thiếu Java"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Phải chạy `chown -R 200:200 /opt/nexus-data` trên host (hoặc dùng Named Volume).",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Khi thêm trường `insecure-registries` vào `/etc/docker/daemon.json`, bạn chỉ cần thêm trên máy `ci-node` (nơi push image), không cần thêm trên `app-node` (nơi pull image).",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Mọi máy có Docker daemon giao tiếp với HTTP Registry nội bộ (cả push từ `ci-node` lẫn pull từ `app-node`) đều phải cấu hình `insecure-registries` và restart Docker.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong Ansible, module nào tốt nhất để thêm một khối cấu hình nhiều dòng (như danh sách IP `ci.internal`, `nexus.internal`, `app.internal`) vào cuối `/etc/hosts` mà vẫn giữ tính idempotent?",
+      "payload": {
+        "options": ["copy", "blockinfile", "shell: echo >>", "replace"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`blockinfile` quản lý khối nội dung được đánh dấu bằng comment `# BEGIN/END ANSIBLE MANAGED BLOCK`, không ghi đè file và không bị lặp dòng.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `ansible.cfg`, mục đích của `host_key_checking = False` khi làm việc với các VM Vagrant mới tạo là gì?",
+      "payload": {
+        "options": [
+          "Tắt mã hóa SSH",
+          "Bỏ qua bước hỏi xác nhận SSH host fingerprint lần đầu kết nối để playbook không bị treo/fail",
+          "Cho phép đăng nhập không cần key và không cần password",
+          "Tăng RAM cho VM"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Giúp Ansible tự động kết nối tới các VM mới cấp phát chưa có trong `~/.ssh/known_hosts`.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi sửa `/etc/ssh/sshd_config` bằng Ansible `lineinfile`, tham số nào giúp kiểm tra cú pháp file config trước khi lưu để tránh làm chết SSH server?",
+      "payload": {
+        "options": [
+          "check: true",
+          "validate: '/usr/sbin/sshd -t -f %s'",
+          "verify_ssh: yes",
+          "dry_run: true"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`validate` chạy lệnh kiểm tra trên file tạm `%s` trước khi ghi đè file thật.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong `Vagrant` 2.x, private key mặc định của từng VM trong cụm Multi-VM được lưu ở đâu?",
+      "payload": {
+        "options": [
+          "/etc/vagrant/key",
+          ".vagrant/machines/<vm_name>/virtualbox/private_key",
+          "~/.ssh/id_rsa",
+          "/tmp/vagrant.pem"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Có thể xem nhanh bằng lệnh `vagrant ssh-config`.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Khi thiết kế cấu trúc Ansible cho Mini-Project 1, những lợi ích của việc dùng `host_vars/` và `ansible-vault` là gì?",
+      "payload": {
+        "options": [
+          "Tái sử dụng chung 1 Role `common`/`ufw` cho cả 3 server với danh sách port khác nhau",
+          "Mã hóa AES-256 các mật khẩu DB/Nexus trước khi lưu lên Git",
+          "Thay thế hoàn toàn nhu cầu cài đặt Docker",
+          "Giúp `site.yml` gọn gàng, tách biệt dữ liệu và logic"
+        ],
+        "correctIndices": [0, 1, 3]
+      },
+      "explanationMd": "`host_vars` tách cấu hình theo từng host và `ansible-vault` bảo vệ secret trên Git.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trong Ansible, để chỉ khởi động lại dịch vụ `docker` KHI VÀ CHỈ KHI task sửa `/etc/docker/daemon.json` thực sự có thay đổi (`changed`), ta dùng từ khóa `______: Restart docker` nối với `handlers`.",
+      "payload": {
+        "acceptedAnswers": ["notify"]
+      },
+      "explanationMd": "`notify` kích hoạt Handler tương ứng ở cuối play nếu task có trạng thái `changed`.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Nếu bạn thêm user `devops` vào nhóm `docker` bằng Ansible, vì sao bạn vẫn có thể gặp lỗi `permission denied` với `/var/run/docker.sock` nếu thử chạy lệnh `docker ps` trong một phiên SSH cũ đang mở sẵn?",
+      "payload": {
+        "options": [
+          "Vì Ansible không thêm được user vào nhóm",
+          "Vì nhóm mới chỉ có hiệu lực sau khi user đăng nhập lại phiên SSH mới (hoặc chạy `newgrp docker`)",
+          "Vì phải cài lại Docker",
+          "Vì thiếu `ufw allow docker`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Phiên đăng nhập Linux chỉ nạp danh sách group lúc login; các task Ansible mới mở kết nối SSH mới sẽ nhận ngay group mới.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong `roles/docker/templates/daemon.json.j2`, bộ lọc Jinja2 nào chuyển một biến danh sách Ansible thành mảng JSON hợp lệ?",
+      "payload": {
+        "options": ["| to_yaml", "| to_json", "| json_dump", "| jsonify"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`{{ docker_insecure_registries | to_json }}` luôn xuất đúng cú pháp JSON.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Bạn chạy `ansible-playbook` để bật `ufw` với `policy: deny` nhưng quên task `ufw allow 22` ở phía trước. Hậu quả ngay lập tức là gì?",
+      "payload": {
+        "options": [
+          "UFW tự động bỏ qua port 22",
+          "Kết nối SSH hiện tại bị đứt và mọi lệnh Ansible tiếp theo tới VM đều bị Timeout vì port 22 đã bị khóa",
+          "Ansible tự mở lại port 22",
+          "Chỉ ảnh hưởng đến port 80"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Luôn viết task mở port `22` **trước** task `ufw: state=enabled, policy=deny`.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự triển khai Phần 1 của Mini-Project 1:",
+      "payload": {
+        "items": [
+          "Chạy `ansible-playbook -i inventory.ini site.yml` để hardening, cấu hình Docker & chạy Nexus",
+          "Chạy `vagrant up` để tạo 3 VM (`ci-node`, `nexus-node`, `app-node`)",
+          "Kiểm tra kết nối bằng `ansible all -i inventory.ini -m ping`",
+          "Kiểm tra Nexus UI mở tại `http://192.168.56.12:8081`"
+        ],
+        "correctOrder": [
+          "Chạy `vagrant up` để tạo 3 VM (`ci-node`, `nexus-node`, `app-node`)",
+          "Kiểm tra kết nối bằng `ansible all -i inventory.ini -m ping`",
+          "Chạy `ansible-playbook -i inventory.ini site.yml` để hardening, cấu hình Docker & chạy Nexus",
+          "Kiểm tra Nexus UI mở tại `http://192.168.56.12:8081`"
+        ]
+      },
+      "explanationMd": "Dựng VM → Test SSH/Ping → Chạy Ansible Playbook → Kiểm tra dịch vụ.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi node trong Mini-Project 1 với dịch vụ chính chạy trên node đó:",
+      "payload": {
+        "pairs": {
+          "ci-node (.11)": "Jenkins Controller + Maven + Docker Build",
+          "nexus-node (.12)": "Sonatype Nexus 3 (Maven Repo :8081 & Docker Repo :8082)",
+          "app-node (.13)": "Docker Compose + PostgreSQL + Spring Boot App",
+          "Ansible Control": "Điều phối cấu hình cả 3 node qua SSH"
+        }
+      },
+      "explanationMd": "Phân vai rõ ràng giữa 3 node trong kiến trúc On-Prem Mini-Project 1.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Cổng `8081` và `8082` trên `nexus-node` trong kiến trúc Mini-Project 1 tương ứng với dịch vụ nào?",
+      "payload": {
+        "options": [
+          "8081 là Jenkins, 8082 là PostgreSQL",
+          "8081 là Nexus Web UI & Maven Repository; 8082 là Docker Hosted Registry connector",
+          "8081 là SSH, 8082 là HTTP App",
+          "Cả hai đều là port của GitLab"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Nexus tách riêng cổng Web/Maven (`8081`) và cổng Docker Registry connector (`8082`).",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "3 node và dải IP trong kiến trúc Mini-Project 1?",
+      "backMd": "`192.168.56.11 ci-node` (Jenkins/Maven/Docker), `192.168.56.12 nexus-node` (Nexus 8081/8082), `192.168.56.13 app-node` (App + Postgres)."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "UID/GID bắt buộc cho thư mục host mount vào `sonatype/nexus3`?",
+      "backMd": "**`200:200`** (`chown -R 200:200 /opt/nexus-data`)."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Cấu hình cần có trên cả `ci-node` và `app-node` để push/pull Docker HTTP từ Nexus nội bộ?",
+      "backMd": "`\"insecure-registries\": [\"192.168.56.12:8082\"]` trong `/etc/docker/daemon.json` và restart Docker."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Lệnh kiểm tra cú pháp Playbook Ansible trước khi chạy thật?",
+      "backMd": "`ansible-playbook -i inventory.ini site.yml --syntax-check` (và `--check` để dry-run)."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Cách lấy vị trí SSH private key riêng của từng VM Vagrant?",
+      "backMd": "Chạy `vagrant ssh-config` (thường nằm ở `.vagrant/machines/<name>/virtualbox/private_key`)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Trong mô hình On-Premise CI/CD tách 3 server (CI, Nexus, App), bạn tự động hóa bước chuẩn bị server mới như thế nào?",
+      "answerMd": "Tôi dùng **Vagrant** (trên lab) hoặc Terraform/vSphere (trên on-prem) tạo VM với IP nội bộ cố định, sau đó chạy **Ansible Playbook** phân tách theo Roles (`common` để hardening SSH/UFW và cấu hình `/etc/hosts`, `docker` để cài Docker + cấu hình `daemon.json` cho private registry + log rotation, `nexus` để chạy Nexus với UID 200), kết hợp **Ansible Vault** bảo vệ mật khẩu."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Làm thế nào để một Playbook Ansible chạy lại nhiều lần mà không làm hỏng cấu hình hiện tại (Idempotency)?",
+      "answerMd": "Sử dụng các module khai báo chuẩn của Ansible (`apt`, `user`, `copy`, `template`, `blockinfile`, `lineinfile`, `docker_container`) thay vì `shell`/`command` thô; dùng `handlers` (`notify`) để chỉ restart dịch vụ khi file cấu hình thực sự đổi; và dùng `validate` trên `sshd_config` / `daemon.json`."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Nếu sau này công ty thay Nexus từ HTTP (`insecure-registries`) sang HTTPS nội bộ, bạn triển khai cập nhật trên toàn bộ các node thế nào?",
+      "answerMd": "Cấu hình Nginx/HAProxy TLS termination với chứng chỉ nội bộ (Internal CA) trước Nexus, sau đó dùng Ansible copy file CA certificate vào `/etc/docker/certs.d/nexus.internal:8443/ca.crt` trên toàn bộ `ci` và `app` nodes, xóa `insecure-registries` khỏi `daemon.json.j2` và chạy lại playbook."
+    }
+  ],
+  "resources": [
+    {
+      "title": "Lesson 3: Vagrant Multi-VM & Lesson 5: Ansible Roles/Vault",
+      "sourcePath": "NEW handouts + checklists/03 - Vagrant Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "06 - Nexus Handout & 15 - Ansible Checklist",
+      "sourcePath": "NEW handouts + checklists/06 - Nexus Handout.pdf",
+      "resourceType": "handout"
+    }
+  ]
+}

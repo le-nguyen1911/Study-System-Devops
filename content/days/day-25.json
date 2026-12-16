@@ -1,0 +1,569 @@
+{
+  "dayNumber": 25,
+  "moduleCode": "M07",
+  "title": "Databases trong Dev/Test/Prod, Externalize Config & Vận hành Production",
+  "type": "learn",
+  "week": 4,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hiểu vai trò của Database và CRUD trong kiến trúc ứng dụng; phân biệt yêu cầu thiết lập Database ở Dev, Test và Production.",
+    "Thực hành Externalize Database Connection Configs (biến môi trường, ConfigMap/Secret, không hardcode credential trong code).",
+    "Nắm vững 3 trụ cột vận hành Database Production theo tài liệu gốc: Replication (High Availability/Read Replicas), Backup/Restore (Point-in-Time Recovery) và Performance (Indexing, Connection Pooling, Caching)."
+  ],
+  "prerequisites": [
+    "Hoàn thành Module 2-6: nắm vững Linux networking, systemd, Docker/Vagrant cơ bản và biến môi trường."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Databases & CRUD trong Dev / Test / Production\nMọi ứng dụng thực tế đều xoay quanh 4 thao tác **CRUD** (*Create, Read, Update, Delete*). Tuy nhiên, cách triển khai Database ở 3 môi trường rất khác nhau:\n\n| Môi trường | Cách triển khai phổ biến | Mục tiêu chính |\n| --- | --- | --- |\n| **Dev (Local)** | Container Docker (`postgres:16`, `mysql:8`) hoặc SQLite | Khởi động nhanh, dễ xóa/tạo lại, dữ liệu giả (seed data) |\n| **Test / Staging** | Container/VM riêng trong CI hoặc DB Staging tách biệt | Kiểm thử migration & hiệu năng giống Prod, dữ liệu ẩn danh (anonymized) |\n| **Production** | Managed DB (AWS RDS) hoặc Cluster HA (Primary + Replica) | Độ tin cậy cao, bảo mật, Backup tự động, hiệu năng & không mất dữ liệu |\n\n---\n\n## 2. Externalize Connection Configs (Tách cấu hình kết nối)\nKhông bao giờ ghi cứng `host`, `port`, `username`, `password`, `db_name` trong mã nguồn ứng dụng.\n- **Nguyên tắc:** Ứng dụng đọc chuỗi kết nối qua **biến môi trường** (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` hoặc `DATABASE_URL`).\n- Nhờ vậy cùng một Docker image/artifact `.jar` có thể chạy ở Dev, Test, và Production chỉ bằng cách thay đổi biến môi trường lúc khởi chạy.\n\n---\n\n## 3. Vận hành Database Production: Replication, Backup & Performance\n```mermaid\nflowchart LR\n    App[\"Ứng dụng (Write/Read)\"] -->|\"Write (INSERT/UPDATE)\"| P[\"Primary DB (Master)\"]\n    P -->|\"Async / Sync Replication\"| R1[\"Read Replica 1\"]\n    P -->|\"WAL / Binlog\"| B[\"Automated Backup (S3 / Snapshot)\"]\n    App -->|\"Read (SELECT)\"| R1\n```\n\n1. **Replication (Nhân bản dữ liệu):**\n   - **Primary-Replica (Master-Slave):** Mọi lệnh ghi (`INSERT/UPDATE/DELETE`) đi vào Primary, sau đó đồng bộ sang các Read Replica để chia tải đọc (`SELECT`) và dự phòng (Failover / High Availability).\n2. **Backup & Disaster Recovery:**\n   - **Logical Backup:** `pg_dump` / `mysqldump` (xuất SQL, dễ di chuyển giữa các phiên bản).\n   - **Physical / Snapshot Backup:** sao lưu block ổ đĩa kết hợp Transaction Log (WAL của PostgreSQL / Binlog của MySQL) để đạt **PITR** (*Point-in-Time Recovery* — khôi phục về đúng giây trước khi lỡ tay `DROP TABLE`).\n3. **Performance Tuning:**\n   - **Indexing:** Tạo B-Tree Index cho các cột hay lọc trong `WHERE` / `JOIN` (tránh Full Table Scan).\n   - **Connection Pooling:** Dùng `PgBouncer` hoặc HikariCP để tái sử dụng kết nối, tránh mở hàng nghìn kết nối mới làm sập RAM DB.\n   - **Caching:** Đặt Redis phía trước DB cho dữ liệu đọc nhiều ít đổi.",
+  "walkthroughMd": "## Walkthrough: Chạy PostgreSQL với Docker, Externalize Env & Thực hành pg_dump / pg_restore\n\n### Bước 1: Khởi chạy PostgreSQL container đọc cấu hình từ biến môi trường\n```bash\ndocker run -d --name pg-day25 \\\n  -e POSTGRES_USER=appuser \\\n  -e POSTGRES_PASSWORD=SecretPass123 \\\n  -e POSTGRES_DB=ordersdb \\\n  -p 5439:5432 \\\n  postgres:16-alpine\n```\n\n### Bước 2: Tạo bảng, chèn dữ liệu và kiểm tra Index bằng `EXPLAIN`\n```bash\ndocker exec -i pg-day25 psql -U appuser -d ordersdb <<'SQL'\nCREATE TABLE orders (id SERIAL PRIMARY KEY, customer_email TEXT, total INT);\nINSERT INTO orders (customer_email, total) VALUES ('a@example.com', 100), ('b@example.com', 250);\nCREATE INDEX idx_orders_email ON orders(customer_email);\nSELECT * FROM orders;\nSQL\n```\n\n### Bước 3: Backup bằng `pg_dump` và test khôi phục sang DB mới\n```bash\ndocker exec pg-day25 pg_dump -U appuser -d ordersdb > orders_backup.sql\ndocker exec -i pg-day25 psql -U appuser -d postgres -c \"CREATE DATABASE ordersdb_restore;\"\ndocker exec -i pg-day25 psql -U appuser -d ordersdb_restore < orders_backup.sql\ndocker exec pg-day25 psql -U appuser -d ordersdb_restore -c \"SELECT COUNT(*) FROM orders;\"\n\n# Dọn dẹp\ndocker rm -f pg-day25 && rm -f orders_backup.sql\n```",
+  "summaryMd": "## Tóm tắt Ngày 25\n- **Dev / Test / Prod:** Mỗi môi trường cần chiến lược DB riêng; tuyệt đối không dùng chung DB Dev cho Production.\n- **Externalize Configs:** Đưa `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` ra biến môi trường hoặc Secret Store.\n- **Vận hành Production:** Kết hợp **Replication** (HA + Read scaling), **Backup + PITR** (luôn test restore), **Indexing + Connection Pooling + Caching** cho hiệu năng.",
+  "nextDayNoteMd": "Ngày mai (Ngày 26) chúng ta sẽ tìm hiểu **6 loại Database phổ biến** (Relational, Key-Value, Document, Wide-Column, Graph, Search Engine), tư duy **Polyglot Persistence** và làm **Mini-Project Module 7**.",
+  "lab": {
+    "title": "Lab Chính: Quy trình Backup, Mô phỏng Thảm họa (DROP TABLE) và Khôi phục PostgreSQL",
+    "requirementsMd": "- Đã cài Docker Engine (`postgres:16-alpine`).",
+    "problemMd": "1. Chạy container `pg-lab25` với database `shopdb`, user `shopadmin`.\n2. Tạo bảng `products(id SERIAL PRIMARY KEY, sku VARCHAR(50) UNIQUE, price INT)`, thêm 3 sản phẩm và tạo index trên `price`.\n3. Thực hiện backup định dạng custom compressed (`pg_dump -Fc`) lưu ra file `shopdb.dump`.\n4. Mô phỏng sự cố: chạy `DROP TABLE products;`.\n5. Khôi phục từ `shopdb.dump` bằng `pg_restore` (hoặc `psql`) và xác nhận đủ 3 sản phẩm quay trở lại.",
+    "solutionMd": "```bash\ndocker run -d --name pg-lab25 -e POSTGRES_USER=shopadmin -e POSTGRES_PASSWORD=ShopPass123 -e POSTGRES_DB=shopdb postgres:16-alpine\nsleep 4\n\ndocker exec -i pg-lab25 psql -U shopadmin -d shopdb <<'SQL'\nCREATE TABLE products (id SERIAL PRIMARY KEY, sku VARCHAR(50) UNIQUE, price INT);\nINSERT INTO products (sku, price) VALUES ('SKU-01', 100), ('SKU-02', 200), ('SKU-03', 300);\nCREATE INDEX idx_products_price ON products(price);\nSQL\n\ndocker exec pg-lab25 pg_dump -U shopadmin -d shopdb -Fc > shopdb.dump\n\n# Mô phỏng sự cố\ndocker exec pg-lab25 psql -U shopadmin -d shopdb -c \"DROP TABLE products;\"\n\n# Khôi phục\ndocker exec -i pg-lab25 pg_restore -U shopadmin -d shopdb < shopdb.dump\ndocker exec pg-lab25 psql -U shopadmin -d shopdb -c \"SELECT * FROM products;\"\n\n# Dọn dẹp\ndocker rm -f pg-lab25 && rm -f shopdb.dump\n```",
+    "isVerified": true,
+    "objectiveMd": "Thực hành chạy PostgreSQL trong Docker, tạo dữ liệu và index, thực hiện logical backup bằng `pg_dump`, mô phỏng sự cố xóa nhầm bảng, và khôi phục nguyên vẹn dữ liệu + kiểm chứng.",
+    "verifyMd": "- `SELECT COUNT(*) FROM products;` trả về `3` sau khi restore.\n- `\\d products` vẫn giữ nguyên Primary Key và Index."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Externalize Connection String qua biến môi trường (.env)",
+      "promptMd": "Cho một cấu hình hardcode xấu trong ứng dụng: `jdbc:postgresql://192.168.1.50:5432/prod_db` với user `admin` và pass `123456`. Hãy viết lại thành mẫu file `.env.example` chuẩn (không chứa mật khẩu thật) và một đoạn Bash/Python ngắn đọc các biến này để tạo connection string.",
+      "hint1": "Dùng `${VAR:-default}` trong Bash hoặc `os.environ.get()` trong Python.",
+      "hint2": "File `.env` thật chứa mật khẩu phải nằm trong `.gitignore`.",
+      "solutionMd": "```env\n# .env.example\nDB_HOST=localhost\nDB_PORT=5432\nDB_NAME=appdb\nDB_USER=appuser\nDB_PASSWORD=CHANGE_ME\n```\n```python\nimport os\ndsn = (\n    f\"postgresql://{os.environ.get('DB_USER', 'appuser')}:\"\n    f\"{os.environ.get('DB_PASSWORD', '')}@\"\n    f\"{os.environ.get('DB_HOST', 'localhost')}:\"\n    f\"{os.environ.get('DB_PORT', '5432')}/\"\n    f\"{os.environ.get('DB_NAME', 'appdb')}\"\n)\nprint(dsn)\n```",
+      "explanationMd": "Tách thông số kết nối ra biến môi trường giúp đổi giữa Dev/Test/Prod mà không cần build lại code.",
+      "alternativeMd": "Dùng chuẩn `DATABASE_URL` duy nhất.",
+      "extensionMd": "Kiểm tra thêm tham số `?sslmode=require` cho môi trường Production.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Tách đủ `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`.",
+        "Có `.env.example` an toàn để commit Git."
+      ],
+      "verifyMd": "Chạy script Python khi thay đổi `DB_HOST=prod-rds.internal` sẽ sinh đúng chuỗi DSN mới.",
+      "pitfallsMd": "Commit nhầm file `.env` chứa mật khẩu thật thay vì `.env.example`."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Thực hành 4 thao tác CRUD cơ bản trên PostgreSQL",
+      "promptMd": "Kết nối vào PostgreSQL container và viết bộ lệnh SQL thực hiện đủ 4 thao tác CRUD trên bảng `users(id SERIAL PRIMARY KEY, email TEXT UNIQUE, role TEXT)`: tạo bảng, thêm 2 user (`Create`), truy vấn (`Read`), cập nhật role của 1 user (`Update`), và xóa 1 user (`Delete`).",
+      "hint1": "Luôn kèm điều kiện `WHERE` trong `UPDATE` và `DELETE`!",
+      "hint2": "Có thể dùng `RETURNING *` trong PostgreSQL để xem ngay bản ghi vừa tác động.",
+      "solutionMd": "```sql\nCREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT UNIQUE, role TEXT);\n-- Create\nINSERT INTO users (email, role) VALUES ('dev@lab.local', 'dev'), ('ops@lab.local', 'admin');\n-- Read\nSELECT * FROM users WHERE role = 'admin';\n-- Update\nUPDATE users SET role = 'sre' WHERE email = 'dev@lab.local';\n-- Delete\nDELETE FROM users WHERE email = 'ops@lab.local';\n```",
+      "explanationMd": "CRUD là 4 thao tác nền tảng trên mọi hệ quản trị cơ sở dữ liệu quan hệ.",
+      "alternativeMd": "Bọc `UPDATE`/`DELETE` nhạy cảm trong `BEGIN; ... COMMIT;` (hoặc `ROLLBACK;` nếu kiểm tra thấy sai số dòng).",
+      "extensionMd": "Thử chạy trong `BEGIN; DELETE FROM users; ROLLBACK;` để thấy sức mạnh của Transaction.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Đủ `INSERT`, `SELECT`, `UPDATE`, `DELETE`."
+      ],
+      "verifyMd": "`SELECT * FROM users;` cuối cùng chỉ còn `dev@lab.local` với role `sre`.",
+      "pitfallsMd": "Chạy `DELETE FROM users;` hoặc `UPDATE users SET ...` mà quên mệnh đề `WHERE`, làm hỏng toàn bộ bảng!"
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Tạo và kiểm tra hiệu quả của Database Index bằng EXPLAIN",
+      "promptMd": "Tạo bảng `events(id SERIAL PRIMARY KEY, service_name TEXT, status INT)` và chèn 10.000 dòng dữ liệu giả bằng `generate_series(1, 10000)`. Chạy `EXPLAIN SELECT * FROM events WHERE service_name = 'auth';` trước và sau khi tạo Index `idx_events_service`, rồi so sánh kế hoạch thực thi (`Seq Scan` vs `Index Scan`).",
+      "hint1": "Trong PostgreSQL: `INSERT INTO events (service_name, status) SELECT 'svc-' || i, 200 FROM generate_series(1, 10000) AS s(i);`.",
+      "hint2": "Chạy `ANALYZE events;` sau khi tạo index để planner cập nhật thống kê.",
+      "solutionMd": "```sql\nCREATE TABLE events (id SERIAL PRIMARY KEY, service_name TEXT, status INT);\nINSERT INTO events (service_name, status)\nSELECT CASE WHEN i = 5000 THEN 'auth' ELSE 'svc-' || i END, 200\nFROM generate_series(1, 10000) AS s(i);\n\nEXPLAIN SELECT * FROM events WHERE service_name = 'auth';\n-- Trước index: Seq Scan on events\n\nCREATE INDEX idx_events_service ON events(service_name);\nANALYZE events;\nEXPLAIN SELECT * FROM events WHERE service_name = 'auth';\n-- Sau index: Index Scan using idx_events_service on events\n```",
+      "explanationMd": "Không có index, DB phải đọc tuần tự toàn bộ bảng (`Seq Scan`). Có index, DB tra cây B-Tree cực nhanh (`Index Scan`), giảm mạnh I/O và CPU trên Production.",
+      "alternativeMd": "Dùng `EXPLAIN ANALYZE` để xem thời gian thực thi thực tế tính bằng mili-giây.",
+      "extensionMd": "Tìm hiểu `CREATE INDEX CONCURRENTLY` để tạo index trên Production mà không khóa ghi bảng!",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Sinh 10.000 dòng bằng `generate_series`.",
+        "Chạy `EXPLAIN` trước và sau `CREATE INDEX`."
+      ],
+      "verifyMd": "`EXPLAIN` sau khi tạo index hiển thị `Index Scan` (hoặc `Bitmap Index Scan`) thay cho `Seq Scan`.",
+      "pitfallsMd": "Tạo quá nhiều index không cần thiết trên bảng ghi liên tục (làm chậm `INSERT/UPDATE` vì DB phải cập nhật tất cả index)."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Viết script Bash tự động Backup PostgreSQL kèm xoay vòng 7 ngày",
+      "promptMd": "Viết script `pg-backup.sh` nhận biến môi trường `PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` (hoặc đọc từ file cấu hình an toàn), chạy `pg_dump -Fc` xuất ra `/var/backups/pg/<db>-YYYYMMDD-HHMMSS.dump`, kiểm tra file dump khác rỗng (`-s`) và xóa các bản dump cũ hơn 7 ngày.",
+      "hint1": "Dùng `find \"$BACKUP_DIR\" -name '*.dump' -mtime +7 -delete`.",
+      "hint2": "Trên Production nên dùng file `~/.pgpass` (quyền `600`) thay vì truyền `PGPASSWORD` trên dòng lệnh.",
+      "solutionMd": "```bash\n#!/bin/bash\nset -euo pipefail\nBACKUP_DIR=\"${BACKUP_DIR:-/var/backups/pg}\"\nmkdir -p \"$BACKUP_DIR\"\nTS=$(date +%Y%m%d-%H%M%S)\nOUT=\"${BACKUP_DIR}/${PGDATABASE}-${TS}.dump\"\n\npg_dump -Fc -f \"$OUT\"\nif [[ ! -s \"$OUT\" ]]; then\n  echo \"[ERROR] Backup file rỗng: $OUT\" >&2\n  exit 1\nfi\n\nfind \"$BACKUP_DIR\" -maxdepth 1 -type f -name '*.dump' -mtime +7 -delete\necho \"[OK] Backup completed: $OUT\"\n```",
+      "explanationMd": "Kiểm tra `-s \"$OUT\"` tránh trường hợp `pg_dump` lỗi tạo ra file 0 byte nhưng lại xóa mất các bản backup cũ hơn 7 ngày.",
+      "alternativeMd": "Đẩy file `.dump` lên AWS S3 bằng `aws s3 cp` ngay sau khi tạo xong.",
+      "extensionMd": "Thêm bước test restore tự động định kỳ lên một DB tạm để xác minh file backup dùng được.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Script dùng `set -euo pipefail`.",
+        "Dùng `pg_dump -Fc`.",
+        "Có kiểm tra file tồn tại & khác rỗng (`[[ -s \"$OUT\" ]]`) và xóa file cũ > 7 ngày."
+      ],
+      "verifyMd": "Chạy với `PGHOST`, `PGUSER`, `PGDATABASE` hợp lệ sinh ra file `.dump` kích thước > 0 byte.",
+      "pitfallsMd": "Đặt mật khẩu trực tiếp trong lệnh cron `PGPASSWORD=123 pg_dump ...` làm lộ mật khẩu qua `ps aux`."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Thiết kế kiến trúc Read Replica & Connection Pooling cho ứng dụng chịu tải cao",
+      "promptMd": "Một ứng dụng thương mại điện tử có tỉ lệ 85% truy vấn đọc (`SELECT` xem sản phẩm) và 15% ghi (`INSERT/UPDATE` đặt hàng). Hiện tại 1 node PostgreSQL duy nhất đang quá tải CPU 95% và thường xuyên báo `FATAL: sorry, too many clients already`. Hãy vẽ sơ đồ kiến trúc giải pháp và nêu rõ vai trò của **Primary/Read Replica** và **Connection Pooler (PgBouncer / HikariCP)**.",
+      "hint1": "Mỗi kết nối PostgreSQL tốn ~5-10MB RAM vì tạo riêng một OS process.",
+      "hint2": "Connection pooler giữ một nhóm nhỏ kết nối thật tới DB và chia sẻ cho hàng trăm request ứng dụng.",
+      "solutionMd": "**Giải pháp 2 lớp:**\n1. **Read Replica (Chia tải đọc):**\n   - Giữ 1 **Primary DB** chuyên xử lý `INSERT/UPDATE/DELETE` và các truy vấn cần dữ liệu tức thời.\n   - Tạo 1–2 **Read Replica** đồng bộ từ Primary để phục vụ 85% truy vấn `SELECT` (xem danh mục, tìm kiếm, báo cáo).\n2. **Connection Pooling (Giải quyết `too many clients`):**\n   - Cấu hình pool tại tầng app (như HikariCP `maximum-pool-size: 20`) hoặc đặt **PgBouncer** (`pool_mode = transaction`) giữa app và PostgreSQL.\n   - Thay vì 500 request mở 500 kết nối thật tới DB, PgBouncer chỉ giữ 30–50 kết nối tới PostgreSQL và luân chuyển nhanh giữa các transaction.\n3. *(Bổ sung hiệu năng)*: Đặt **Redis** cache các truy vấn đọc lặp lại (trang chủ, chi tiết sản phẩm).",
+      "explanationMd": "Tách đọc/ghi kết hợp Connection Pooling là mô hình chuẩn giúp mở rộng Relational Database gấp nhiều lần trước khi phải nghĩ tới Sharding phức tạp.",
+      "alternativeMd": "Dùng AWS RDS Proxy kết hợp RDS Read Replicas.",
+      "extensionMd": "Tìm hiểu khái niệm *Replication Lag* (độ trễ đồng bộ vài mili-giây giữa Primary và Replica) và cách xử lý khi user vừa tạo đơn xong bấm F5 xem ngay.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Nêu cách tách luồng Write → Primary và Read → Read Replica.",
+        "Nêu cách giải quyết lỗi `too many clients` bằng Connection Pooling."
+      ],
+      "verifyMd": "Số lượng kết nối active trên PostgreSQL (`SELECT count(*) FROM pg_stat_activity;`) giữ ổn định dưới `max_connections` ngay cả khi traffic tăng gấp 5 lần.",
+      "pitfallsMd": "Tăng `max_connections` trong `postgresql.conf` lên 2000 mà không nâng RAM hay dùng pooler, dẫn tới OOM Killer giết DB."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Bảo mật kết nối Database với Least Privilege User & SSL/TLS",
+      "promptMd": "Thay vì cho ứng dụng web kết nối bằng superuser `postgres` (hoặc `root` trong MySQL), hãy viết các câu lệnh SQL trên PostgreSQL để: (1) tạo user riêng `app_svc` với mật khẩu mạnh; (2) chỉ cấp quyền `CONNECT` trên DB `appdb` và quyền `SELECT, INSERT, UPDATE, DELETE` trên các bảng trong schema `public` (KHÔNG cấp quyền `SUPERUSER` hay `DROP DATABASE`).",
+      "hint1": "Dùng `CREATE USER app_svc WITH PASSWORD '...';` (mặc định không có quyền superuser).",
+      "hint2": "Cấp quyền trên toàn bộ bảng hiện có và các bảng tạo tương lai (`ALTER DEFAULT PRIVILEGES`).",
+      "solutionMd": "```sql\nCREATE USER app_svc WITH PASSWORD 'StrongAppPassword!2026';\nGRANT CONNECT ON DATABASE appdb TO app_svc;\nGRANT USAGE ON SCHEMA public TO app_svc;\nGRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_svc;\nGRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app_svc;\nALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_svc;\n```",
+      "explanationMd": "Áp dụng Least Privilege cho tài khoản DB giúp giảm thiểu thiệt hại nếu ứng dụng bị lỗ hổng SQL Injection (kẻ tấn công không thể dùng quyền superuser đọc file hệ thống hay xóa toàn bộ các database khác).",
+      "alternativeMd": "Tách riêng 2 user: `migrator` (dùng cho Flyway/Liquibase lúc deploy, có quyền `CREATE/ALTER TABLE`) và `app_svc` (chỉ đọc/ghi dữ liệu lúc chạy).",
+      "extensionMd": "Kiểm tra kết nối bắt buộc TLS với `sslmode=verify-full`.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Tạo role không có quyền `SUPERUSER`, `CREATEDB`, `CREATEROLE`.",
+        "Cấp quyền vừa đủ (`SELECT, INSERT, UPDATE, DELETE`) trên schema `public`."
+      ],
+      "verifyMd": "Đăng nhập bằng `app_svc` thực hiện `SELECT/INSERT` thành công, nhưng thử `CREATE DATABASE test2;` bị từ chối `permission denied`.",
+      "pitfallsMd": "Quên cấp quyền trên `SEQUENCES` (`USAGE, SELECT`) khiến `INSERT` vào cột `SERIAL` bị lỗi `permission denied for sequence`!"
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Hiểu và giải thích Point-in-Time Recovery (PITR) với WAL Logs",
+      "promptMd": "Giả sử DB chạy backup toàn bộ (`pg_basebackup`) vào lúc `02:00` sáng hàng ngày. Lúc `14:35` chiều, một thao tác nhầm đã chạy `DELETE FROM customers;` (quên `WHERE`) làm mất sạch dữ liệu khách hàng. Nếu chỉ khôi phục từ bản backup `02:00`, công ty sẽ mất 12 giờ đơn hàng! Hãy giải thích cơ chế **WAL Archiving & PITR** của PostgreSQL (hoặc Binlog của MySQL) giúp khôi phục lại đúng trạng thái lúc `14:34:59`.",
+      "hint1": "Mọi thay đổi trên DB đều được ghi vào Write-Ahead Log (WAL) trước khi ghi vào data file.",
+      "hint2": "Bằng cách lưu liên tục các file WAL sang S3 (`archive_command`), ta có thể phát lại (replay) WAL từ mốc `02:00` đến đúng `14:34:59`.",
+      "solutionMd": "**Cơ chế PITR (Point-in-Time Recovery):**\n1. **Chuẩn bị sẵn sàng trước sự cố:**\n   - Thực hiện Base Backup định kỳ (`pg_basebackup`) lúc `02:00`.\n   - Bật `archive_mode = on` và `archive_command` đẩy liên tục mọi file WAL phát sinh trong ngày sang nơi lưu trữ an toàn (như S3).\n2. **Khi sự cố xảy ra lúc `14:35`:**\n   - Dựng một instance PostgreSQL mới từ bản Base Backup lúc `02:00`.\n   - Cấu hình `restore_command` để đọc lại các file WAL đã lưu từ `02:00` trở đi.\n   - Đặt mốc dừng chính xác ngay trước lệnh xóa nhầm:\n```ini\nrecovery_target_time = '2026-12-11 14:34:59+07'\nrecovery_target_action = 'promote'\n```\n   - Khởi động DB: PostgreSQL tự động replay lại toàn bộ giao dịch hợp lệ từ `02:00` đến `14:34:59` và bỏ qua lệnh `DELETE` lúc `14:35`.",
+      "explanationMd": "PITR giảm RPO (Recovery Point Objective — lượng dữ liệu có thể chấp nhận mất) từ 24 giờ xuống chỉ vài giây/vài phút.",
+      "alternativeMd": "Dùng Managed DB (AWS RDS Automated Backups) vốn tích hợp sẵn PITR chỉ bằng vài cú click/lệnh CLI `restore-db-instance-to-point-in-time`.",
+      "extensionMd": "Tìm hiểu 2 chỉ số DR quan trọng: **RPO** (mất tối đa bao lâu dữ liệu) và **RTO** (mất tối đa bao lâu để hệ thống chạy lại).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích vai trò của Base Backup + Continuous WAL Archiving.",
+        "Nêu thông số `recovery_target_time` khi phục hồi."
+      ],
+      "verifyMd": "Trên AWS RDS hoặc PostgreSQL tự vận hành, dữ liệu sau khi promote PITR khôi phục đầy đủ đơn hàng đến `14:34:59`.",
+      "pitfallsMd": "Chỉ chụp snapshot ngày 1 lần mà không bật WAL archiving, đến khi mất dữ liệu giữa ngày không thể cứu được các giao dịch trong ngày."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Xử lý Zero-Downtime Database Schema Migration (Expand & Contract Pattern)",
+      "promptMd": "Trong quy trình CI/CD, bạn cần đổi tên cột `full_name` thành `display_name` trong bảng `users` (10 triệu dòng) trên Production mà **không được tắt app** (Rolling Update: trong 1 phút chuyển đổi, phiên bản app cũ vẫn đang đọc `full_name`, phiên bản app mới đọc `display_name`). Nếu chạy thẳng `ALTER TABLE users RENAME COLUMN full_name TO display_name;`, app cũ đang chạy sẽ sập ngay! Hãy trình bày chiến lược **Expand & Contract** 3 bước để làm việc này an toàn không downtime.",
+      "hint1": "Không bao giờ xóa hoặc đổi tên cột đang được phiên bản code đang chạy sử dụng trong cùng 1 lần deploy.",
+      "hint2": "Dùng Flyway/Liquibase chia thành các file migration nhỏ ở các lần deploy nối tiếp.",
+      "solutionMd": "**Chiến lược Expand & Contract (3 pha):**\n1. **Pha 1 — Expand (Mở rộng):** Chạy migration thêm cột mới `display_name` (cho phép NULL) song song với `full_name`; cài trigger hoặc cập nhật code mới ghi đồng thời vào cả 2 cột (`dual-write`), và backfill dữ liệu cũ theo từng lô nhỏ (`UPDATE ... WHERE id BETWEEN ...`).\n2. **Pha 2 — Switch Read & Deploy App mới:** Triển khai Rolling Update phiên bản app mới chuyển sang đọc từ `display_name` (nếu NULL thì fallback `full_name`). Lúc này cả app cũ và app mới đều chạy mượt.\n3. **Pha 3 — Contract (Thu gọn):** Sau khi 100% instance đã chạy app mới và ổn định (có thể sau 1-2 ngày), chạy migration xóa cột cũ `full_name` (`ALTER TABLE users DROP COLUMN full_name;`).",
+      "explanationMd": "Tách việc thay đổi schema tương thích ngược giúp CI/CD triển khai Rolling Update hoặc Blue/Green hoàn toàn không bị lỗi SQL giữa các phiên bản.",
+      "alternativeMd": "Nếu chỉ cần đọc từ tên mới, có thể tạo `VIEW` hoặc generated column tạm thời.",
+      "extensionMd": "Tìm hiểu `lock_timeout` trong PostgreSQL để migration không bị treo chờ khóa bảng làm nghẽn toàn bộ traffic.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Nêu rõ 3 pha: Expand (thêm cột mới), Migrate/Dual-write, Contract (xóa cột cũ sau khi app mới chạy ổn)."
+      ],
+      "verifyMd": "Cả 2 phiên bản app (cũ & mới) chạy song song trong quá trình rollout mà không phát sinh lỗi `column does not exist`.",
+      "pitfallsMd": "Chạy `ALTER TABLE ... RENAME/DROP COLUMN` cùng lúc với lần deploy code mới."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi Container App không kết nối được Database (localhost vs service name / bind-address)",
+      "promptMd": "Một ứng dụng chạy trong container `api-app` cố gắng kết nối tới PostgreSQL trong container `pg-db` (cùng Docker network) bằng biến môi trường `DB_HOST=localhost`. App báo lỗi `Connection refused (localhost:5432)`. Còn khi triển khai trên 2 VM riêng biệt, app kết nối tới IP của DB VM cũng bị `Connection refused` dù `systemctl status postgresql` vẫn `active`. Hãy giải thích nguyên nhân và cách sửa cho cả 2 trường hợp.",
+      "hint1": "Mỗi container có network namespace riêng nên `127.0.0.1`/`localhost` là chính nó!",
+      "hint2": "Trên VM PostgreSQL mặc định chỉ listen trên `localhost` nếu chưa chỉnh `listen_addresses`.",
+      "solutionMd": "**Trường hợp 1 (Docker Multi-Container):**\n- *Nguyên nhân:* `localhost` bên trong `api-app` là chính `api-app`, không phải `pg-db`.\n- *Cách sửa:* Đặt `DB_HOST=pg-db` (tên container hoặc tên service trong `docker-compose.yml`) và đảm bảo cả 2 container nằm trong cùng một user-defined Docker network.\n\n**Trường hợp 2 (2 VM riêng biệt):**\n- *Nguyên nhân:* PostgreSQL mặc định chỉ lắng nghe `127.0.0.1:5432` và `pg_hba.conf` chỉ cho phép loopback.\n- *Cách sửa:*\n  1. Trong `postgresql.conf`: đặt `listen_addresses = '*'` (hoặc IP nội bộ).\n  2. Trong `pg_hba.conf`: thêm rule cho phép dải mạng app `host all all 192.168.56.0/24 scram-sha-256`.\n  3. Mở cổng `5432/tcp` trên Firewall chỉ cho IP của App server, rồi `systemctl restart postgresql`.",
+      "explanationMd": "Hiểu rõ `localhost` trong Container vs Host và `listen_addresses` + `pg_hba.conf` giải quyết 90% lỗi kết nối Database khi triển khai.",
+      "alternativeMd": "Dùng Docker Compose để tự động tạo network chung và DNS nội bộ.",
+      "extensionMd": "Kiểm tra kết nối TCP từ container/VM app bằng `nc -zv pg-db 5432`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Trường hợp Docker: `localhost` trong container trỏ vào chính container `api-app`, phải đổi thành tên container/service `pg-db`.",
+        "Trường hợp 2 VM: kiểm tra `listen_addresses = '*'` trong `postgresql.conf`, `pg_hba.conf` và firewall cổng `5432`."
+      ],
+      "verifyMd": "`ss -tlnp | grep 5432` hiện `0.0.0.0:5432` (trên VM) và app kết nối thành công.",
+      "pitfallsMd": "Mở `0.0.0.0/0` trên `pg_hba.conf` và Security Group ra toàn Internet công cộng (cực kỳ nguy hiểm)."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Lỗi 'FATAL: password authentication failed' và 'database does not exist' khi khởi động Spring Boot + Flyway",
+      "promptMd": "Khi chạy Spring Boot kết nối PostgreSQL qua Docker, ứng dụng crash lúc khởi động với 2 lỗi kinh điển:\n1. `FATAL: password authentication failed for user \"studysystem\"`\n2. `FATAL: database \"studysystem\" does not exist`\nDù trong `docker-compose.yml` bạn đã sửa `POSTGRES_USER` và `POSTGRES_PASSWORD` rồi! Hãy giải thích vì sao sửa `docker-compose.yml` xong mà DB vẫn giữ user/password cũ và cách xử lý.",
+      "hint1": "Nếu bạn đã từng chạy `docker compose up` với user cũ, volume đã được khởi tạo rồi!",
+      "hint2": "Chính lỗi này thường gặp ngay trong thực tế khi đổi config DB Docker trên máy local.",
+      "solutionMd": "**Nguyên nhân:** Docker image `postgres` chỉ đọc `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` trong lần khởi tạo đầu tiên khi volume dữ liệu (`/var/lib/postgresql/data`) hoàn toàn trống. Nếu volume đã tồn tại từ lần chạy trước, việc sửa `docker-compose.yml` và khởi động lại **không** tự đổi mật khẩu hay tạo thêm database mới.\n\n**2 cách khắc phục:**\n- **Cách 1 (Giữ dữ liệu hiện có):** Exec vào container tạo/đổi mật khẩu và DB bằng SQL:\n```bash\ndocker exec -it pg-db psql -U postgres -c \"ALTER USER studysystem WITH PASSWORD 'newpass';\"\ndocker exec -it pg-db psql -U postgres -c \"CREATE DATABASE studysystem OWNER studysystem;\"\n```\n- **Cách 2 (Môi trường Dev cần làm sạch từ đầu):** Xóa cả container và volume cũ rồi bật lại:\n```bash\ndocker compose down -v\ndocker compose up -d\n```",
+      "explanationMd": "Biết hành vi khởi tạo một lần của volume PostgreSQL/MySQL giúp tiết kiệm rất nhiều thời gian debug khi đổi `.env` hoặc `docker-compose.yml`.",
+      "alternativeMd": "Đặt script SQL khởi tạo trong `/docker-entrypoint-initdb.d/` cho lần init đầu.",
+      "extensionMd": "Kiểm tra danh sách volume hiện có bằng `docker volume ls`.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Giải thích cơ chế `postgres` Docker image: biến `POSTGRES_USER`/`POSTGRES_DB` chỉ chạy **1 lần duy nhất** khi thư mục volume data `/var/lib/postgresql/data` đang trống.",
+        "Đưa ra 2 cách sửa (tạo user/DB bằng `psql`, hoặc `docker compose down -v` xóa volume cũ nếu là dữ liệu dev)."
+      ],
+      "verifyMd": "Ứng dụng Spring Boot/Flyway kết nối thành công và chạy migration sạch sẽ.",
+      "pitfallsMd": "Chạy `docker compose down` (thiếu `-v`) rồi `up` lại khiến volume cũ vẫn còn nguyên."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Truy vấn chậm làm treo toàn bộ Website vào giờ cao điểm",
+      "promptMd": "Vào 12h trưa giờ cao điểm, API `/api/orders` bỗng mất 12 giây mới phản hồi (bình thường 50ms), CPU của PostgreSQL tăng lên 100%, và các API khác cũng bị kẹt theo vì hết connection pool. Hãy trình bày các bước kiểm tra ngay trên PostgreSQL để tìm truy vấn thủ phạm (`pg_stat_activity`), giải tỏa tạm thời và xử lý tận gốc.",
+      "hint1": "Trong PostgreSQL, bảng hệ thống `pg_stat_activity` chứa mọi query đang chạy kèm thời gian `now() - query_start`.",
+      "hint2": "Dùng `SELECT pg_cancel_backend(pid);` (hủy êm query) hoặc `pg_terminate_backend(pid)`.",
+      "solutionMd": "**Quy trình xử lý sự cố 4 bước:**\n1. **Tìm các query đang chạy lâu bất thường:**\n```sql\nSELECT pid, now() - query_start AS duration, state, query\nFROM pg_stat_activity\nWHERE state <> 'idle'\nORDER BY duration DESC;\n```\n2. **Giải tỏa khẩn cấp (nếu có query báo cáo nặng hoặc lock đang chặn toàn bộ hệ thống):**\n```sql\nSELECT pg_cancel_backend(<pid>);  -- Thử hủy query trước\n-- Nếu không dừng: SELECT pg_terminate_backend(<pid>);\n```\n3. **Phân tích nguyên nhân gốc:** Lấy câu SQL chậm chạy `EXPLAIN ANALYZE <sql>` (trên replica hoặc staging) để xem có bị `Seq Scan` trên bảng lớn hay không.\n4. **Khắc phục triệt để:** Tạo index không khóa ghi bảng bằng `CREATE INDEX CONCURRENTLY ...` và tách các truy vấn báo cáo nặng sang **Read Replica**.",
+      "explanationMd": "Kết hợp `pg_stat_activity` + `pg_cancel_backend` + `EXPLAIN ANALYZE` + `CREATE INDEX CONCURRENTLY` là kỹ năng cứu hỏa Production thiết yếu.",
+      "alternativeMd": "Bật `log_min_duration_statement = 500` (ms) trong `postgresql.conf` để tự động ghi lại mọi slow query.",
+      "extensionMd": "Bật extension `pg_stat_statements` để thống kê top 10 query ngốn thời gian nhất trong tuần.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Truy vấn `pg_stat_activity` tìm query chạy lâu (`state = 'active'`).",
+        "Cách ngắt query kẹt (`pg_terminate_backend`) nếu cần cứu hệ thống.",
+        "Cách tìm nguyên nhân gốc bằng `EXPLAIN ANALYZE` + thêm Index."
+      ],
+      "verifyMd": "Sau khi tạo index, `EXPLAIN ANALYZE` chuyển từ `Seq Scan` hàng giây xuống `Index Scan` vài mili-giây và CPU DB giảm về bình thường.",
+      "pitfallsMd": "Chạy `CREATE INDEX` thường (không có `CONCURRENTLY`) giữa giờ cao điểm làm khóa ghi toàn bảng suốt nhiều phút!"
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Bộ Script Quản trị PostgreSQL (External Env + Index Audit + Backup/Restore Test)",
+      "promptMd": "Viết bộ công cụ nhỏ (Bash hoặc Python + SQL) thực hiện trọn vẹn vòng đời kiểm tra và bảo vệ một PostgreSQL instance chạy trong Docker:\n1. Khởi chạy `pg-m07` với biến môi trường từ file `.env`.\n2. Tạo schema `analytics` với bảng `logs(id SERIAL, service TEXT, level TEXT, created_at TIMESTAMP)` và chèn 5.000 dòng dữ liệu test + tạo index trên `level`.\n3. Kiểm tra dung lượng DB (`pg_size_pretty(pg_database_size(...))`) và danh sách index hiện có.\n4. Backup bằng `pg_dump -Fc`, tạo DB tạm `restore_test`, restore vào `restore_test` và tự động đối chiếu số dòng giữa DB gốc và DB vừa restore (`5000 == 5000`).",
+      "hint1": "Dùng `psql -tAc \"SELECT COUNT(*) FROM logs;\"` để lấy đúng con số thuần túy so sánh trong script.",
+      "hint2": "Luôn test trên DB tạm `restore_test` để không ảnh hưởng DB chính.",
+      "solutionMd": "```bash\n# 1. Tạo .env và bật container\ncat <<'EOF' > .env\nPG_USER=admin\nPG_PASS=LabPass2026\nPG_DB=appdb\nEOF\nsource .env\n\ndocker run -d --name pg-m07 -e POSTGRES_USER=\"$PG_USER\" -e POSTGRES_PASSWORD=\"$PG_PASS\" -e POSTGRES_DB=\"$PG_DB\" postgres:16-alpine\nsleep 4\n\n# 2. Tạo dữ liệu & index\ndocker exec -i pg-m07 psql -U \"$PG_USER\" -d \"$PG_DB\" <<'SQL'\nCREATE TABLE logs (id SERIAL PRIMARY KEY, service TEXT, level TEXT, created_at TIMESTAMP DEFAULT now());\nINSERT INTO logs (service, level) SELECT 'api', CASE WHEN i % 10 = 0 THEN 'ERROR' ELSE 'INFO' END FROM generate_series(1, 5000) AS s(i);\nCREATE INDEX idx_logs_level ON logs(level);\nSELECT pg_size_pretty(pg_database_size(current_database())) AS db_size;\nSQL\n\n# 3. Backup & Restore Verification\ndocker exec pg-m07 pg_dump -U \"$PG_USER\" -d \"$PG_DB\" -Fc > m07.dump\ndocker exec pg-m07 psql -U \"$PG_USER\" -d postgres -c \"CREATE DATABASE restore_test;\"\ndocker exec -i pg-m07 pg_restore -U \"$PG_USER\" -d restore_test < m07.dump\n\nORIG_CNT=$(docker exec pg-m07 psql -U \"$PG_USER\" -d \"$PG_DB\" -tAc \"SELECT COUNT(*) FROM logs;\")\nREST_CNT=$(docker exec pg-m07 psql -U \"$PG_USER\" -d restore_test -tAc \"SELECT COUNT(*) FROM logs;\")\necho \"Original: $ORIG_CNT | Restored: $REST_CNT\"\n[[ \"$ORIG_CNT\" -eq \"$REST_CNT\" ]] && echo \"[SUCCESS] Backup & Restore verified!\"\n\n# 4. Dọn dẹp\ndocker rm -f pg-m07 && rm -f m07.dump .env\n```",
+      "explanationMd": "Tự động kiểm chứng bản backup bằng cách restore sang DB tạm và đối chiếu số dòng đảm bảo bản sao lưu luôn đáng tin cậy.",
+      "alternativeMd": "Dùng `pg_isready` trong vòng `until` thay cho `sleep 4` cố định.",
+      "extensionMd": "Thay `sleep 4` bằng vòng lặp `until docker exec pg-m07 pg_isready -U \"$PG_USER\"; do sleep 1; done`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Đọc cấu hình từ `.env`.",
+        "Có bước kiểm tra tự động đối chiếu số dòng sau khi restore (`5000 == 5000`).",
+        "Dọn dẹp sạch container và file tạm sau khi test."
+      ],
+      "verifyMd": "Output in `Original: 5000 | Restored: 5000` và `[SUCCESS] Backup & Restore verified!`.",
+      "pitfallsMd": "Quên `sleep` vài giây sau `docker run` khiến `psql` chạy trước khi PostgreSQL init xong."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Stateless App vs Stateful Database",
+      "scenarioMd": "Khi server ứng dụng bị lỗi, ta có thể xóa đi tạo lại container mới trong 2 giây. Nhưng với Database, nếu xóa container không gắn Volume hoặc chưa backup thì dữ liệu khách hàng biến mất vĩnh viễn.",
+      "reflectionMd": "Vì sao tư duy vận hành Database đòi hỏi kỷ luật cao hơn nhiều so với tầng Application?",
+      "suggestedAnswerMd": "Application là stateless (có thể thay thế tức thì), còn Database là stateful (lưu trạng thái và tài sản cốt lõi của doanh nghiệp). Vì vậy DB luôn cần Persistent Storage, Replication, Backup tự động kèm diễn tập Restore (PITR), và Migration tương thích ngược."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Đo lường trước khi Tối ưu (Measure with EXPLAIN, Don't Guess)",
+      "scenarioMd": "API chậm và một thành viên đề xuất ngay: 'Chắc do thiếu RAM, nâng cấp server DB lên gấp đôi đi!' hoặc tạo bừa 5 index mới.",
+      "reflectionMd": "Quy trình tối ưu hiệu năng Database khoa học bắt đầu từ đâu?",
+      "suggestedAnswerMd": "Luôn đo lường bằng `pg_stat_activity` / slow query log và `EXPLAIN ANALYZE` để tìm đúng nút thắt cổ chai (thiếu index gây `Seq Scan`, query N+1, hay thiếu connection pool) trước khi tốn tiền nâng phần cứng."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Không bao giờ dùng chung dữ liệu Production trên máy Dev",
+      "scenarioMd": "Để tiện debug, một lập trình viên xin dump toàn bộ DB Production (chứa email, số điện thoại, lịch sử thanh toán của khách hàng) về laptop cá nhân.",
+      "reflectionMd": "Rủi ro bảo mật và pháp lý của việc copy nguyên dữ liệu Production về Dev/Test là gì?",
+      "suggestedAnswerMd": "Dữ liệu Production chứa PII (Personally Identifiable Information). Nếu laptop bị mất hoặc lộ, công ty vi phạm bảo mật và quy định bảo vệ dữ liệu. Môi trường Dev/Test phải dùng dữ liệu giả (seed data) hoặc dữ liệu đã ẩn danh (data masking/anonymization)."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Bốn thao tác dữ liệu cơ bản viết tắt bằng từ **CRUD** trong cơ sở dữ liệu là gì?",
+      "payload": {
+        "options": [
+          "Connect, Run, Upload, Download",
+          "Create, Read, Update, Delete",
+          "Copy, Restore, Unlink, Drop",
+          "Cache, Replicate, Upgrade, Dump"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "CRUD = Create (`INSERT`), Read (`SELECT`), Update (`UPDATE`), Delete (`DELETE`).",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Tại sao cần phải **Externalize Database Connection Configs** (đưa host, port, user, password ra biến môi trường/ConfigMap/Secret) thay vì ghi cứng trong code?",
+      "payload": {
+        "options": [
+          "Để cùng một artifact/image ứng dụng chạy được trên cả Dev, Test và Production mà không cần sửa code hay build lại, đồng thời bảo mật credential",
+          "Vì ngôn ngữ lập trình không cho phép gõ mật khẩu trong code",
+          "Để tăng tốc độ truy vấn SQL gấp 10 lần",
+          "Để bỏ qua bước tạo index"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Tách cấu hình khỏi mã nguồn (12-Factor App) giúp di chuyển artifact giữa các môi trường linh hoạt và không làm lộ mật khẩu lên Git.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Đúng hay Sai: Trong kiến trúc Replication kiểu Primary-Replica, tất cả các lệnh ghi (`INSERT`, `UPDATE`, `DELETE`) đều có thể gửi trực tiếp tới bất kỳ Read Replica nào.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Lệnh ghi phải đi vào **Primary** (Master); các Read Replica ở chế độ chỉ đọc (`read-only`) để chia tải `SELECT` và đồng bộ dữ liệu từ Primary.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Cơ chế **PITR (Point-in-Time Recovery)** dựa vào sự kết hợp giữa hai thành phần nào?",
+      "payload": {
+        "options": [
+          "Index và Connection Pool",
+          "Base Backup định kỳ + Transaction Log liên tục (như WAL của PostgreSQL hoặc Binlog của MySQL)",
+          "Docker Compose và Redis",
+          "Read Replica và Load Balancer"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Base Backup cung cấp điểm khởi đầu, và các file WAL/Binlog lưu liên tục cho phép phát lại giao dịch đến chính xác giây mong muốn trước sự cố.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Khi kiểm tra kế hoạch thực thi câu lệnh SQL bằng `EXPLAIN`, dấu hiệu nào cho thấy câu truy vấn đang phải quét toàn bộ từng dòng của bảng (chưa tận dụng được Index)?",
+      "payload": {
+        "options": [
+          "Index Scan",
+          "Seq Scan (Sequential Scan)",
+          "Hash Join",
+          "Limit"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`Seq Scan` nghĩa là đọc tuần tự cả bảng; với bảng lớn trên cột hay lọc `WHERE`, cần xem xét tạo Index để chuyển sang `Index Scan`.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Trong PostgreSQL, lệnh CLI tiêu chuẩn để xuất sao lưu logic (logical backup) một database ra file là `______`.",
+      "payload": {
+        "acceptedAnswers": [
+          "pg_dump"
+        ]
+      },
+      "explanationMd": "`pg_dump` sao lưu 1 database; `pg_dumpall` sao lưu toàn bộ cluster (cả roles và tất cả databases).",
+      "type": "fill",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Chọn TẤT CẢ các biện pháp giúp tối ưu hiệu năng và độ ổn định của Database Production:",
+      "payload": {
+        "options": [
+          "Tạo Index hợp lý cho các cột thường xuyên dùng trong WHERE / JOIN",
+          "Sử dụng Connection Pooling (PgBouncer, HikariCP) để giới hạn và tái sử dụng kết nối",
+          "Đặt lớp Cache (như Redis) phía trước DB cho dữ liệu đọc nhiều",
+          "Cho ứng dụng kết nối bằng tài khoản superuser `postgres` và mở `max_connections = 5000` không cần pooler"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Indexing, Connection Pooling và Caching là 3 kỹ thuật tối ưu cốt lõi; dùng superuser và mở quá nhiều kết nối thô rất nguy hiểm.",
+      "type": "multi",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Bạn sửa `POSTGRES_PASSWORD` trong `docker-compose.yml` rồi chạy `docker compose up -d`, nhưng ứng dụng vẫn báo `password authentication failed` với mật khẩu mới. Nguyên nhân thường gặp nhất là gì?",
+      "payload": {
+        "options": [
+          "Docker volume dữ liệu cũ (`/var/lib/postgresql/data`) đã được khởi tạo từ lần chạy trước nên image `postgres` bỏ qua biến `POSTGRES_PASSWORD` mới",
+          "PostgreSQL không hỗ trợ đổi mật khẩu",
+          "Cổng 5432 bị sai",
+          "Flyway tự đổi mật khẩu"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Biến môi trường `POSTGRES_*` của image `postgres` chỉ có hiệu lực khi volume data hoàn toàn trống ở lần đầu tiên.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Ghép mỗi khái niệm vận hành DB với đúng ý nghĩa:",
+      "payload": {
+        "pairs": {
+          "Connection Pooling": "Tái sử dụng tập kết nối mở sẵn tới DB để tránh quá tải RAM/CPU",
+          "Read Replica": "Bản sao chỉ đọc đồng bộ từ Primary để chia tải SELECT",
+          "RPO (Recovery Point Objective)": "Lượng dữ liệu tối đa (theo thời gian) có thể chấp nhận mất khi có sự cố",
+          "Least Privilege": "Chỉ cấp quyền SELECT/INSERT/UPDATE/DELETE cho user app thay vì SUPERUSER"
+        }
+      },
+      "explanationMd": "Bốn khái niệm cốt lõi khi vận hành Database trên Production.",
+      "type": "match",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Sắp xếp đúng thứ tự các pha của mẫu **Expand & Contract** khi đổi tên cột trên Production không downtime:",
+      "payload": {
+        "items": [
+          "Triển khai app mới đọc từ cột mới",
+          "Xóa cột cũ sau khi 100% app mới đã ổn định (Contract)",
+          "Thêm cột mới song song và ghi đồng thời cả 2 cột + backfill dữ liệu (Expand)"
+        ],
+        "correctOrder": [
+          "Thêm cột mới song song và ghi đồng thời cả 2 cột + backfill dữ liệu (Expand)",
+          "Triển khai app mới đọc từ cột mới",
+          "Xóa cột cũ sau khi 100% app mới đã ổn định (Contract)"
+        ]
+      },
+      "explanationMd": "Expand (tương thích ngược) → Deploy app mới → Contract (dọn cột cũ).",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Đúng hay Sai: Chạy `CREATE INDEX CONCURRENTLY` trên PostgreSQL Production giúp tạo index mới trên bảng lớn mà vẫn cho phép ứng dụng đọc và ghi (`INSERT/UPDATE`) bình thường trong lúc index đang được xây.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. `CREATE INDEX` thường sẽ khóa ghi bảng, còn `CONCURRENTLY` xây index không chặn ghi.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Trên PostgreSQL, bạn chạy câu lệnh nào để xem danh sách các truy vấn SQL đang chạy và thời gian đã chạy của chúng nhằm tìm query gây nghẽn?",
+      "payload": {
+        "options": [
+          "SELECT * FROM pg_stat_activity;",
+          "SHOW PROCESSLIST FULL;",
+          "SELECT * FROM pg_indexes;",
+          "pg_dump --status"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`pg_stat_activity` là view hệ thống của PostgreSQL hiển thị mọi session/query đang hoạt động (`SHOW PROCESSLIST` là lệnh của MySQL).",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Khi chạy ứng dụng trong container `web` cùng Docker network với container `postgres-db`, vì sao đặt `DB_HOST=localhost` lại bị lỗi `Connection refused`?",
+      "payload": {
+        "options": [
+          "Vì `localhost` bên trong container `web` trỏ tới chính container `web` chứ không phải container `postgres-db`",
+          "Vì PostgreSQL không hỗ trợ TCP/IP",
+          "Vì Docker chỉ cho kết nối qua UDP",
+          "Vì cần dùng `127.0.0.1` thay cho `localhost`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Mỗi container có network namespace riêng; phải dùng tên container/service (`DB_HOST=postgres-db`) để Docker DNS phân giải đúng IP.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Việc tạo quá nhiều Index không cần thiết trên một bảng có tần suất ghi (`INSERT`/`UPDATE`/`DELETE`) rất cao sẽ gây tác dụng phụ gì?",
+      "payload": {
+        "options": [
+          "Làm chậm các thao tác ghi vì Database phải cập nhật đồng thời tất cả các cây Index và tốn thêm dung lượng lưu trữ",
+          "Làm hỏng dữ liệu khóa chính",
+          "Tắt luôn Replication",
+          "Làm `SELECT` chậm đi"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Index giúp tăng tốc đọc (`SELECT`) nhưng có chi phí bảo trì mỗi khi ghi (`INSERT`/`UPDATE`/`DELETE`).",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Khi cấp quyền cho user ứng dụng trên PostgreSQL (`INSERT` vào bảng có cột `SERIAL`), ngoài quyền trên `TABLES`, bạn cần cấp thêm quyền `USAGE, SELECT` trên `______` tương ứng.",
+      "payload": {
+        "acceptedAnswers": [
+          "SEQUENCES",
+          "sequences",
+          "SEQUENCE"
+        ]
+      },
+      "explanationMd": "Cột `SERIAL` / `IDENTITY` dùng Sequence để tự tăng ID, nên user cần quyền trên `ALL SEQUENCES IN SCHEMA public`.",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "Externalize DB Configs",
+      "back": "Không hardcode host/user/pass trong code; truyền qua Env Vars (DB_HOST, DB_PORT, DB_USER, DB_PASSWORD) hoặc Secret."
+    },
+    {
+      "front": "3 trụ cột vận hành DB Production",
+      "back": "1) Replication (HA + Read scaling), 2) Backup + PITR (Base backup + WAL/Binlog), 3) Performance (Index, Connection Pool, Cache)."
+    },
+    {
+      "front": "Connection Pooling là gì?",
+      "back": "Duy trì tập kết nối mở sẵn tới DB (PgBouncer, HikariCP) để tránh mỗi request tạo 1 kết nối mới làm hết RAM DB."
+    },
+    {
+      "front": "Seq Scan vs Index Scan",
+      "back": "Seq Scan đọc tuần tự cả bảng; Index Scan tra cây Index nhanh hơn nhiều cho truy vấn lọc WHERE trên bảng lớn."
+    },
+    {
+      "front": "Expand & Contract Migration",
+      "back": "Thêm cột mới & dual-write -> Deploy app mới đọc cột mới -> Xóa cột cũ sau khi ổn định (Zero-downtime)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Làm thế nào để tăng khả năng chịu tải đọc và độ sẵn sàng (HA) cho một PostgreSQL/MySQL Production?",
+      "sampleAnswer": "Triển khai kiến trúc Primary + Read Replicas (tách lưu lượng ghi vào Primary, lưu lượng đọc sang Replicas và hỗ trợ failover khi Primary gặp sự cố); đặt Connection Pooler (PgBouncer/HikariCP) để kiểm soát số kết nối; dùng Redis cache cho truy vấn lặp; và tối ưu câu SQL/Index qua `EXPLAIN ANALYZE`."
+    },
+    {
+      "question": "Nếu một lập trình viên lỡ tay xóa nhầm một bảng quan trọng trên Production lúc 3 giờ chiều, làm sao bạn khôi phục với ít mất mát dữ liệu nhất?",
+      "sampleAnswer": "Sử dụng **Point-in-Time Recovery (PITR)**: dựng instance mới từ bản Base Backup gần nhất kết hợp phát lại Transaction Logs (WAL của PostgreSQL / Binlog của MySQL) tới đúng 1 giây trước thời điểm chạy lệnh xóa (`recovery_target_time`), kiểm tra dữ liệu rồi promote lên thay thế."
+    },
+    {
+      "question": "Tại sao sửa `POSTGRES_PASSWORD` trong `docker-compose.yml` rồi restart container mà mật khẩu trong DB vẫn không đổi?",
+      "sampleAnswer": "Vì entrypoint của Docker image `postgres` chỉ đọc các biến `POSTGRES_*` để khởi tạo user/DB ở lần đầu tiên khi volume `/var/lib/postgresql/data` trống. Khi volume đã có dữ liệu, cần chạy `ALTER USER ...` trực tiếp bằng `psql` hoặc xóa volume cũ (`docker compose down -v`) nếu là môi trường dev."
+    }
+  ],
+  "resources": [
+    {
+      "title": "Bonus: Databases Handout (p1-10)",
+      "sourcePath": "NEW handouts + checklists/Bonus - Databases Handout.pdf",
+      "resourceType": "pdf"
+    }
+  ]
+}

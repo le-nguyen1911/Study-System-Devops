@@ -1,0 +1,570 @@
+{
+  "dayNumber": 53,
+  "moduleCode": "M14",
+  "title": "Monitoring Fundamentals, Prometheus Architecture, Exporters, Pushgateway & PromQL",
+  "type": "learn",
+  "week": 8,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hiểu các khái niệm Monitoring nền tảng: 4 Golden Signals, Pull vs Push model và 3 trụ cột Observability (Metrics, Logs, Traces)",
+    "Nắm vững kiến trúc Prometheus: Scraper, TSDB, Service Discovery, Exporters (`node_exporter`), Pushgateway và Federation",
+    "Phân biệt 4 loại Metric trong Prometheus (`Counter`, `Gauge`, `Histogram`, `Summary`)",
+    "Viết thành thạo truy vấn PromQL (`rate()`, `increase()`, `sum by`, `histogram_quantile()`) và kiểm chứng trực tiếp trên Prometheus chạy bằng Docker"
+  ],
+  "prerequisites": [
+    "Linux system metrics & networking (M02)",
+    "Docker & Docker Compose (M08)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Ngày 53–56 thực hành hoàn toàn miễn phí trên máy cá nhân bằng **Docker Compose** (`prom/prometheus`, `prom/node-exporter`, `prom/alertmanager`, `grafana/grafana`, `oliver006/redis_exporter`).",
+  "theoryMd": "## 1. Monitoring Fundamentals & 4 Golden Signals (`16 - Prometheus Handout` p1–5)\n\n- **Observability** gồm 3 trụ cột: **Metrics** (số liệu theo thời gian — Prometheus), **Logs** (sự kiện chi tiết — Loki/ELK), **Traces** (luồng request qua microservices — Jaeger/Tempo).\n- **4 Golden Signals (Google SRE):**\n  1. **Latency:** Thời gian phản hồi request (phân biệt latency thành công vs lỗi).\n  2. **Traffic:** Lưu lượng hệ thống đang xử lý (req/s, bytes/s).\n  3. **Errors:** Tỉ lệ request lỗi (`5xx`, timeout).\n  4. **Saturation:** Mức độ đầy tài nguyên (CPU, RAM, Disk I/O, Connection Pool).\n\n---\n\n## 2. Kiến trúc Prometheus: Pull Model & Components (`16 - Prometheus Handout` p6–12)\n\n```mermaid\nflowchart LR\n  Target1[\"App / Node Exporter (:9100/metrics)\"] <-- \"HTTP Pull (Scrape)\" --> Prom[Prometheus Server + TSDB]\n  Batch[\"Cron/Batch Job\"] -->|Push| PGW[Pushgateway :9091]\n  PGW <-- \"Pull\" --> Prom\n  Prom -->|PromQL| Graf[Grafana Dashboards]\n  Prom -->|Fire Alerts| AM[Alertmanager]\n  PromSub[\"Prometheus Child\"] -. \"/federate\" .-> Prom\n```\n\n- **Pull Model:** Prometheus chủ động gọi HTTP GET tới endpoint `/metrics` của các Targets theo chu kỳ `scrape_interval` (vd `15s`). Lợi ích: biết ngay target sống hay chết (`up == 0`), không lo target dội bom làm sập monitoring server.\n- **Exporters:** Chương trình trung gian đọc số liệu từ OS/DB không có sẵn `/metrics` (như Linux `node_exporter :9100`, `redis_exporter :9121`) và xuất ra chuẩn Prometheus text format.\n- **Pushgateway:** Dùng cho **short-lived batch/cron jobs** (chạy vài giây rồi tắt, Prometheus chưa kịp scrape) — job đẩy metric vào Pushgateway rồi kết thúc, Prometheus sẽ pull từ Pushgateway.\n- **Federation:** Cho phép 1 Prometheus tổng scrape có chọn lọc (`/federate`) các metric tổng hợp từ nhiều cụm Prometheus con (đa region/đa cluster).\n\n---\n\n## 3. 4 Metric Types & PromQL (`16 - Prometheus Handout` p13–18)\n\n| Metric Type | Đặc điểm | Ví dụ & Hàm PromQL thường dùng |\n|---|---|---|\n| **Counter** | Chỉ tăng (hoặc reset về 0 khi restart) | `http_requests_total` → **`rate(http_requests_total[5m])`**, `increase(...[1h])` |\n| **Gauge** | Tăng và giảm tùy ý tại thời điểm đo | `node_memory_MemAvailable_bytes`, `up` → dùng trực tiếp hoặc `avg_over_time` |\n| **Histogram** | Đếm phân phối vào các `le` buckets + `_sum` + `_count` | `http_request_duration_seconds_bucket` → **`histogram_quantile(0.95, sum by (le) (rate(...[5m])))`** |\n| **Summary** | Tính sẵn quantile ở phía client | Khó cộng gộp (`sum`) qua nhiều Pod (nên ưu tiên Histogram) |\n\n### Cú pháp PromQL cốt lõi\n- **Label Matchers:** `up{job=\"node-exporter\", instance!=\"localhost:9090\"}`, regex `=~\"web-.*\"`.\n- **Instant Vector vs Range Vector:** `http_requests_total` (1 giá trị tại thời điểm hiện tại) vs `http_requests_total[5m]` (mảng các điểm dữ liệu trong 5 phút qua — bắt buộc khi dùng `rate()`).",
+  "walkthroughMd": "## Demo từng bước: Chạy Prometheus + `node-exporter` bằng Docker Compose & Truy vấn PromQL\n\n### Bước 1: Tạo `prometheus.yml`\n```yaml\nglobal:\n  scrape_interval: 5s\nscrape_configs:\n  - job_name: 'prometheus'\n    static_configs:\n      - targets: ['localhost:9090']\n  - job_name: 'node-exporter'\n    static_configs:\n      - targets: ['node-exporter:9100']\n```\n\n### Bước 2: Khởi chạy với Docker Compose & kiểm tra target `up`\n```bash\ndocker compose up -d prometheus node-exporter\ncurl -s \"http://localhost:9099/api/v1/query?query=up\" | jq .\n```\n\n### Bước 3: Truy vấn CPU & RAM từ `node_exporter`\n```promql\n# % RAM da su dung:\n(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100\n\n# % CPU su dung (loai tru mode='idle'):\n100 - (avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[1m])) * 100)\n```",
+  "summaryMd": "- **Prometheus** hoạt động theo mô hình **Pull** (scrape HTTP `/metrics`), lưu trữ trong **TSDB**.\n- **Exporters** thu thập metric cho OS/DB; **Pushgateway** dành cho short-lived batch jobs; **Federation** gom metric đa cluster.\n- **4 Metric Types:** `Counter` (dùng `rate()`), `Gauge` (giá trị tức thời), `Histogram` (dùng `histogram_quantile()`), `Summary`.\n- **PromQL:** Phân biệt Instant Vector và Range Vector `[5m]`, sử dụng `sum by (...)` để tổng hợp.",
+  "nextDayNoteMd": "Ngày mai (Ngày 54), chúng ta sẽ triển khai **Prometheus Stack trên Kubernetes (Helm + Prometheus Operator)**, cấu hình **Grafana Dashboards** và **Alerting (`PrometheusRule`, `AlertmanagerConfig`)**.",
+  "lab": {
+    "title": "Lab M14-01: Dựng Prometheus + node-exporter bằng Docker Compose & Thực hành PromQL thật",
+    "objectiveMd": "Khởi chạy Prometheus và `node-exporter` qua Docker Compose, kiểm tra Target health, và thực thi các truy vấn PromQL thực tế qua HTTP API (`/api/v1/query`).",
+    "requirementsMd": "1. Viết `prometheus.yml` cấu hình scrape `prometheus` (`localhost:9090`) và `node-exporter` (`node-exporter:9100`) với `scrape_interval: 5s`.\n2. Viết `docker-compose.yml` chạy `prom/prometheus` và `prom/node-exporter`.\n3. Gọi API Prometheus truy vấn: (a) `up`, (b) % RAM đang sử dụng, (c) % CPU đang sử dụng trong 1 phút qua (`rate(...[1m])`), (d) tỷ lệ nhận gói mạng `rate(node_network_receive_bytes_total[1m])`.",
+    "verifyMd": "- `curl -s \"http://localhost:9099/api/v1/query?query=up\"` trả về `\"status\":\"success\"` và cả 2 target có giá trị `\"1\"`.\n- Các truy vấn PromQL CPU/RAM trả về giá trị số thực hợp lệ.",
+    "solutionMd": "```yaml\n# prometheus.yml\nglobal:\n  scrape_interval: 5s\nscrape_configs:\n  - job_name: 'prometheus'\n    static_configs:\n      - targets: ['localhost:9090']\n  - job_name: 'node-exporter'\n    static_configs:\n      - targets: ['node-exporter:9100']\n```\n```bash\n# Truy van qua Prometheus HTTP API\ncurl -s \"http://localhost:9099/api/v1/query?query=up\"\ncurl -s --data-urlencode 'query=(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100' http://localhost:9099/api/v1/query\ncurl -s --data-urlencode 'query=100 - (avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[1m])) * 100)' http://localhost:9099/api/v1/query\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Phân loại 4 kiểu Metric trong Prometheus",
+      "promptMd": "Xác định kiểu Metric (`Counter`, `Gauge`, `Histogram`, `Summary`) phù hợp nhất cho các đại lượng sau: (a) Tổng số HTTP requests nhận được từ lúc app khởi động, (b) Số lượng kết nối DB đang mở hiện tại, (c) Phân phối thời gian phản hồi API (p50, p95, p99) qua nhiều Pod để cộng gộp được, (d) Dung lượng RAM trống còn lại của server.",
+      "criteria": [
+        "Phân loại đúng cả 4 chỉ số."
+      ],
+      "hint1": "Chỉ tăng không giảm → Counter; lên xuống tùy ý → Gauge.",
+      "hint2": "Cần tính p95/p99 cộng gộp được trên nhiều Pod → Histogram.",
+      "solutionMd": "- (a) Tổng số HTTP requests: **Counter**\n- (b) Số kết nối DB đang mở hiện tại: **Gauge**\n- (c) Phân phối thời gian phản hồi API cộng gộp đa Pod: **Histogram**\n- (d) Dung lượng RAM trống còn lại: **Gauge**",
+      "explanationMd": "Chọn đúng kiểu Metric quyết định hàm PromQL nào được phép sử dụng (ví dụ `rate()` chỉ dùng cho `Counter`).",
+      "verifyMd": "Đối chiếu bảng 4 Metric Types trong phần Lý thuyết.",
+      "pitfallsMd": "Dùng `Summary` khi cần tính p95 gộp từ 5 Pod (Summary không cộng trung bình quantile được!).",
+      "alternativeMd": "Dùng `Histogram` cho mọi số đo độ trễ/kích thước request trong microservices.",
+      "extensionMd": "Kiểm tra tiền tố/hậu tố đặt tên chuẩn Prometheus (`_total` cho Counter, `_seconds` / `_bytes` cho đơn vị cơ bản).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Viết cấu hình `prometheus.yml` scrape nhiều Jobs",
+      "promptMd": "Viết file `prometheus.yml` với `scrape_interval: 15s`, `evaluation_interval: 15s` để thu thập metrics từ 3 job: `prometheus` (`localhost:9090`), `linux-nodes` (`10.0.1.10:9100`, `10.0.1.11:9100`), và `node-app` (`app:3000` với đường dẫn `/api/metrics`).",
+      "criteria": [
+        "Khai báo đúng `global:` và `scrape_configs:`.",
+        "Dùng `metrics_path: /api/metrics` cho job `node-app`."
+      ],
+      "hint1": "Mặc định Prometheus scrape ở `/metrics`; nếu app dùng đường dẫn khác phải ghi `metrics_path:`.",
+      "hint2": "Có thể kiểm tra cú pháp file bằng `promtool check config prometheus.yml`.",
+      "solutionMd": "```yaml\nglobal:\n  scrape_interval: 15s\n  evaluation_interval: 15s\n\nscrape_configs:\n  - job_name: 'prometheus'\n    static_configs:\n      - targets: ['localhost:9090']\n\n  - job_name: 'linux-nodes'\n    static_configs:\n      - targets: ['10.0.1.10:9100', '10.0.1.11:9100']\n\n  - job_name: 'node-app'\n    metrics_path: /api/metrics\n    static_configs:\n      - targets: ['app:3000']\n```",
+      "explanationMd": "`promtool check config` giúp bắt lỗi YAML hoặc sai tên trường trước khi reload Prometheus.",
+      "verifyMd": "Chạy `docker run --rm --entrypoint promtool -v $(pwd)/prometheus.yml:/etc/prometheus/prometheus.yml prom/prometheus:v2.54.1 check config /etc/prometheus/prometheus.yml` báo `SUCCESS`.",
+      "pitfallsMd": "Ghi `targets: ['http://app:3000']` (dư `http://` — `targets` chỉ nhận `host:port`, giao thức khai báo ở `scheme: http/https`).",
+      "alternativeMd": "Bật `--web.enable-lifecycle` và reload nóng bằng `curl -X POST http://localhost:9090/-/reload` khi sửa config mà không cần restart container.",
+      "extensionMd": "Thêm `relabel_configs` hoặc `labels: { env: 'prod' }` vào `static_configs`.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Truy vấn PromQL cơ bản với Label Matchers",
+      "promptMd": "Cho metric `http_requests_total{method=\"GET\", status=\"200\", job=\"api\"}`. Viết các truy vấn PromQL để: (a) lấy tất cả series của `job=\"api\"` có `status` bắt đầu bằng `5` (`5xx`), (b) tính tốc độ request mỗi giây trong 5 phút gần nhất, (c) tính tổng tốc độ request toàn cụm gom theo `status`.",
+      "criteria": [
+        "Dùng regex matcher `=~\"5..\"`.",
+        "Dùng `rate(...[5m])` và `sum by (status)`."
+      ],
+      "hint1": "Toán tử regex trong PromQL là `=~` (khớp) và `!~` (không khớp).",
+      "hint2": "Bọc `rate(http_requests_total[5m])` bên trong `sum by (status) (...)`.",
+      "solutionMd": "```promql\n# (a) Cac series 5xx:\nhttp_requests_total{job=\"api\", status=~\"5..\"}\n\n# (b) Toc do req/s trong 5 phut qua:\nrate(http_requests_total{job=\"api\"}[5m])\n\n# (c) Tong req/s gom theo status:\nsum by (status) (rate(http_requests_total{job=\"api\"}[5m]))\n```",
+      "explanationMd": "`rate()` tự động xử lý trường hợp Counter bị reset về 0 khi container/Pod restart, và chia cho số giây của khoảng `[5m]` để ra tốc độ/giây.",
+      "verifyMd": "Kiểm tra trên Prometheus UI hoặc `/api/v1/query` với `prometheus_http_requests_total`.",
+      "pitfallsMd": "Quên `[5m]` khi gọi `rate(http_requests_total)` (gây lỗi `expected type range vector in call to function \"rate\", got instant vector`).",
+      "alternativeMd": "Dùng `increase(...[1h])` nếu muốn biết *tổng số* request tăng thêm trong 1 giờ thay vì req/s.",
+      "extensionMd": "Tính tỉ lệ % lỗi `5xx` trên tổng số request.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Viết PromQL tính % CPU, % RAM và % Disk trống từ `node_exporter`",
+      "promptMd": "Dựa vào các metric thực tế của `node_exporter` (`node_cpu_seconds_total`, `node_memory_MemTotal_bytes`, `node_memory_MemAvailable_bytes`, `node_filesystem_avail_bytes`, `node_filesystem_size_bytes`), viết 3 câu PromQL tính: (a) % CPU đang dùng trên mỗi instance, (b) % RAM đang dùng, (c) % Disk đang sử dụng tại `mountpoint=\"/\"`.",
+      "criteria": [
+        "Loại trừ `mode=\"idle\"` khi tính CPU.",
+        "Lọc `mountpoint=\"/\", fstype!=\"tmpfs\"` cho Disk."
+      ],
+      "hint1": "CPU % = `100 - (avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[1m])) * 100)`.",
+      "hint2": "RAM % = `(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100`.",
+      "solutionMd": "```promql\n# (a) % CPU su dung:\n100 - (avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[1m])) * 100)\n\n# (b) % RAM su dung:\n(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100\n\n# (c) % Disk su dung tai root '/':\n100 - ((node_filesystem_avail_bytes{mountpoint=\"/\", fstype!=\"tmpfs\"} / node_filesystem_size_bytes{mountpoint=\"/\", fstype!=\"tmpfs\"}) * 100)\n```",
+      "explanationMd": "Dùng `MemAvailable_bytes` (thay vì `MemFree_bytes`) phản ánh chính xác bộ nhớ thực sự khả dụng trên Linux (bao gồm page cache có thể thu hồi).",
+      "verifyMd": "Chạy trực tiếp trên container `prometheus` + `node-exporter` trả về giá trị phần trăm từ 0–100.",
+      "pitfallsMd": "Quên `avg by (instance)` cho `node_cpu_seconds_total` sẽ trả về nhiều dòng riêng cho từng core CPU (`cpu=\"0\"`, `cpu=\"1\"`).",
+      "alternativeMd": "Dùng `irate()` nếu muốn xem đỉnh nhọn tức thời trên biểu đồ ngắn, nhưng giữ `rate()` cho Alerting.",
+      "extensionMd": "Viết PromQL tính tốc độ đọc/ghi ổ đĩa (`rate(node_disk_read_bytes_total[1m])`).",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Tính Latency p95 & p99 bằng `histogram_quantile()`",
+      "promptMd": "Ứng dụng xuất ra Histogram `http_request_duration_seconds_bucket` (có labels `le`, `job`, `route`). Viết câu PromQL tính **p95 latency** (phân vị thứ 95) trên toàn cụm cho từng `route` trong 5 phút gần nhất.",
+      "criteria": [
+        "Dùng `histogram_quantile(0.95, ...)`.",
+        "BẮT BUỘC giữ lại label `le` trong `sum by (le, route)`."
+      ],
+      "hint1": "`histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket[5m])))`.",
+      "hint2": "Nếu thiếu `le` trong `by (...)`, hàm `histogram_quantile` sẽ trả về `NaN` hoặc rỗng!",
+      "solutionMd": "```promql\nhistogram_quantile(\n  0.95,\n  sum by (le, route) (\n    rate(http_request_duration_seconds_bucket[5m])\n  )\n)\n```",
+      "explanationMd": "Các bucket tích lũy được xác định bởi nhãn `le` (less than or equal); giữ `le` khi `sum by` cho phép cộng gộp dữ liệu từ mọi Pod trước khi ước lượng phân vị 95%.",
+      "verifyMd": "Với dữ liệu thực từ Prometheus (`/api/v1/query` trên `prometheus_http_request_duration_seconds_bucket`), truy vấn trả về giá trị giây hợp lệ.",
+      "pitfallsMd": "Viết `sum by (route)` mà quên `le` — lỗi kinh điển nhất khi dùng `histogram_quantile`.",
+      "alternativeMd": "Đổi `0.95` thành `0.99` cho p99 hoặc `0.50` cho median.",
+      "extensionMd": "Tính thời gian phản hồi trung bình (mean) từ `_sum` và `_count`: `rate(..._sum[5m]) / rate(..._count[5m])`.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Sử dụng **Pushgateway** cho Batch Job / Backup Script",
+      "promptMd": "Một CronJob chạy script backup PostgreSQL lúc 2 giờ sáng mất 12 giây rồi thoát. Tại sao Prometheus pull model không scrape trực tiếp được job này? Hãy viết lệnh `curl` đẩy 2 metrics `backup_last_success_timestamp` (unix time) và `backup_duration_seconds` lên Pushgateway tại `http://localhost:9091`, và cấu hình job scrape Pushgateway trong `prometheus.yml` (lưu ý `honor_labels: true`).",
+      "criteria": [
+        "Giải thích lý do cần Pushgateway.",
+        "Dùng `curl --data-binary @- http://localhost:9091/metrics/job/pg_backup`.",
+        "Bật `honor_labels: true` trong `prometheus.yml`."
+      ],
+      "hint1": "Nếu job chỉ sống 12s mà `scrape_interval` là 15s, Prometheus có thể bỏ lỡ hoàn toàn!",
+      "hint2": "`honor_labels: true` giữ nguyên nhãn `job`/`instance` gốc mà script đẩy lên thay vì bị Prometheus ghi đè thành nhãn của Pushgateway.",
+      "solutionMd": "**Lý do:** Batch job sống quá ngắn so với chu kỳ `scrape_interval` và không mở port HTTP lâu dài.\n\n**1. Script đẩy metric lên Pushgateway:**\n```bash\ncat <<EOF | curl --data-binary @- http://localhost:9091/metrics/job/pg_backup\n# TYPE backup_last_success_timestamp gauge\nbackup_last_success_timestamp $(date +%s)\n# TYPE backup_duration_seconds gauge\nbackup_duration_seconds 12.4\nEOF\n```\n**2. Cấu hình `prometheus.yml`:**\n```yaml\n  - job_name: 'pushgateway'\n    honor_labels: true\n    static_configs:\n      - targets: ['pushgateway:9091']\n```",
+      "explanationMd": "Pushgateway đóng vai trò bộ đệm trung gian nhận push từ các job ngắn hạn và giữ nguyên giá trị để Prometheus pull định kỳ.",
+      "verifyMd": "Truy vấn `backup_last_success_timestamp` trên Prometheus hiển thị đúng timestamp vừa đẩy.",
+      "pitfallsMd": "Quên `honor_labels: true` khiến mọi metric bị gắn `job=\"pushgateway\"` thay vì `job=\"pg_backup\"`, hoặc lạm dụng Pushgateway cho web app chạy 24/7.",
+      "alternativeMd": "Nếu dùng Kubernetes CronJob, vẫn đẩy qua Pushgateway trong namespace `monitoring`.",
+      "extensionMd": "Tìm hiểu nhược điểm của Pushgateway: metric cũ vẫn tồn tại mãi trên Pushgateway nếu job sau bị chết (nên alert theo `time() - backup_last_success_timestamp > 86400`).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế **Prometheus Federation** gom Metrics từ 3 Cluster",
+      "promptMd": "Công ty có 3 cụm Kubernetes độc lập (`k8s-us`, `k8s-eu`, `k8s-sg`), mỗi cụm đều có một Prometheus riêng. Sếp muốn có một **Global Prometheus** thu thập *chỉ* các metric tổng hợp `job:http_requests:rate5m` và `up` từ 3 cụm đó về 1 màn hình Grafana duy nhất. Viết cấu hình `scrape_configs` sử dụng `/federate` trên Global Prometheus.",
+      "criteria": [
+        "Cấu hình `metrics_path: '/federate'`.",
+        "Dùng `honor_labels: true` và `params: { 'match[]': [...] }`."
+      ],
+      "hint1": "Endpoint `/federate` yêu cầu tham số `match[]` để chỉ kéo các metric cần thiết (tránh làm quá tải Global Prometheus).",
+      "hint2": "Bắt buộc đặt `honor_labels: true` để giữ nhãn gốc của các cluster con.",
+      "solutionMd": "```yaml\nscrape_configs:\n  - job_name: 'federate-clusters'\n    scrape_interval: 30s\n    honor_labels: true\n    metrics_path: '/federate'\n    params:\n      'match[]':\n        - '{__name__=~\"job:.*\"}'\n        - 'up'\n    static_configs:\n      - targets:\n          - 'prom-us.company.internal:9090'\n          - 'prom-eu.company.internal:9090'\n          - 'prom-sg.company.internal:9090'\n```",
+      "explanationMd": "Federation giúp mở rộng Prometheus theo mô hình phân cấp (Hierarchical): các Prometheus con thu thập chi tiết và tính sẵn **Recording Rules** (`job:*`), Prometheus tổng chỉ kéo về các số liệu đã tóm tắt.",
+      "verifyMd": "`promtool check config` báo hợp lệ.",
+      "pitfallsMd": "Đặt `'match[]': ['{__name__=~\".+\"}']` kéo toàn bộ hàng triệu raw time-series từ 3 cụm về 1 máy → gây OOM sập Global Prometheus!",
+      "alternativeMd": "Ở quy mô rất lớn cần lưu trữ dài hạn nhiều năm và HA toàn cầu, dùng **Thanos** hoặc **Cortex / Grafana Mimir** thay cho Federation thuần.",
+      "extensionMd": "Viết thêm `Recording Rule` tạo ra `job:http_requests:rate5m` trên các Prometheus con.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Viết `Recording Rules` tối ưu hiệu năng Dashboard nặng",
+      "promptMd": "Một dashboard Grafana có 20 kỹ sư mở cùng lúc đang chạy câu truy vấn nặng tính tổng tỉ lệ lỗi 5xx trên 500 Pod: `sum(rate(http_requests_total{status=~\"5..\"}[5m])) / sum(rate(http_requests_total[5m]))`. Viết file `recording_rules.yml` để Prometheus tính sẵn kết quả này mỗi 15 giây thành một metric mới tên `job:http_error_ratio:rate5m`.",
+      "criteria": [
+        "Khai báo đúng `groups` → `rules` với `record:` và `expr:`.",
+        "Đặt tên theo quy ước `level:metric:operations`."
+      ],
+      "hint1": "Trong `rules:`, `record:` dùng để lưu metric tính sẵn; `alert:` dùng để cảnh báo.",
+      "hint2": "Tham chiếu `recording_rules.yml` trong mục `rule_files:` của `prometheus.yml`.",
+      "solutionMd": "```yaml\ngroups:\n  - name: http_recording_rules\n    interval: 15s\n    rules:\n      - record: job:http_error_ratio:rate5m\n        expr: |\n          sum by (job) (rate(http_requests_total{status=~\"5..\"}[5m]))\n          /\n          sum by (job) (rate(http_requests_total[5m]))\n```",
+      "explanationMd": "Recording Rules giúp biến các truy vấn PromQL tốn CPU thành time-series tính sẵn, giúp Grafana load tức thì và làm đầu vào gọn nhẹ cho Federation.",
+      "verifyMd": "Kiểm tra file rule bằng `promtool check rules recording_rules.yml`.",
+      "pitfallsMd": "Viết sai quy ước tên hoặc quên cộng `by (job)` ở cả tử số và mẫu số khiến phép chia không khớp nhãn (vector matching mismatch).",
+      "alternativeMd": "Tách riêng tử số (`job:http_errors:rate5m`) và mẫu số (`job:http_requests:rate5m`) thành 2 recording rules để tái sử dụng.",
+      "extensionMd": "Thêm `recording_rules.yml` vào container Prometheus đang chạy và reload bằng `/-/reload`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Target trên Prometheus UI báo `DOWN` (`connection refused` hoặc `context deadline exceeded`)",
+      "promptMd": "Trong Prometheus UI mục *Status → Targets*, job `node-exporter` hiển thị trạng thái `DOWN` với 2 lỗi khác nhau ở 2 môi trường:\n1. `Get \"http://localhost:9100/metrics\": dial tcp 127.0.0.1:9100: connect: connection refused`\n2. `Get \"http://10.0.1.50:9100/metrics\": context deadline exceeded`\n\nTìm nguyên nhân và cách sửa cho từng lỗi.",
+      "criteria": [
+        "Lỗi 1: Prometheus chạy trong Docker nên `localhost` trỏ vào chính container Prometheus, không phải container `node-exporter`.",
+        "Lỗi 2: Firewall / Security Group chặn port 9100 hoặc target quá chậm vượt `scrape_timeout`."
+      ],
+      "hint1": "Trong Docker Compose, các container gọi nhau bằng **tên service** (vd `node-exporter:9100`), KHÔNG phải `localhost`!",
+      "hint2": "`context deadline exceeded` nghĩa là TCP packet bị drop (Security Group/Firewall) hoặc endpoint `/metrics` phản hồi chậm hơn `scrape_timeout`.",
+      "solutionMd": "**Lỗi 1 (`connection refused` ở `localhost:9100`):**\n- *Nguyên nhân:* Prometheus chạy bên trong container riêng; `localhost` bên trong container Prometheus là chính nó, không có tiến trình nào nghe port 9100 ở đó.\n- *Cách sửa:* Đổi target trong `prometheus.yml` thành tên service Docker Compose (`node-exporter:9100`) cùng chung Docker network.\n\n**Lỗi 2 (`context deadline exceeded`):**\n- *Nguyên nhân:* Lỗi timeout kết nối mạng (AWS Security Group / `ufw` trên server `10.0.1.50` chưa mở port `9100` cho IP của Prometheus, hoặc target phản hồi chậm hơn `scrape_timeout` 10s).\n- *Cách sửa:* Mở Inbound TCP `9100` trên Security Group cho SG của Prometheus, kiểm tra từ máy Prometheus bằng `curl -m 5 http://10.0.1.50:9100/metrics`.",
+      "explanationMd": "Phân biệt `connection refused` (sai host/port hoặc service chưa chạy) và `context deadline exceeded` (firewall drop packet / timeout).",
+      "verifyMd": "Sau khi sửa, Target trên `/targets` hoặc query `up` chuyển sang `1` (UP).",
+      "pitfallsMd": "Mở port `9100` cho `0.0.0.0/0` ra toàn Internet thay vì chỉ mở cho IP/SG của Prometheus server.",
+      "alternativeMd": "Kiểm tra nhanh từ trong container Prometheus bằng `wget -qO- http://node-exporter:9100/metrics | head`.",
+      "extensionMd": "Tìm hiểu `scrape_timeout` (luôn phải nhỏ hơn hoặc bằng `scrape_interval`).",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Truy vấn PromQL báo `bad_data: parse error` hoặc trả về `Empty query result`",
+      "promptMd": "Một kỹ sư gõ 2 câu PromQL bị lỗi:\n1. `rate(node_cpu_seconds_total{mode=\"idle\"})` → báo `expected type range vector in call to function \"rate\", got instant vector`.\n2. `sum(rate(http_requests_total{status=\"500\"}[5m])) / sum(rate(http_requests_total[5m]))` → thỉnh thoảng trả về `Empty query result` khi hệ thống chạy mượt không có lỗi `500` nào!\n\nSửa cả 2 câu PromQL trên.",
+      "criteria": [
+        "Câu 1: thêm `[1m]`/`[5m]` vào trong `rate(...)`.",
+        "Câu 2: dùng `or vector(0)` (hoặc `clamp_min`) để khi không có series `status=\"500\"` kết quả trả về `0` thay vì rỗng."
+      ],
+      "hint1": "`rate()` luôn cần Range Vector `[5m]`.",
+      "hint2": "Khi chưa từng có lỗi `500` nào, time-series `status=\"500\"` chưa tồn tại nên tử số rỗng → cả phép chia bị rỗng!",
+      "solutionMd": "**Sửa câu 1:** Thêm khoảng thời gian Range Vector (vd `[5m]`):\n```promql\nrate(node_cpu_seconds_total{mode=\"idle\"}[5m])\n```\n**Sửa câu 2:** Thêm fallback `or vector(0)` cho tử số để tránh rỗng khi chưa có lỗi 500:\n```promql\n(sum(rate(http_requests_total{status=\"500\"}[5m])) or vector(0)) / sum(rate(http_requests_total[5m]))\n```",
+      "explanationMd": "Trong Prometheus, một label value mới (như `status=\"500\"`) chỉ xuất hiện thành time-series sau khi sự kiện đó xảy ra ít nhất 1 lần; dùng `or vector(0)` giúp dashboard luôn vẽ đường `0%` sạch đẹp thay vì `No data`.",
+      "verifyMd": "Thử chạy truy vấn có `or vector(0)` trên Prometheus đang chạy với `status=\"599\"` → trả về `0` thay vì mảng rỗng.",
+      "pitfallsMd": "Thấy Grafana hiện `No data` tưởng Prometheus bị lỗi, thực chất là do chưa có request 500 nào được ghi nhận.",
+      "alternativeMd": "Khởi tạo trước các label `0` trong code ứng dụng khi app boot, hoặc dùng `or on() vector(0)`.",
+      "extensionMd": "Kiểm tra tương tự với `changes(...)` và `resets(...)` trên Counter.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: High Cardinality làm Prometheus ngốn sạch RAM & OOMKilled",
+      "promptMd": "Một developer mới gắn `user_id` và `request_uuid` làm label vào Counter `api_calls_total{user_id=\"...\", request_uuid=\"...\"}`. Sau 2 giờ lên Production với 500,000 request, Prometheus tăng RAM lên 16GB rồi chết `OOMKilled`! Giải thích nguyên nhân (High Cardinality) và cách khắc phục triệt để.",
+      "criteria": [
+        "Giải thích mỗi tổ hợp label tạo ra một time-series riêng trong TSDB/bộ nhớ Prometheus.",
+        "Nêu giải pháp bỏ label unbounded (`user_id`, `uuid`), chuyển thông tin chi tiết sang Logs/Traces."
+      ],
+      "hint1": "Prometheus lưu index của mọi active time-series trên RAM!",
+      "hint2": "Label của Metric chỉ nên là tập hợp giá trị hữu hạn nhỏ (`method`, `status`, `route`, `env`).",
+      "solutionMd": "**Nguyên nhân (High Cardinality Explosion):**\nMỗi tổ hợp giá trị nhãn duy nhất (`{user_id=\"123\", request_uuid=\"abc\"}`) được Prometheus lưu thành một **time-series riêng biệt**. 500,000 `request_uuid` tạo ra 500,000 time-series mới liên tục, làm phình bộ nhớ TSDB head block và bảng chỉ mục đến mức OOMKilled.\n\n**Cách khắc phục:**\n1. **Xóa ngay** các label có giá trị không giới hạn (`user_id`, `request_uuid`, `email`, `ip`) khỏi Prometheus metrics — chỉ giữ các label hữu hạn (`method`, `status_code`, `endpoint_template` như `/users/:id`).\n2. Đưa `user_id` và `request_uuid` vào **Structured Logs (Loki/ELK)** hoặc **Distributed Traces (Jaeger/Tempo)**.\n3. Nếu cần chặn tạm ở phía Prometheus trước khi dev sửa code, dùng `metric_relabel_configs` với `action: labeldrop`.",
+      "explanationMd": "Hiểu và phòng tránh **High Cardinality** là bài học đắt giá nhất khi vận hành Prometheus ở quy mô thực tế.",
+      "verifyMd": "Kiểm tra `Status → TSDB Status` trên Prometheus UI thấy số lượng active series giảm về mức ổn định (vài nghìn thay vì hàng triệu).",
+      "pitfallsMd": "Tăng RAM server Prometheus lên 64GB mà không bỏ label `request_uuid` — sớm muộn 64GB cũng bị tràn!",
+      "alternativeMd": "Dùng `url_template` (`/orders/{id}`) thay vì raw URL (`/orders/987654`) khi gắn nhãn `route`.",
+      "extensionMd": "Kiểm tra top metric nhiều series nhất bằng truy vấn `topk(10, count by (__name__) ({__name__=~\".+\"}))`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Ngày 53: Script Python truy vấn Prometheus API kiểm tra Health & Tài nguyên",
+      "promptMd": "Viết script Python `prom_health_report.py` gọi Prometheus HTTP API (`/api/v1/query` tại `http://localhost:9099` hoặc tham số env `PROM_URL`), thực hiện 3 truy vấn PromQL: (1) `up` để liệt kê target nào đang UP/DOWN, (2) `% RAM đang dùng` từ `node_exporter`, (3) `% CPU đang dùng` trong 1 phút qua. In báo cáo gọn gàng ra terminal và trả exit code `1` nếu có bất kỳ target nào `up == 0`. Chạy thử thật với Docker stack đang bật!",
+      "criteria": [
+        "Gọi `/api/v1/query` bằng `urllib.request` hoặc `requests`.",
+        "Parse JSON `data.result` và xử lý đúng trường hợp target `up == 0`."
+      ],
+      "hint1": "Format JSON trả về của Prometheus `/api/v1/query` là `{\"status\": \"success\", \"data\": {\"result\": [{\"metric\": {...}, \"value\": [timestamp, \"1\"]}]}}`.",
+      "hint2": "Dùng `urllib.parse.urlencode({'query': expr})` để encode câu PromQL an toàn.",
+      "solutionMd": "```python\n#!/usr/bin/env python3\nimport json\nimport os\nimport sys\nimport urllib.parse\nimport urllib.request\n\nPROM_URL = os.getenv(\"PROM_URL\", \"http://localhost:9099\")\n\ndef query_prom(expr):\n    qs = urllib.parse.urlencode({\"query\": expr})\n    with urllib.request.urlopen(f\"{PROM_URL}/api/v1/query?{qs}\", timeout=5) as resp:\n        data = json.loads(resp.read().decode(\"utf-8\"))\n    return data.get(\"data\", {}).get(\"result\", [])\n\ndef main():\n    down = 0\n    print(\"=== PROMETHEUS TARGETS ===\")\n    for item in query_prom(\"up\"):\n        m = item[\"metric\"]\n        val = item[\"value\"][1]\n        status = \"UP\" if val == \"1\" else \"DOWN\"\n        if val != \"1\":\n            down += 1\n        print(f\" - {m.get('job')} ({m.get('instance')}): {status}\")\n\n    print(\"\\n=== NODE RESOURCES ===\")\n    for item in query_prom(\"(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100\"):\n        print(f\" - RAM Used ({item['metric'].get('instance')}): {float(item['value'][1]):.2f}%\")\n\n    for item in query_prom('100 - (avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[1m])) * 100)'):\n        print(f\" - CPU Used ({item['metric'].get('instance')}): {float(item['value'][1]):.2f}%\")\n\n    sys.exit(1 if down > 0 else 0)\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "explanationMd": "Tương tác với Prometheus HTTP API bằng Python giúp tích hợp số liệu giám sát vào Slack bot, Runbook tự động, hoặc CI/CD Smoke Test sau deploy.",
+      "verifyMd": "Chạy script với Prometheus + `node-exporter` đang chạy trong Docker Compose in ra `UP` cho các target và % RAM/CPU thực tế.",
+      "pitfallsMd": "Không URL-encode câu PromQL (chứa dấu cách, `{`, `}`, `\"`) khiến HTTP request bị lỗi `400 Bad Request`.",
+      "alternativeMd": "Dùng thư viện `requests.get(url, params={'query': expr})`.",
+      "extensionMd": "Thêm ngưỡng cảnh báo nếu RAM > 85% thì in `[WARNING]`.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao Prometheus chọn kiến trúc **Pull** (tự đi scrape `/metrics`) thay vì **Push** (ứng dụng tự đẩy số liệu về server)?",
+      "suggestedAnswerMd": "Với Pull model: (1) Prometheus tự biết ngay target nào chết khi không scrape được (`up == 0`); (2) Ứng dụng chỉ cần mở `/metrics` thụ động, không phải lo cấu hình địa chỉ Prometheus server hay chịu tải hàng triệu request push ồ ạt; (3) Có thể chạy nhiều Prometheus song song (HA) cùng scrape chung một target."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi xây dựng hệ thống giám sát theo **4 Golden Signals**, tại sao chỉ theo dõi CPU/RAM (`node_exporter`) thôi là chưa đủ?",
+      "suggestedAnswerMd": "CPU/RAM mới chỉ là **Saturation** (tài nguyên hạ tầng). Rất nhiều sự cố nghiêm trọng (như app trả về lỗi HTTP 500 liên tục, hoặc query DB chậm 5 giây) nhưng CPU vẫn chỉ ở mức 10%! Vì vậy cần kết hợp giám sát **Latency, Traffic, Errors** từ chính ứng dụng."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tại sao trong hệ thống Monitoring cần phân biệt rõ vai trò của **Metrics (Prometheus)** và **Logs (Loki/ELK)**?",
+      "suggestedAnswerMd": "Metrics là số liệu nhẹ, tổng hợp nhanh để vẽ biểu đồ xu hướng và phát cảnh báo real-time (nhưng tránh High Cardinality như `user_id`/`request_id`). Logs lưu chi tiết từng sự kiện/stacktrace để điều tra nguyên nhân gốc rễ sau khi cảnh báo nổ ra."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Mô hình thu thập dữ liệu chính mặc định của Prometheus Server là gì?",
+      "payload": {
+        "options": [
+          "Push (ứng dụng tự đẩy metric tới Prometheus)",
+          "Pull (Prometheus chủ động HTTP GET tới endpoint `/metrics` của các Targets)",
+          "SSH vào từng server đọc file log",
+          "SNMP Trap"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Prometheus hoạt động theo mô hình Pull-based HTTP scraping (ngoại lệ dùng Pushgateway cho batch job ngắn hạn).",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Exporter phổ biến nhất dùng để thu thập thông số hệ điều hành Linux (CPU, RAM, Disk, Network) ở cổng mặc định `9100` là gì?",
+      "payload": {
+        "options": ["cadvisor", "node_exporter", "blackbox_exporter", "redis_exporter"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`node_exporter` (cổng `9100`) thu thập metrics phần cứng và kernel Linux/Unix.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Bạn nên dùng **Pushgateway** cho tất cả các ứng dụng web API chạy 24/7 để giảm tải cho Prometheus.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Pushgateway chỉ dành cho **short-lived batch/cron jobs** không kịp để Prometheus scrape. Dùng Pushgateway cho web app 24/7 sẽ làm mất tính năng kiểm tra `up == 0` và tạo điểm nghẽn đơn (SPOF).",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Kiểu Metric nào trong Prometheus chỉ có thể tăng (hoặc reset về 0 khi tiến trình khởi động lại) và thường dùng kèm hàm `rate()`?",
+      "payload": {
+        "options": ["Gauge", "Counter", "Histogram", "Summary"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`Counter` đo các giá trị tích lũy như tổng số request (`http_requests_total`), tổng số lỗi.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Vì sao khi tính p95 latency bằng `histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))`, ta BẮT BUỘC phải giữ lại nhãn `le` trong `sum by`?",
+      "payload": {
+        "options": [
+          "Vì `le` là tên server",
+          "Vì `le` (less than or equal) định nghĩa các ngưỡng bucket để `histogram_quantile` nội suy ra phân vị thứ 95",
+          "Vì nếu thiếu `le` Prometheus sẽ tắt",
+          "Để lọc bỏ request lỗi"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Thiếu `le` trong `by (...)` sẽ gộp mất các bucket nên `histogram_quantile()` không thể tính được.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong PromQL, hàm `rate(http_requests_total[5m])` trả về giá trị mang ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Tổng số request trong 5 phút qua",
+          "Tốc độ tăng trung bình **mỗi giây** (requests/second) trong khoảng 5 phút qua",
+          "Giá trị lớn nhất của Counter",
+          "Phần trăm lỗi 5xx"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`rate()` luôn quy đổi về đơn vị **per-second** (mỗi giây); còn `increase()` trả về tổng mức tăng trong khoảng thời gian đó.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Tính năng nào của Prometheus cho phép một Prometheus Server tổng hợp kéo (scrape) có chọn lọc các metric từ nhiều Prometheus Server con ở các cluster khác nhau?",
+      "payload": {
+        "options": ["Alertmanager", "Federation (`/federate`)", "Pushgateway", "ServiceMonitor"],
+        "correctIndex": 1
+      },
+      "explanationMd": "Prometheus Federation dùng endpoint `/federate` kèm `match[]` để xây dựng kiến trúc giám sát phân cấp.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "remember",
+      "questionMd": "Đâu là **4 Golden Signals** trong giám sát hệ thống của Google SRE?",
+      "payload": {
+        "options": ["Latency", "Traffic", "Errors", "Saturation", "Deployment Frequency"],
+        "correctIndices": [0, 1, 2, 3]
+      },
+      "explanationMd": "4 Golden Signals gồm Latency, Traffic, Errors, Saturation (`Deployment Frequency` thuộc nhóm DORA Metrics).",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trong `prometheus.yml`, khi scrape từ Pushgateway hoặc Federation, ta đặt `______: true` để Prometheus giữ nguyên nhãn `job`/`instance` gốc thay vì ghi đè.",
+      "payload": {
+        "acceptedAnswers": ["honor_labels"]
+      },
+      "explanationMd": "`honor_labels: true` ngăn Prometheus ghi đè các nhãn trùng tên từ target.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Khi dev gắn `request_id` (UUID ngẫu nhiên cho mỗi request) làm label vào Prometheus metric, hậu quả nghiêm trọng nào sẽ xảy ra?",
+      "payload": {
+        "options": [
+          "Grafana vẽ biểu đồ đẹp hơn",
+          "Bùng nổ **High Cardinality** (tạo hàng triệu time-series mới), làm Prometheus cạn kiệt RAM và crash OOMKilled",
+          "Prometheus tự động bỏ qua label đó",
+          "Chỉ ảnh hưởng đến `node_exporter`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Không bao giờ đưa giá trị không giới hạn (UUID, user_id, email, IP) vào Prometheus metric labels.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Toán tử matcher nào trong PromQL dùng để lọc theo biểu thức chính quy (regex), ví dụ chọn các mã lỗi `500`, `502`, `503` bằng `status=~\"5..\"`?",
+      "payload": {
+        "options": ["=", "!=", "=~", "==="],
+        "correctIndex": 2
+      },
+      "explanationMd": "`=~` là regex match; `!~` là regex not-match.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi tính % RAM đang sử dụng trên Linux từ `node_exporter`, vì sao nên dùng `node_memory_MemAvailable_bytes` thay vì `node_memory_MemFree_bytes`?",
+      "payload": {
+        "options": [
+          "Vì Linux dùng RAM rảnh làm Page Cache/Buffers và sẵn sàng giải phóng ngay cho app; `MemAvailable` phản ánh đúng RAM thực sự có thể cấp",
+          "Vì `MemFree_bytes` không tồn tại",
+          "Vì `MemAvailable_bytes` đo bằng MB",
+          "Không có sự khác biệt"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Linux luôn tận dụng RAM trống làm disk cache nên `MemFree` thường rất thấp dù hệ thống hoàn toàn khỏe mạnh.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "understand",
+      "questionMd": "Sắp xếp đúng luồng đi của dữ liệu giám sát đối với một **Batch Job ngắn hạn** dùng Pushgateway:",
+      "payload": {
+        "items": [
+          "Prometheus Server định kỳ pull (scrape) metric từ Pushgateway về TSDB",
+          "Batch Job chạy xong và HTTP POST metric lên Pushgateway (:9091)",
+          "Grafana truy vấn PromQL từ Prometheus Server để hiển thị lên Dashboard",
+          "Batch Job kết thúc và thoát"
+        ],
+        "correctOrder": [
+          "Batch Job chạy xong và HTTP POST metric lên Pushgateway (:9091)",
+          "Batch Job kết thúc và thoát",
+          "Prometheus Server định kỳ pull (scrape) metric từ Pushgateway về TSDB",
+          "Grafana truy vấn PromQL từ Prometheus Server để hiển thị lên Dashboard"
+        ]
+      },
+      "explanationMd": "Job đẩy lên Pushgateway → Job thoát → Prometheus scrape Pushgateway → Grafana truy vấn.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi thành phần trong hệ sinh thái Prometheus với chức năng chính:",
+      "payload": {
+        "pairs": {
+          "node_exporter": "Thu thập CPU, RAM, Disk, Network của server Linux",
+          "Pushgateway": "Nhận metric đẩy lên từ các batch/cron job ngắn hạn",
+          "Recording Rule": "Tính toán trước các câu PromQL nặng thành metric mới",
+          "TSDB": "Cơ sở dữ liệu chuỗi thời gian lưu trữ metrics của Prometheus"
+        }
+      },
+      "explanationMd": "4 khái niệm nền tảng của kiến trúc Prometheus.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để reload lại file cấu hình `prometheus.yml` mà KHÔNG cần restart container Prometheus (khi đã bật `--web.enable-lifecycle`), ta gửi HTTP request nào?",
+      "payload": {
+        "options": [
+          "GET http://localhost:9090/-/reload",
+          "POST http://localhost:9090/-/reload",
+          "POST http://localhost:9090/api/v1/restart",
+          "DELETE http://localhost:9090/-/config"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`curl -X POST http://localhost:9090/-/reload` (hoặc gửi tín hiệu `kill -HUP`) tải lại cấu hình mà không làm gián đoạn việc thu thập.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "4 Golden Signals của Google SRE?",
+      "backMd": "1. **Latency** (độ trễ)\n2. **Traffic** (lưu lượng)\n3. **Errors** (tỉ lệ lỗi)\n4. **Saturation** (độ bão hòa tài nguyên)"
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "4 Metric Types trong Prometheus và hàm chính?",
+      "backMd": "- **Counter** (chỉ tăng): `rate()`, `increase()`\n- **Gauge** (tăng/giảm): giá trị trực tiếp\n- **Histogram** (buckets `le`): `histogram_quantile()`\n- **Summary** (quantile phía client)"
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Khi nào dùng Pushgateway thay vì Scrape trực tiếp?",
+      "backMd": "Chỉ dùng cho **short-lived batch / cron jobs** chạy vài giây rồi tắt, không kịp để Prometheus scrape định kỳ."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "High Cardinality trong Prometheus là gì?",
+      "backMd": "Gắn nhãn có vô hạn giá trị (như `user_id`, `uuid`, `email`) vào metric, tạo ra hàng triệu time-series làm tràn RAM và OOMKilled Prometheus."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "PromQL tính % RAM đã dùng từ `node_exporter`?",
+      "backMd": "`(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100`"
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "So sánh mô hình Pull của Prometheus với mô hình Push của các hệ thống giám sát truyền thống. Khi nào Prometheus cần Pushgateway?",
+      "answerMd": "**Pull model** giúp Prometheus chủ động kiểm soát tần suất thu thập, tự phát hiện ngay target chết (`up == 0`) mà không cần cấu hình địa chỉ monitoring server vào từng app. Chỉ dùng **Pushgateway** cho các **short-lived batch/cron jobs** kết thúc nhanh hơn `scrape_interval`."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Phân biệt `Counter`, `Gauge`, `Histogram` và `Summary` trong Prometheus. Vì sao khi tính p95 latency cho microservices nên chọn `Histogram`?",
+      "answerMd": "`Counter` chỉ tăng (dùng `rate()`); `Gauge` tăng/giảm tùy ý. `Summary` tính quantile sẵn ở từng Pod nên không thể cộng gộp chính xác qua nhiều Pod. `Histogram` chia vào các bucket `le` cộng dồn được qua `sum by (le) (rate(...))` rồi mới tính `histogram_quantile(0.95, ...)` cho toàn dịch vụ."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Nếu Prometheus Server bị tăng RAM đột biến và OOMKilled trên Production, bạn điều tra và xử lý như thế nào?",
+      "answerMd": "Kiểm tra mục **TSDB Status** xem metric/label nào có số lượng time-series cao bất thường (hoặc chạy `topk(10, count by (__name__) ({__name__=~\".+\"}))`). Nguyên nhân thường do **High Cardinality** (label chứa `user_id`, `request_id`, raw URL). Khắc phục bằng cách bỏ các label đó khỏi metric (hoặc `labeldrop` tạm bằng `metric_relabel_configs`) và đưa chi tiết sang Logs/Traces."
+    }
+  ],
+  "resources": [
+    {
+      "title": "16 - Prometheus Handout (Trang 1–18: Architecture, Exporters, Pushgateway, PromQL, Federation)",
+      "sourcePath": "NEW handouts + checklists/16 - Prometheus Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "DevOps_Introduction_Gradle_Jenkins.pdf (Slides 56–58: Monitoring Intro)",
+      "sourcePath": "Lesson 9. Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf",
+      "resourceType": "slides"
+    }
+  ]
+}

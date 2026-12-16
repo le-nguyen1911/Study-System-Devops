@@ -1,0 +1,589 @@
+{
+  "dayNumber": 41,
+  "moduleCode": "M11",
+  "title": "EC2 Compute, AWS ECR & Jenkins CI/CD Deployment lên EC2",
+  "type": "learn",
+  "week": 6,
+  "durationMinutes": 270,
+  "objectives": [
+    "Khởi tạo và quản trị máy ảo AWS EC2 (AMI, Instance Type, Key Pair chmod 400, User Data, EBS, Elastic IP)",
+    "Thiết lập AWS Elastic Container Registry (ECR) và đăng nhập/push/pull Docker image an toàn",
+    "Xây dựng Jenkins Pipeline tự động build Docker image, push lên ECR (hoặc Docker Hub) và deploy lên EC2 qua SSH Agent & Docker Compose",
+    "Quản lý dynamic versioning & truyền biến môi trường từ Jenkins sang script triển khai trên EC2"
+  ],
+  "prerequisites": [
+    "AWS IAM, VPC, Subnets, Security Group (Ngày 40)",
+    "Docker & Docker Compose (M08)",
+    "Jenkinsfile Declarative Pipeline & Credentials (M10)"
+  ],
+  "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud Lab (theo ASSUMPTIONS.md):**\n> - **EC2:** Chọn `t2.micro` hoặc `t3.micro` (nằm trong AWS Free Tier 750 giờ/tháng năm đầu). Nếu dùng ngoài Free Tier, giá ~$0.0104–0.012/giờ.\n> - **EBS Volume:** 30 GB General Purpose SSD (`gp2`/`gp3`) miễn phí trong Free Tier; ngoài Free Tier ~$0.08–0.10/GB/tháng.\n> - **AWS ECR:** 500 MB lưu trữ miễn phí/tháng cho Private Repository.\n> - **Dọn tài nguyên sau Lab:** Luôn `Terminate` EC2 (không chỉ Stop nếu muốn giải phóng EBS) và xóa image trên ECR khi học xong.",
+  "theoryMd": "## 1. AWS EC2 (Elastic Compute Cloud) (`09 - AWS Handout` p17–21)\n\nEC2 là dịch vụ máy ảo IaaS cốt lõi của AWS.\n\n- **AMI (Amazon Machine Image):** Template chứa OS và phần mềm cài sẵn (ví dụ Amazon Linux 2023, Ubuntu 24.04 LTS).\n- **Instance Type:** Quy định CPU, RAM, Network (ví dụ `t2.micro` 1 vCPU/1GB RAM cho Free Tier, `t3.medium`, `c5.large` tối ưu CPU, `r5.large` tối ưu RAM).\n- **Key Pair (`.pem`):** Khóa SSH để đăng nhập EC2 (Linux dùng user `ec2-user` cho Amazon Linux hoặc `ubuntu` cho Ubuntu). Bắt buộc `chmod 400 my-key.pem`.\n- **User Data:** Script chạy **một lần duy nhất** với quyền `root` khi EC2 khởi động lần đầu — rất hữu ích để tự động cài Docker và Docker Compose.\n- **Elastic IP (EIP):** IP Public tĩnh gắn vào EC2 (vì mặc định khi Stop/Start EC2, Public IPv4 động sẽ bị đổi). *Lưu ý: EIP không gắn vào EC2 đang chạy sẽ bị tính phí!*\n\n---\n\n## 2. AWS ECR (Elastic Container Registry)\n\nECR là Docker Registry riêng tư được quản lý bởi AWS, tích hợp chặt với IAM:\n- URL repository có dạng: `<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/<REPO_NAME>`\n- Token đăng nhập ECR chỉ có hiệu lực **12 giờ** và lấy động qua AWS CLI:\n\n```bash\naws ecr get-login-password --region ap-southeast-1 | \\\n  docker login --username AWS --password-stdin 123456789012.dkr.ecr.ap-southeast-1.amazonaws.com\n```\n\n---\n\n## 3. Luồng Jenkins CI/CD Deploy lên EC2 (`09 -AWS Checklist` Demos 4–7)\n\n```mermaid\nflowchart LR\n  Dev[Developer Git Push] --> Jenkins[Jenkins Pipeline]\n  Jenkins -->|1. Build JAR & Docker Image| ECR[(AWS ECR / Docker Hub)]\n  Jenkins -->|2. scp docker-compose.yml & script| EC2[AWS EC2 Target]\n  Jenkins -->|3. sshagent run server-cmds.sh| EC2\n  EC2 -->|4. docker compose pull & up -d| App[Running Containers]\n```\n\n### Các thành phần chính trên Jenkins & EC2\n1. **Jenkins Credentials:**\n   - `ec2-ssh-key`: SSH Username with private key (`ec2-user` + nội dung file `.pem`).\n   - `aws-ecr-creds` hoặc IAM Role nếu Jenkins chạy trên EC2.\n2. **Plugin `SSH Agent`:** Cho phép `Jenkinsfile` thực thi `scp` và `ssh` an toàn trong block `sshagent(['ec2-ssh-key']) { ... }`.\n3. **`server-cmds.sh` trên EC2:** Nhận tên/tag image (ví dụ `IMAGE=$1`), xuất biến môi trường `export IMAGE`, rồi chạy `docker compose -f docker-compose.yaml up -d` (tránh hardcode version trong `docker-compose.yaml`).",
+  "walkthroughMd": "## Demo từng bước: User Data cài Docker trên EC2 & Deploy từ Jenkins\n\n### Bước 1: Script User Data cài Docker khi tạo EC2 (Amazon Linux 2023 / Ubuntu)\n```bash\n#!/bin/bash\napt-get update -y\napt-get install -y docker.io docker-compose-v2\nsystemctl enable --now docker\nusermod -aG docker ubuntu\n```\n\n### Bước 2: Chuẩn bị `docker-compose.yaml` dùng biến môi trường `${IMAGE}`\n```yaml\nservices:\n  java-app:\n    image: ${IMAGE}\n    ports:\n      - \"8080:8080\"\n    restart: unless-stopped\n  postgres:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_PASSWORD: ${DB_PASS}\n```\n\n### Bước 3: Script `server-cmds.sh` và gọi từ `Jenkinsfile`\n```groovy\nstage('Deploy to EC2') {\n  steps {\n    sshagent(['ec2-ssh-key']) {\n      sh \"\"\"\n        scp -o StrictHostKeyChecking=no docker-compose.yaml server-cmds.sh ubuntu@${EC2_HOST}:/home/ubuntu/\n        ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} \"bash /home/ubuntu/server-cmds.sh ${ECR_REPO}:${IMAGE_TAG}\"\n      \"\"\"\n    }\n  }\n}\n```",
+  "summaryMd": "- **EC2:** Chọn đúng AMI, Instance Type (`t2.micro`/`t3.micro` Free Tier), bảo mật Key Pair `chmod 400`, dùng User Data để bootstrap Docker.\n- **ECR:** Private registry chuẩn AWS, đăng nhập bằng token tạm 12h từ `aws ecr get-login-password`.\n- **Jenkins → EC2:** Dùng `sshagent` copy `docker-compose.yaml` + `server-cmds.sh`, truyền `${IMAGE_TAG}` động qua tham số để zero-hardcode version.",
+  "nextDayNoteMd": "Ngày mai (Ngày 42) là ngày **Ôn tập & Kiểm tra tổng hợp Tuần 6** (kết hợp M10 Jenkins CI/CD + M11 Cloud/IAM/VPC/EC2/ECR).",
+  "lab": {
+    "title": "Lab M11-02: Viết Pipeline Jenkins deploy Docker Compose lên EC2 + Mô phỏng local",
+    "requirementsMd": "1. Viết `docker-compose.yaml` sử dụng biến `${APP_IMAGE}` (mặc định `nginx:alpine` khi test local).\n2. Viết `server-cmds.sh` nhận tham số `$1` (image tag), kiểm tra đầu vào, export `APP_IMAGE`, pull image và chạy `docker compose up -d`.\n3. Viết stage `Build & Push ECR` và `Deploy EC2` trong `Jenkinsfile` dùng `sshagent`.\n4. Chạy kiểm thử `docker-compose.yaml` với `APP_IMAGE=nginx:alpine` trên máy local rồi dọn sạch.",
+    "verifyMd": "- `docker compose config` hợp lệ.\n- Chạy `bash server-cmds.sh nginx:alpine` khởi động được container và `curl localhost:8085` trả về HTTP 200.",
+    "solutionMd": "### 1. `docker-compose.yaml`\n```yaml\nservices:\n  web:\n    image: ${APP_IMAGE:-nginx:alpine}\n    ports:\n      - \"8085:80\"\n    restart: unless-stopped\n```\n\n### 2. `server-cmds.sh`\n```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nexport APP_IMAGE=\"${1:?Usage: $0 <image:tag>}\"\necho \"Deploying image: $APP_IMAGE\"\ndocker compose -f docker-compose.yaml pull\ndocker compose -f docker-compose.yaml up -d --remove-orphans\ndocker compose -f docker-compose.yaml ps\n```\n\n### 3. `Jenkinsfile` (trích đoạn Deploy)\n```groovy\nstage('Push to ECR') {\n  steps {\n    sh '''\n      aws ecr get-login-password --region ap-southeast-1 | docker login --username AWS --password-stdin $ECR_REGISTRY\n      docker build -t $ECR_REGISTRY/my-app:$BUILD_NUMBER .\n      docker push $ECR_REGISTRY/my-app:$BUILD_NUMBER\n    '''\n  }\n}\nstage('Deploy to EC2') {\n  steps {\n    sshagent(['ec2-ssh-key']) {\n      sh '''\n        scp -o StrictHostKeyChecking=no docker-compose.yaml server-cmds.sh ubuntu@$EC2_HOST:/home/ubuntu/\n        ssh -o StrictHostKeyChecking=no ubuntu@$EC2_HOST \"chmod +x /home/ubuntu/server-cmds.sh && /home/ubuntu/server-cmds.sh $ECR_REGISTRY/my-app:$BUILD_NUMBER\"\n      '''\n    }\n  }\n}\n```\n\n### 4. Kiểm thử local & Dọn dẹp\n```bash\ndocker compose -f docker-compose.yaml config\ndocker compose -f docker-compose.yaml down -v\n```\n**Dọn dẹp trên AWS:** `aws ec2 terminate-instances --instance-ids <id>` và xóa repository/images trên ECR.",
+    "isVerified": false,
+    "objectiveMd": "Hoàn thiện bộ file triển khai (`docker-compose.yaml`, `server-cmds.sh`, `Jenkinsfile`) chuẩn mô hình Jenkins → ECR → EC2 và kiểm chứng logic script `server-cmds.sh` + `docker-compose.yaml` bằng Docker local."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Bảo mật SSH Key Pair và đăng nhập EC2",
+      "promptMd": "Bạn vừa tải file `devops-lab.pem` từ AWS Console về máy Linux/macOS. Viết các lệnh để phân quyền chuẩn cho file key và SSH vào EC2 Ubuntu có IP `54.169.10.20`.",
+      "hint1": "SSH sẽ từ chối key nếu file `.pem` có quyền đọc cho group/others.",
+      "hint2": "`chmod 400 devops-lab.pem`.",
+      "solutionMd": "```bash\nchmod 400 ~/Downloads/devops-lab.pem\nssh -i ~/Downloads/devops-lab.pem ubuntu@54.169.10.20\n```",
+      "explanationMd": "`chmod 400` chỉ cho phép owner đọc file key, đáp ứng yêu cầu bảo mật của OpenSSH client.",
+      "alternativeMd": "Cấu hình alias trong `~/.ssh/config` để gõ ngắn gọn `ssh my-ec2`.",
+      "extensionMd": "Dùng `ssh-keygen -y -f devops-lab.pem` để trích xuất public key tương ứng.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đặt quyền `400` hoặc `600` cho file `.pem`.",
+        "Dùng đúng username `ubuntu` và cờ `-i`."
+      ],
+      "verifyMd": "`stat -c %a ~/Downloads/devops-lab.pem` in ra `400`.",
+      "pitfallsMd": "Quên `chmod 400` dẫn đến lỗi `Permissions 0644 for 'devops-lab.pem' are too open`, hoặc dùng nhầm user `ec2-user` cho Ubuntu AMI."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Viết EC2 User Data tự động cài Docker & Git",
+      "promptMd": "Viết script EC2 User Data cho Ubuntu 24.04 để khi máy ảo khởi động lần đầu sẽ tự động cài đặt `git`, `docker.io`, bật dịch vụ Docker và thêm user `ubuntu` vào nhóm `docker`.",
+      "hint1": "User Data chạy dưới quyền `root` nên không cần `sudo`.",
+      "hint2": "Dùng `systemctl enable --now docker` và `usermod -aG docker ubuntu`.",
+      "solutionMd": "```bash\n#!/bin/bash\nset -e\napt-get update -y\napt-get install -y git docker.io docker-compose-v2\nsystemctl enable --now docker\nusermod -aG docker ubuntu\n```",
+      "explanationMd": "User Data giúp tự động hóa bootstrap VM ngay lúc tạo, giảm thao tác SSH cài thủ công.",
+      "alternativeMd": "Trong production dùng Packer hoặc Ansible để chuẩn hóa Golden AMI thay vì cài nặng qua User Data.",
+      "extensionMd": "Thêm lệnh cài `awscli` hoặc `jq` vào script trên.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Bắt đầu bằng `#!/bin/bash`.",
+        "Dùng `-y` cho `apt-get` (non-interactive)."
+      ],
+      "verifyMd": "Sau khi EC2 lên, kiểm tra log User Data tại `/var/log/cloud-init-output.log` và chạy `docker --version`.",
+      "pitfallsMd": "Thiếu `-y` khiến `apt-get install` treo chờ nhập `Y/n` vô thời hạn."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Đăng nhập AWS ECR và Push Docker Image",
+      "promptMd": "Cho AWS Account ID `111122223333`, Region `ap-southeast-1`, ECR repo tên `backend-api`, và image local đang có là `backend-api:1.0.5`. Viết chuỗi lệnh login ECR, tag image và push lên ECR.",
+      "hint1": "Username khi login Docker với ECR luôn là `AWS`.",
+      "hint2": "`docker tag backend-api:1.0.5 111122223333.dkr.ecr.ap-southeast-1.amazonaws.com/backend-api:1.0.5`.",
+      "solutionMd": "```bash\nREGISTRY=\"111122223333.dkr.ecr.ap-southeast-1.amazonaws.com\"\naws ecr get-login-password --region ap-southeast-1 | docker login --username AWS --password-stdin \"$REGISTRY\"\ndocker tag backend-api:1.0.5 \"$REGISTRY/backend-api:1.0.5\"\ndocker push \"$REGISTRY/backend-api:1.0.5\"\n```",
+      "explanationMd": "`--password-stdin` giúp không làm lộ token đăng nhập ECR trong process list (`ps aux`) hay shell history.",
+      "alternativeMd": "Dùng `amazon-ecr-credential-helper` trên EC2 để Docker tự động lấy token ECR khi pull.",
+      "extensionMd": "Cấu hình Lifecycle Policy trên ECR để tự động xóa các untagged images cũ sau 7 ngày.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Lấy password bằng `aws ecr get-login-password`.",
+        "Tag đúng định dạng `<acct>.dkr.ecr.<region>.amazonaws.com/<repo>:<tag>`."
+      ],
+      "verifyMd": "`aws ecr list-images --repository-name backend-api --region ap-southeast-1` hiển thị tag `1.0.5`.",
+      "pitfallsMd": "Quên `docker tag` với prefix ECR registry trước khi `docker push` (Docker sẽ cố push lên Docker Hub và báo `denied`)."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Viết `server-cmds.sh` chuẩn hóa triển khai Docker Compose trên EC2",
+      "promptMd": "Viết script `server-cmds.sh` đặt trên EC2 nhận 2 tham số: `$1` là ECR image đầy đủ (vd `.../app:12`) và `$2` là AWS region. Script phải login ECR, export `IMAGE=$1`, kéo image mới, khởi động lại stack với `docker compose up -d`, và dọn image thừa (`dangling`).",
+      "hint1": "Dùng `set -euo pipefail` để dừng ngay nếu login hoặc pull lỗi.",
+      "hint2": "`docker image prune -f` giúp EC2 không bị đầy ổ cứng EBS 8GB-30GB sau nhiều lần deploy.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nexport IMAGE=\"${1:?Thieu tham so IMAGE}\"\nREGION=\"${2:?Thieu tham so REGION}\"\nREGISTRY=\"${IMAGE%%/*}\"\n\naws ecr get-login-password --region \"$REGION\" | docker login --username AWS --password-stdin \"$REGISTRY\"\ndocker compose -f docker-compose.yaml pull\ndocker compose -f docker-compose.yaml up -d --remove-orphans\ndocker image prune -f\n```",
+      "explanationMd": "`${IMAGE%%/*}` tự động tách phần registry domain từ tên image đầy đủ (ví dụ `123456.dkr.ecr.ap-southeast-1.amazonaws.com`).",
+      "alternativeMd": "Nếu dùng Docker Hub thay ECR thì bỏ bước `aws ecr get-login-password` (hoặc login bằng token Docker Hub).",
+      "extensionMd": "Thêm bước kiểm tra healthcheck (`curl -sf http://localhost:8080/actuator/health`) sau `up -d` để báo fail về Jenkins nếu app không lên.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Kiểm tra đủ 2 tham số bằng `${1:?...}`.",
+        "Có bước login ECR, `docker compose pull`, `up -d`, `image prune -f`."
+      ],
+      "verifyMd": "Chạy `bash -n server-cmds.sh` không báo lỗi cú pháp.",
+      "pitfallsMd": "Không dọn image cũ trên EC2 dẫn đến hết dung lượng disk (`no space left on device`) sau vài chục lần Jenkins deploy."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Cấu hình Jenkinsfile dùng `sshagent` copy & chạy script trên EC2",
+      "promptMd": "Viết một `stage('Deploy to EC2')` trong Declarative `Jenkinsfile` sử dụng credential ID `ec2-deploy-key`, copy `docker-compose.yaml` và `server-cmds.sh` tới `/home/ec2-user/app/` và chạy script với tag `${env.IMAGE_TAG}`.",
+      "hint1": "Đảm bảo thư mục đích `/home/ec2-user/app` đã tồn tại trước khi `scp` hoặc chạy `ssh ... mkdir -p` trước.",
+      "hint2": "Dùng dấu ngoặc kép `\"\"\"` trong Groovy nếu muốn nội suy biến `${EC2_IP}`.",
+      "solutionMd": "```groovy\nstage('Deploy to EC2') {\n  steps {\n    sshagent(['ec2-deploy-key']) {\n      sh \"\"\"\n        ssh -o StrictHostKeyChecking=no ec2-user@${EC2_IP} \"mkdir -p /home/ec2-user/app\"\n        scp -o StrictHostKeyChecking=no docker-compose.yaml server-cmds.sh ec2-user@${EC2_IP}:/home/ec2-user/app/\n        ssh -o StrictHostKeyChecking=no ec2-user@${EC2_IP} \"cd /home/ec2-user/app && chmod +x server-cmds.sh && ./server-cmds.sh ${ECR_REPO}:${IMAGE_TAG} ap-southeast-1\"\n      \"\"\"\n    }\n  }\n}\n```",
+      "explanationMd": "`sshagent` tự động nạp private key vào `SSH_AUTH_SOCK` tạm thời chỉ trong phạm vi block và xóa khỏi memory khi kết thúc.",
+      "alternativeMd": "Dùng AWS Systems Manager (SSM) `aws ssm send-command` để deploy lên EC2 mà **không cần mở port 22** trên Security Group.",
+      "extensionMd": "Thêm `when { branch 'main' }` để chỉ deploy khi push/merge vào nhánh `main`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `sshagent(['ec2-deploy-key'])`.",
+        "Có `-o StrictHostKeyChecking=no` để Jenkins không treo chờ xác nhận fingerprint."
+      ],
+      "verifyMd": "Console output Jenkins hiện các lệnh `scp`, `Pulling`, `Container started` và stage xanh.",
+      "pitfallsMd": "Quên `-o StrictHostKeyChecking=no` khi chạy lần đầu khiến pipeline bị treo vĩnh viễn ở câu hỏi `Are you sure you want to continue connecting (yes/no)?`."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Xử lý biến môi trường `.env` an toàn khi deploy Compose lên EC2",
+      "promptMd": "File `docker-compose.yaml` trên EC2 cần 3 biến nhạy cảm (`DB_PASSWORD`, `JWT_SECRET`, `REDIS_PASS`). Làm thế nào để Jenkins truyền các biến này sang EC2 mà KHÔNG commit file `.env` vào Git?",
+      "hint1": "Dùng `withCredentials([string(credentialsId: '...', variable: '...')])` trong `Jenkinsfile`.",
+      "hint2": "Dùng `set +x` trước khi ghi biến ra file `.env` để Jenkins log không lộ mật khẩu.",
+      "solutionMd": "```groovy\nwithCredentials([\n  string(credentialsId: 'prod-db-pass', variable: 'DB_PASSWORD'),\n  string(credentialsId: 'prod-jwt-secret', variable: 'JWT_SECRET')\n]) {\n  sh '''\n    set +x\n    printf \"DB_PASSWORD=%s\\nJWT_SECRET=%s\\n\" \"$DB_PASSWORD\" \"$JWT_SECRET\" > .env.prod\n  '''\n  sshagent(['ec2-deploy-key']) {\n    sh 'scp -o StrictHostKeyChecking=no .env.prod ec2-user@$EC2_IP:/home/ec2-user/app/.env && rm -f .env.prod'\n  }\n}\n```",
+      "explanationMd": "Jenkins tự động mask giá trị của `withCredentials` thành `****` trong log, tuy nhiên `set +x` và `rm -f .env.prod` đảm bảo an toàn tuyệt đối trên workspace Jenkins.",
+      "alternativeMd": "Trên AWS production, lưu secret trong **AWS Secrets Manager** hoặc **SSM Parameter Store** và để app/EC2 tự đọc lúc khởi động.",
+      "extensionMd": "Chạy thêm `chmod 600 /home/ec2-user/app/.env` ngay trên EC2 sau khi `scp`.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Lưu secret trong Jenkins Credentials.",
+        "Dùng `withCredentials` tạo file `.env` tạm hoặc truyền qua SSH, không in secret ra log."
+      ],
+      "verifyMd": "Trên EC2 tồn tại `/home/ec2-user/app/.env` với quyền `600`, còn workspace Jenkins không còn `.env.prod`.",
+      "pitfallsMd": "Commit file `.env` lên Git repo hoặc ghi thẳng mật khẩu trong `docker-compose.yaml`."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế Pipeline Full CI/CD cho Microservice lên EC2 với Rollback tự động",
+      "promptMd": "Thiết kế `Jenkinsfile` hoàn chỉnh gồm: (1) Build & Test, (2) Build & Push Docker image lên ECR với tag `$BUILD_NUMBER`, (3) Deploy lên EC2 qua SSH, (4) Chạy Smoke Test kiểm tra `/health`; nếu Smoke Test thất bại thì tự động rollback về tag `$PREVIOUS_TAG`.",
+      "hint1": "Trước khi chạy `up -d` với image mới, đọc tag hiện tại đang chạy trên EC2 bằng `docker inspect` hoặc lưu ở file `.last_good_tag`.",
+      "hint2": "Nếu `curl -sf http://${EC2_IP}:8080/health` fail, gọi lại `server-cmds.sh` với `$PREVIOUS_TAG`.",
+      "solutionMd": "```groovy\npipeline {\n  agent any\n  environment {\n    ECR_REG = '123456789012.dkr.ecr.ap-southeast-1.amazonaws.com'\n    APP_IMAGE = \"${ECR_REG}/my-service:${BUILD_NUMBER}\"\n  }\n  stages {\n    stage('Build & Push ECR') {\n      steps {\n        sh '''\n          aws ecr get-login-password --region ap-southeast-1 | docker login --username AWS --password-stdin $ECR_REG\n          docker build -t $APP_IMAGE .\n          docker push $APP_IMAGE\n        '''\n      }\n    }\n    stage('Deploy & Verify') {\n      steps {\n        sshagent(['ec2-deploy-key']) {\n          sh '''\n            PREV_TAG=$(ssh -o StrictHostKeyChecking=no ubuntu@$EC2_HOST \"cat /opt/app/.good_image || true\")\n            ssh -o StrictHostKeyChecking=no ubuntu@$EC2_HOST \"/opt/app/server-cmds.sh $APP_IMAGE ap-southeast-1\"\n            sleep 5\n            if curl -sf --retry 3 --retry-delay 3 http://$EC2_HOST:8080/health; then\n              ssh -o StrictHostKeyChecking=no ubuntu@$EC2_HOST \"echo $APP_IMAGE > /opt/app/.good_image\"\n            else\n              echo \"Smoke test failed! Rolling back to $PREV_TAG\"\n              [ -n \"$PREV_TAG\" ] && ssh -o StrictHostKeyChecking=no ubuntu@$EC2_HOST \"/opt/app/server-cmds.sh $PREV_TAG ap-southeast-1\"\n              exit 1\n            fi\n          '''\n        }\n      }\n    }\n  }\n}\n```",
+      "explanationMd": "Lưu `.good_image` sau khi smoke test thành công giúp tự động khôi phục phiên bản ổn định gần nhất nếu bản mới bị crash ngay lúc khởi động.",
+      "alternativeMd": "Dùng Blue/Green deployment với 2 port + Nginx upstream reload hoặc AWS ALB Target Group để zero-downtime.",
+      "extensionMd": "Gửi thông báo Slack khi xảy ra rollback tự động.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Lưu lại tag đang chạy trước khi deploy.",
+        "Có cơ chế `try/catch` hoặc `post { failure }` để rollback."
+      ],
+      "verifyMd": "Thử đẩy một image lỗi `/health` trả về 500: pipeline fail nhưng container trên EC2 tự động quay về bản cũ.",
+      "pitfallsMd": "Ghi đè `.good_image` trước khi chạy smoke test khiến rollback không có tác dụng."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Tính toán tối ưu chi phí & lưu trữ EC2 + EBS + Elastic IP",
+      "promptMd": "Một nhóm tạo 3 EC2 `t3.medium` ($0.0416/giờ mỗi máy) chạy 24/7 chỉ để phục vụ môi trường Dev/Staging (thực tế team làm việc 10 tiếng/ngày, 5 ngày/tuần), gắn 3 EBS 100GB (`gp3` $0.08/GB/tháng) và tạo thêm 2 Elastic IP dự phòng chưa gắn vào đâu ($0.005/giờ mỗi IP). Tính chi phí hiện tại/tháng (730h) và đề xuất phương án giảm ít nhất 55% chi phí.",
+      "hint1": "Stop EC2 ngừng tính tiền compute EC2, nhưng vẫn tính tiền EBS volume.",
+      "hint2": "10h/ngày × 5 ngày/tuần ≈ 220h/tháng thay vì 730h/tháng (giảm ~70% giờ chạy EC2).",
+      "solutionMd": "**Chi phí hiện tại (24/7 = 730h/tháng):**\n- 3 EC2 `t3.medium`: `3 × 0.0416 × 730 = $91.10/tháng`\n- 3 EBS 100GB: `3 × 100 × 0.08 = $24.00/tháng`\n- 2 EIP chưa gắn: `2 × 0.005 × 730 = $7.30/tháng`\n- **Tổng hiện tại:** `$122.40/tháng`\n\n**Phương án tối ưu:**\n1. Lập lịch **Auto Stop/Start** (EventBridge + Lambda / Python Boto3): chỉ chạy 50h/tuần (~217h/tháng) → EC2 giảm còn `3 × 0.0416 × 217 = $27.08`.\n2. Giải phóng 2 EIP chưa dùng → tiết kiệm `$7.30`.\n3. Giảm dung lượng EBS Dev từ 100GB xuống 30GB (`gp3`) → `3 × 30 × 0.08 = $7.20`.\n- **Tổng mới:** `$41.58/tháng` (**giảm 66%**).",
+      "explanationMd": "Chi phí lãng phí phổ biến nhất trên AWS Dev/Staging là để EC2 chạy ban đêm/cuối tuần và quên release Elastic IP / EBS volume mồ côi.",
+      "alternativeMd": "Dùng **EC2 Spot Instances** cho môi trường Dev/CI runner để giảm thêm 60–70% giá compute.",
+      "extensionMd": "Dùng **AWS Instance Scheduler** hoặc script Python `boto3` gắn tag `AutoStop=true`.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Tính tách bạch chi phí EC2, EBS và unattached EIP.",
+        "Đề xuất lịch Stop/Start tự động & xóa EIP dư."
+      ],
+      "verifyMd": "Kiểm tra phép tính `41.58 / 122.40 = 0.34` → tiết kiệm `66%` (> 55%).",
+      "pitfallsMd": "Tưởng Stop EC2 là không tốn tiền gì nữa (thực tế EBS và EIP gắn trên stopped EC2 vẫn tính phí)."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: EC2 không pull được image từ ECR dù đã gắn IAM Role",
+      "promptMd": "Một Jenkins job chạy `server-cmds.sh` trên EC2 đã gắn IAM Role `EC2-ECR-ReadOnly`, nhưng lệnh `docker compose up -d` báo lỗi:\n`Head \"https://123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/v2/app/manifests/1.0\": no basic auth credentials`.\n\nTìm nguyên nhân và cách sửa.",
+      "hint1": "Docker daemon không tự động gọi AWS IMDSv2 lấy IAM Role credential trừ khi có helper hoặc `docker login`!",
+      "hint2": "Cần chạy `aws ecr get-login-password ... | docker login ...` trước khi `docker compose pull/up`.",
+      "solutionMd": "**Nguyên nhân:** Gắn IAM Role chỉ giúp AWS CLI (`aws ...`) trên EC2 có quyền gọi API ECR, còn **Docker daemon** mặc định không hiểu IAM Role nên vẫn báo `no basic auth credentials` nếu chưa chạy `docker login` (hoặc chưa cài `amazon-ecr-credential-helper`).\n\n**Cách sửa:**\nChạy lệnh login ECR ngay trước `docker compose pull` trong `server-cmds.sh` (dùng chính IAM Role của EC2, không cần Access Key):\n```bash\naws ecr get-login-password --region ap-southeast-1 | \\\n  docker login --username AWS --password-stdin 123456789012.dkr.ecr.ap-southeast-1.amazonaws.com\ndocker compose up -d\n```",
+      "explanationMd": "Token ECR từ `docker login` chỉ sống 12 tiếng, nên luôn đặt bước `get-login-password | docker login` ngay trong script deploy.",
+      "alternativeMd": "Cài gói `amazon-ecr-credential-helper` và cấu hình `credHelpers` trong `~/.docker/config.json` để Docker tự lấy token động.",
+      "extensionMd": "Kiểm tra xem `ecr:GetAuthorizationToken` đã có trong IAM Role của EC2 chưa.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Hiểu cơ chế xác thực của Docker daemon với ECR.",
+        "Kiểm tra bước `aws ecr get-login-password`."
+      ],
+      "verifyMd": "`docker login` in `Login Succeeded` và `docker compose pull` tải được các layer.",
+      "pitfallsMd": "Cài đặt `aws login` cho user `root` rồi chạy `docker compose` dưới user `ubuntu` (file `~/.docker/config.json` nằm ở hai thư mục home khác nhau!)."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: `Jenkinsfile` deploy lên EC2 bị lỗi `Permission denied (publickey)` và `Host key verification failed`",
+      "promptMd": "Stage deploy trong `Jenkinsfile` lỗi:\n```text\nHost key verification failed.\nscp: Connection closed\n```\nVà sau khi thêm `-o StrictHostKeyChecking=no`, lại gặp lỗi:\n`ubuntu@13.212.x.x: Permission denied (publickey).`\n\nLiệt kê 3 nguyên nhân có thể xảy ra và cách kiểm tra/khắc phục từng cái.",
+      "hint1": "Kiểm tra username SSH theo AMI, đúng key pair trong Jenkins Credentials, và `sshagent`.",
+      "hint2": "Amazon Linux dùng `ec2-user`, Ubuntu dùng `ubuntu`.",
+      "solutionMd": "**Lỗi 1 (`Host key verification failed`):** Jenkins container/agent chưa có fingerprint của EC2 trong `~/.ssh/known_hosts`. Đã xử lý bằng `-o StrictHostKeyChecking=no` (hoặc `ssh-keyscan` trước).\n\n**3 nguyên nhân gây `Permission denied (publickey)` & cách sửa:**\n1. **Sai username theo AMI:** Dùng `ubuntu@` cho Amazon Linux (phải là `ec2-user@`) hoặc ngược lại.\n2. **Sai Private Key trong Jenkins Credentials:** Key lưu trong credential `ec2-deploy-key` không khớp với Key Pair đã chọn khi tạo EC2 (kiểm tra public key trên EC2 trong `~/.ssh/authorized_keys`).\n3. **Quên bọc lệnh trong `sshagent(['ec2-deploy-key'])` hoặc tạo sai loại credential:** Phải chọn loại *SSH Username with private key* thay vì *Secret text*.",
+      "explanationMd": "SSH key authentication cần khớp 3 yếu tố: đúng Private Key, đúng Public Key trong `~/.ssh/authorized_keys` của đúng Linux user.",
+      "alternativeMd": "Dùng `ssh-keyscan -H $EC2_IP >> ~/.ssh/known_hosts` thay cho `StrictHostKeyChecking=no` để chống MITM.",
+      "extensionMd": "Kiểm tra Security Group xem port 22 đã mở cho IP của Jenkins Server chưa (nếu chưa sẽ báo Timeout chứ không phải Permission denied).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích `Host key verification failed`.",
+        "Kiểm tra 3 điểm gây `Permission denied (publickey)`."
+      ],
+      "verifyMd": "Chạy `ssh -i key.pem -v user@EC2_IP` từ máy local hoặc kiểm tra `/var/log/auth.log` trên EC2.",
+      "pitfallsMd": "Copy thiếu dòng `-----BEGIN RSA PRIVATE KEY-----` hoặc `-----END ...-----` khi dán vào Jenkins Credentials."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Jenkins Server báo `No space left on device` trên EC2 sau 2 tháng chạy CI/CD",
+      "promptMd": "EC2 chạy Docker & Jenkins (EBS 30GB) đột ngột fail mọi pipeline với lỗi `write /var/lib/docker/tmp/...: no space left on device`. Bạn đăng nhập vào EC2 để xử lý khẩn cấp và thiết lập giải pháp lâu dài mà không làm mất dữ liệu volume của database đang chạy.",
+      "hint1": "Cẩn thận với `docker system prune -a --volumes` — cờ `--volumes` có thể xóa mất dữ liệu nếu container đang tạm dừng!",
+      "hint2": "Dùng `docker image prune -a -f --filter \"until=168h\"` và `docker builder prune -f`.",
+      "solutionMd": "**1. Chẩn đoán nhanh:**\n```bash\ndf -h\ndocker system df\n```\nThường `/var/lib/docker` chiếm 80–90% do build cache và hàng chục image tag cũ.\n\n**2. Dọn dẹp an toàn ngay lập tức (KHÔNG dùng `--volumes`):**\n```bash\ndocker container prune -f\ndocker image prune -a -f --filter \"until=72h\"\ndocker builder prune -f --filter \"until=72h\"\n```\n**3. Giải pháp lâu dài:**\n- Thêm `docker image prune -f` vào cuối pipeline hoặc cronjob hàng tuần.\n- Thiết lập **ECR Lifecycle Policy** giữ lại tối đa 10 tag mới nhất.\n- Nếu thật sự thiếu dung lượng, mở rộng EBS volume online trên AWS rồi chạy `sudo growpart /dev/xvda 1 && sudo resize2fs /dev/xvda1`.",
+      "explanationMd": "Mỗi lần Jenkins build Docker image tạo thêm layer và build cache; nếu không prune định kỳ, ổ 30GB sẽ đầy rất nhanh.",
+      "alternativeMd": "Gắn thêm một EBS volume riêng cho `/var/lib/docker` hoặc dùng CloudWatch Alarm cảnh báo khi Disk > 80%.",
+      "extensionMd": "Kiểm tra thêm kích thước log container Docker trong `/var/lib/docker/containers/*/*-json.log` và cấu hình `log-opts: max-size: 10m`.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Kiểm tra dung lượng với `df -h` và `docker system df`.",
+        "Dọn dẹp an toàn (tránh xóa volume đang gắn dữ liệu).",
+        "Đề xuất giải pháp tự động lâu dài."
+      ],
+      "verifyMd": "`df -h /` giảm mức sử dụng xuống dưới 50%, Jenkins build lại thành công.",
+      "pitfallsMd": "Chạy `docker system prune -a --volumes` khi một DB container vừa bị stop, làm bay sạch dữ liệu."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Ngày 41: Tạo Script kiểm tra & đồng bộ ECR/Docker Compose local",
+      "promptMd": "Viết một script Bash hoàn chỉnh `deploy-sim.sh` mô phỏng quy trình deploy của `server-cmds.sh`: nhận vào tên image (ví dụ `nginx:1.27-alpine`), kiểm tra xem Docker daemon có đang chạy không, tạo file `docker-compose.sim.yaml` động (hoặc dùng file sẵn), chạy `docker compose up -d`, đợi HTTP healthcheck port `8086` trả về `200`, in trạng thái container, rồi dọn sạch stack.",
+      "hint1": "Dùng `trap cleanup EXIT` để luôn chạy `docker compose down` dù test pass hay fail.",
+      "hint2": "Dùng vòng lặp `for i in $(seq 1 10)` đợi container mở port `8086`.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nAPP_IMAGE=\"${1:-nginx:alpine}\"\nCOMPOSE_FILE=\"docker-compose.sim.yaml\"\n\ncleanup() {\n  docker compose -f \"$COMPOSE_FILE\" down -v >/dev/null 2>&1 || true\n  rm -f \"$COMPOSE_FILE\"\n}\ntrap cleanup EXIT\n\ndocker info >/dev/null 2>&1 || { echo \"Docker daemon is not running\"; exit 1; }\n\ncat > \"$COMPOSE_FILE\" <<EOF\nservices:\n  app:\n    image: ${APP_IMAGE}\n    ports:\n      - \"8086:80\"\nEOF\n\nexport APP_IMAGE\ndocker compose -f \"$COMPOSE_FILE\" up -d\n\nfor i in $(seq 1 10); do\n  if curl -sf http://localhost:8086 >/dev/null; then\n    echo \"Healthcheck OK for ${APP_IMAGE}!\"\n    docker compose -f \"$COMPOSE_FILE\" ps\n    exit 0\n  fi\n  sleep 1\ndone\n\necho \"Healthcheck FAILED!\"\nexit 1\n```",
+      "explanationMd": "Áp dụng mô hình script deploy trên EC2 kết hợp `trap cleanup` và healthcheck retry chuẩn DevOps.",
+      "alternativeMd": "Thêm tham số thứ 2 để cấu hình cổng host động.",
+      "extensionMd": "Tích hợp thêm lệnh `docker inspect --format='{{.State.Health.Status}}'` nếu image có định nghĩa `HEALTHCHECK`.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Kiểm tra `docker info` trước khi chạy.",
+        "Dùng `trap` để dọn dẹp container khi script kết thúc.",
+        "Xác minh `curl -sf http://localhost:8086`."
+      ],
+      "verifyMd": "Chạy `bash deploy-sim.sh nginx:alpine` in ra `Healthcheck OK for nginx:alpine!` và không để lại container rác.",
+      "pitfallsMd": "Quên dọn container sau khi test hoặc curl ngay lập tức trước khi container kịp lắng nghe port."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao khi deploy bằng Docker Compose trên EC2 từ Jenkins, ta truyền `IMAGE_TAG` qua biến môi trường (`export IMAGE=...`) thay vì commit tag mới trực tiếp vào `docker-compose.yaml` mỗi lần build?",
+      "suggestedAnswerMd": "Tách biệt cấu hình hạ tầng (`docker-compose.yaml`) khỏi phiên bản ứng dụng (`IMAGE_TAG`) giúp template tái sử dụng cho nhiều môi trường (dev/staging/prod), tránh tạo commit rác liên tục vào repo chỉ để đổi số tag, và dễ rollback bằng cách truyền lại tag cũ."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "So sánh giữa việc SSH từ Jenkins vào EC2 (`sshagent`) và dùng AWS SSM Session Manager / Send-Command: cách nào an toàn hơn trong doanh nghiệp?",
+      "suggestedAnswerMd": "AWS SSM an toàn hơn vì bạn **không cần mở port 22** trên Security Group ra Internet hoặc Jenkins, không cần quản lý/xoay vòng file `.pem` key pair, và mọi lệnh thực thi đều được ghi log tự động vào CloudTrail/S3."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tại sao môi trường Dev/Test trên AWS cần có chính sách gắn Tag bắt buộc (ví dụ `Owner`, `Environment`, `AutoStop`) ngay từ ngày đầu?",
+      "suggestedAnswerMd": "Khi có nhiều người dùng chung tài khoản AWS, thiếu Tag sẽ không biết tài nguyên nào của ai để tắt hoặc xóa, gây đội chi phí (Cloud FinOps) và rủi ro bảo mật khi tài nguyên mồ côi tồn tại lâu ngày."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Khi kết nối SSH tới một EC2 Ubuntu mới tạo bằng file key `mykey.pem`, quyền (permission) chuẩn cần thiết lập cho file key này là gì?",
+      "explanationMd": "OpenSSH yêu cầu file private key không được đọc/ghi bởi group hoặc others; `chmod 400` chỉ cho phép owner đọc.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "chmod 777 mykey.pem",
+          "chmod 644 mykey.pem",
+          "chmod 400 mykey.pem",
+          "chmod +x mykey.pem"
+        ],
+        "correctIndex": 2
+      }
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Tính năng nào của EC2 cho phép bạn truyền một bash script để tự động cài đặt Docker ngay lần khởi động đầu tiên của máy ảo?",
+      "explanationMd": "EC2 User Data (thực thi bởi `cloud-init`) chạy script bootstrap với quyền root trong lần boot đầu tiên.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "EC2 Metadata",
+          "EC2 User Data",
+          "Security Group",
+          "Placement Group"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Đúng hay Sai: Khi bạn thực hiện `Stop` một EC2 instance (không phải Terminate), AWS sẽ ngừng tính tiền Compute (vCPU/RAM) nhưng vẫn tính tiền dung lượng ổ đĩa EBS gắn với nó.",
+      "explanationMd": "Đúng. EBS Volume vẫn lưu trữ dữ liệu trên ổ đĩa của AWS nên vẫn tính phí theo GB/tháng dù EC2 đang Stop.",
+      "type": "truefalse",
+      "level": "understand",
+      "payload": {
+        "answer": true
+      }
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Username mặc định để SSH vào một EC2 dùng **Amazon Linux 2 / 2023 AMI** là gì?",
+      "explanationMd": "Amazon Linux dùng `ec2-user`, Ubuntu dùng `ubuntu`, Debian dùng `admin`.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "ubuntu",
+          "admin",
+          "ec2-user",
+          "root"
+        ],
+        "correctIndex": 2
+      }
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Lệnh nào dùng để lấy mật khẩu tạm thời (12 giờ) nhằm đăng nhập Docker CLI vào AWS ECR?",
+      "explanationMd": "`aws ecr get-login-password` xuất token ra stdout để pipe vào `docker login --username AWS --password-stdin <registry>`.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "aws ecr get-token",
+          "aws ecr get-login-password --region <region>",
+          "aws iam get-ecr-password",
+          "docker login --aws-ecr"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Một Elastic IP (EIP) trên AWS sẽ bị tính phí theo giờ trong trường hợp nào sau đây?",
+      "explanationMd": "Lưu ý: Thực tế từ 02/2024 AWS tính phí mọi Public IPv4 ($0.005/h), nhưng theo mô hình Free Tier/bài giảng truyền thống, unassociated EIP luôn bị tính phí lãng phí để tránh găm IPv4.",
+      "type": "single",
+      "level": "understand",
+      "payload": {
+        "options": [
+          "Khi EIP được gắn vào một EC2 đang chạy (Running)",
+          "Khi EIP được tạo ra nhưng KHÔNG gắn vào bất kỳ tài nguyên nào (Unassociated)",
+          "Khi dùng EIP trong Region ap-southeast-1",
+          "EIP luôn miễn phí trong mọi trường hợp"
+        ],
+        "correctIndex": 0
+      }
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Trong `Jenkinsfile`, plugin nào được dùng để nạp SSH private key từ Jenkins Credentials nhằm thực thi `scp` và `ssh` sang EC2?",
+      "explanationMd": "`sshagent(['credential-id']) { ... }` cung cấp SSH Agent tạm thời cho các lệnh `ssh`/`scp` bên trong block.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "docker-pipeline",
+          "sshagent",
+          "git-parameter",
+          "maven-invoker"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Vì sao khi Jenkins chạy `ssh` hoặc `scp` tới EC2 lần đầu tiên, ta thường thêm tùy chọn `-o StrictHostKeyChecking=no`?",
+      "explanationMd": "Pipeline CI/CD chạy không tương tác; nếu SSH hỏi `Are you sure you want to continue connecting (yes/no)?`, job sẽ bị treo hoặc fail.",
+      "type": "single",
+      "level": "understand",
+      "payload": {
+        "options": [
+          "Để bỏ qua bước kiểm tra private key",
+          "Để SSH không dừng lại hỏi xác nhận `yes/no` về host fingerprint khi `~/.ssh/known_hosts` chưa có EC2 đó",
+          "Để tăng tốc độ truyền file qua mạng",
+          "Để chạy lệnh với quyền root trên EC2"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Trong `docker-compose.yaml`, để nhận tên image truyền động từ biến môi trường của `server-cmds.sh`, ta viết `image: ______`.",
+      "explanationMd": "Docker Compose hỗ trợ nội suy biến môi trường theo cú pháp `${TEN_BIEN}` (hoặc `$TEN_BIEN`).",
+      "type": "fill",
+      "level": "apply",
+      "payload": {
+        "acceptedAnswers": [
+          "${IMAGE}"
+        ]
+      }
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Những nguyên nhân nào khiến EC2 không pull được Docker image từ Private AWS ECR?",
+      "explanationMd": "ECR hoạt động bình thường trên cả Ubuntu và Amazon Linux; 3 nguyên nhân còn lại đều trực tiếp gây lỗi xác thực khi pull image.",
+      "type": "multi",
+      "level": "analyze",
+      "payload": {
+        "options": [
+          "Chưa chạy `aws ecr get-login-password | docker login` trên EC2",
+          "IAM Role của EC2 thiếu quyền `ecr:GetAuthorizationToken` hoặc `ecr:BatchGetImage`",
+          "Token `docker login` cũ đã quá hạn 12 giờ",
+          "EC2 đang dùng Ubuntu thay vì Amazon Linux"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Sắp xếp đúng thứ tự các bước trong quy trình Jenkins CI/CD deploy container lên EC2:",
+      "explanationMd": "Image phải được build & push lên ECR trước khi EC2 chạy `docker compose pull/up`.",
+      "type": "order",
+      "level": "apply",
+      "payload": {
+        "items": [
+          "Jenkins chạy `sshagent` thực thi `server-cmds.sh` trên EC2 để `docker compose up -d`",
+          "Jenkins build Docker image và `docker push` lên AWS ECR",
+          "Developer `git push` code mới lên GitHub/GitLab",
+          "Jenkins `scp` file `docker-compose.yaml` và `server-cmds.sh` sang EC2"
+        ],
+        "correctOrder": [
+          "Developer `git push` code mới lên GitHub/GitLab",
+          "Jenkins build Docker image và `docker push` lên AWS ECR",
+          "Jenkins `scp` file `docker-compose.yaml` và `server-cmds.sh` sang EC2",
+          "Jenkins chạy `sshagent` thực thi `server-cmds.sh` trên EC2 để `docker compose up -d`"
+        ]
+      }
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Định dạng URL đầy đủ của một Docker image lưu trên AWS ECR là gì?",
+      "explanationMd": "Mọi Private ECR URI đều có cấu trúc `<account_id>.dkr.ecr.<region>.amazonaws.com/<repository>:<tag>`.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "ecr.aws.com/<repo>:<tag>",
+          "<account_id>.dkr.ecr.<region>.amazonaws.com/<repo>:<tag>",
+          "s3://<account_id>.ecr.<region>/<repo>:<tag>",
+          "hub.docker.com/ecr/<repo>:<tag>"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "EC2 báo lỗi `no space left on device` sau nhiều lần deploy từ Jenkins. Lệnh nào an toàn nhất để dọn các image cũ không còn dùng mà KHÔNG làm mất dữ liệu Volume của database?",
+      "explanationMd": "`docker image prune -a -f` chỉ xóa các image không gắn với container đang tồn tại, không đụng vào Docker volumes.",
+      "type": "single",
+      "level": "apply",
+      "payload": {
+        "options": [
+          "docker system prune -a --volumes -f",
+          "docker rm -f $(docker ps -aq)",
+          "docker image prune -a -f",
+          "rm -rf /var/lib/docker"
+        ],
+        "correctIndex": 2
+      }
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Ghép mỗi thành phần EC2 với chức năng tương ứng:",
+      "explanationMd": "Nắm vững 4 thành phần này giúp bạn thiết kế và tự động hóa máy ảo EC2 hiệu quả.",
+      "type": "match",
+      "level": "remember",
+      "payload": {
+        "pairs": {
+          "AMI": "Template chứa hệ điều hành để tạo EC2",
+          "EBS": "Ổ đĩa block lưu trữ bền vững gắn vào EC2",
+          "Elastic IP": "Địa chỉ Public IPv4 tĩnh giữ nguyên khi Stop/Start",
+          "User Data": "Script tự động chạy lần đầu khi EC2 khởi động"
+        }
+      }
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Khi tạo EC2 `t2.micro` nằm trong AWS Free Tier, điều gì xảy ra nếu bạn chạy song song **2 máy** `t2.micro` liên tục trong cả tháng (30 ngày = 720 giờ/máy)?",
+      "explanationMd": "Hạn mức 750 giờ/tháng của Free Tier tính theo tổng số giờ chạy của tất cả các instance gộp lại.",
+      "type": "single",
+      "level": "analyze",
+      "payload": {
+        "options": [
+          "Vẫn miễn phí hoàn toàn vì cả 2 đều là t2.micro",
+          "Tổng thời gian là 1440 giờ; Free Tier chỉ miễn phí 750 giờ/tháng nên bạn sẽ bị tính phí 690 giờ vượt mức",
+          "AWS tự động tắt máy thứ hai",
+          "Chỉ tính phí nếu bật Elastic IP"
+        ],
+        "correctIndex": 1
+      }
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Lệnh đăng nhập Docker CLI vào AWS ECR?",
+      "backMd": "`aws ecr get-login-password --region <region> | docker login --username AWS --password-stdin <account_id>.dkr.ecr.<region>.amazonaws.com`"
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "EC2 User Data chạy khi nào và với quyền gì?",
+      "backMd": "Chạy **một lần duy nhất** khi EC2 khởi động lần đầu (qua `cloud-init`) với quyền **root**."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Stop EC2 khác Terminate EC2 ở điểm nào về chi phí?",
+      "backMd": "**Stop**: ngừng tính tiền Compute (vCPU/RAM), nhưng **vẫn tính tiền EBS Volume** gắn kèm.\n**Terminate**: xóa EC2 và xóa root EBS (nếu `DeleteOnTermination=true`), ngừng mọi chi phí."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Cơ chế Jenkins truyền tag động sang `docker-compose.yaml` trên EC2?",
+      "backMd": "Jenkins gọi `sshagent` chạy `server-cmds.sh <image:tag>`; script `export IMAGE=$1` rồi chạy `docker compose up -d` với `image: ${IMAGE}`."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Quyền tối thiểu của file SSH Key `.pem` trên Linux/macOS?",
+      "backMd": "`chmod 400 my-key.pem` (nếu mở quyền đọc cho group/others, SSH sẽ báo lỗi `Permissions are too open`)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Mô tả luồng Jenkins CI/CD đẩy Docker image lên AWS ECR và deploy lên EC2 mà bạn đã làm.",
+      "answerMd": "1. Developer push code lên Git -> trigger Jenkins Pipeline.\n2. Jenkins build artifact (Maven/Gradle/npm), tăng dynamic version, build Docker image và tag theo `<ecr-uri>:<version>`.\n3. Jenkins dùng IAM Role hoặc Credentials để chạy `aws ecr get-login-password | docker login` và `docker push` lên ECR.\n4. Jenkins dùng `sshagent` `scp` file `docker-compose.yaml` + `server-cmds.sh` sang EC2, rồi SSH chạy `./server-cmds.sh <image:tag>` để EC2 login ECR, pull image mới và `docker compose up -d`."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi Stop EC2 trên AWS, Public IPv4 động của máy có giữ nguyên không? Làm sao để giữ IP cố định?",
+      "answerMd": "Không, Public IPv4 mặc định sẽ bị trả về pool của AWS khi Stop và cấp IP khác khi Start lại. Để giữ IP cố định cho EC2, ta cấp phát một **Elastic IP (EIP)** và gắn (associate) vào EC2 (hoặc tốt hơn là đặt EC2 sau một Load Balancer/ALB và dùng tên miền DNS)."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Làm thế nào để ngăn việc mở port 22 SSH ra Internet nhưng Jenkins vẫn triển khai được lên EC2?",
+      "answerMd": "Có 3 cách phổ biến: (1) Đặt Jenkins trong cùng VPC/Private network hoặc VPN với EC2 và chỉ mở port 22 cho Security Group của Jenkins; (2) Dùng **AWS Systems Manager (SSM) `send-command`** thông qua IAM Role mà không cần mở port 22; (3) Chuyển sang kiến trúc Pull-based hoặc container orchestrator (EKS/ECS)."
+    }
+  ],
+  "resources": [
+    {
+      "title": "09 - AWS Handout (Trang 17–21: EC2, ECR, Jenkins Deployment)",
+      "sourcePath": "NEW handouts + checklists/09 - AWS Handout.pdf",
+      "resourceType": "Tài liệu gốc"
+    },
+    {
+      "title": "09 -AWS Checklist (Demos 4–7)",
+      "sourcePath": "NEW handouts + checklists/09 -AWS Checklist.pdf",
+      "resourceType": "Tài liệu gốc"
+    }
+  ]
+}

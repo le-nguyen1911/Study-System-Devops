@@ -1,0 +1,564 @@
+{
+  "dayNumber": 54,
+  "moduleCode": "M14",
+  "title": "Prometheus Stack trên K8s (Helm & Prometheus Operator), Grafana & Alerting",
+  "type": "learn",
+  "week": 8,
+  "durationMinutes": 270,
+  "objectives": [
+    "Triển khai `kube-prometheus-stack` trên Kubernetes bằng Helm và hiểu kiến trúc Prometheus Operator (CRDs)",
+    "Cấu hình `PrometheusRule` (alerting rules với `for:`) và `Alertmanager` routing (`group_wait`, `repeat_interval`, Slack/Email receiver)",
+    "Thiết kế và tự động hóa cấu hình **Grafana** (Datasource, Variables, Import Dashboard ID `1860`, Provisioning as Code)",
+    "Kiểm chứng hoạt động thực tế của Alert Rule & Grafana API thông qua Docker Compose stack"
+  ],
+  "prerequisites": [
+    "Prometheus Architecture & PromQL (Ngày 53)",
+    "Kubernetes CRDs, Operators & Helm (M12)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Thực hành miễn phí trên **Docker Compose** (đã kiểm chứng thực tế với Prometheus + Alertmanager + Grafana) hoặc **Minikube** (`kube-prometheus-stack` cần ~2GB RAM trên Minikube).",
+  "theoryMd": "## 1. `kube-prometheus-stack` & Prometheus Operator (`16 - Prometheus Handout` p19–22)\n\nTrên Kubernetes, thay vì viết tay file `prometheus.yml` mỗi khi có Pod mới, ta cài Helm Chart `prometheus-community/kube-prometheus-stack`:\n- **Prometheus Operator:** Theo dõi các CRD và tự động sinh lại cấu hình Prometheus/Alertmanager.\n- **Các CRD cốt lõi:**\n  - `ServiceMonitor` / `PodMonitor`: Khai báo label của Service/Pod cần scrape.\n  - `PrometheusRule`: Khai báo Alerting Rules và Recording Rules dạng YAML.\n  - `AlertmanagerConfig`: Khai báo kênh nhận thông báo (Slack, Email, PagerDuty, Webhook) theo namespace.\n- **Thành phần đi kèm:** `node-exporter` (chạy dạng **DaemonSet** trên mọi Node) và `kube-state-metrics` (đọc trạng thái Deployment/Pod/PVC từ K8s API).\n\n---\n\n## 2. Alerting Rules & Alertmanager (`16 - Prometheus Handout` p23–25)\n\n```mermaid\nflowchart LR\n  Prom[Prometheus Server] -->|\"Eval every 15s (for: 2m)\"| Rule[Alerting Rule]\n  Rule -->|\"Inactive -> Pending -> Firing\"| AM[Alertmanager]\n  AM -->|\"Group, Deduplicate, Route\"| Slack[Slack / Email / Webhook]\n```\n\n- **3 trạng thái của Alert trong Prometheus:**\n  1. `Inactive`: Điều kiện `expr` sai.\n  2. `Pending`: Điều kiện `expr` đúng nhưng chưa đủ thời gian `for:` (giúp chống cảnh báo giả khi CPU nháy 5 giây).\n  3. `Firing`: Đã đúng liên tục hết thời gian `for:` → Prometheus đẩy alert sang **Alertmanager**.\n- **Alertmanager** chịu trách nhiệm: **Grouping** (gom 50 alert cùng lúc thành 1 tin nhắn), **Inhibition** (tắt alert con khi cả Node đang sập), **Silencing** (tạm tắt khi bảo trì), và **Routing** (vd `severity: critical` → PagerDuty/Slack ngay; `warning` → Email).\n\n---\n\n## 3. Grafana Dashboards & Provisioning (`16 - Prometheus Handout` p26)\n\n- **Grafana** kết nối tới Prometheus Datasource, cho phép vẽ biểu đồ Time Series, Stat, Gauge, Table từ câu PromQL.\n- **Import Dashboard cộng đồng:** ID `1860` (*Node Exporter Full*), `315` (*Kubernetes Cluster Monitoring*).\n- **Grafana Provisioning (As Code):** Đặt file YAML trong `/etc/grafana/provisioning/datasources/` và `/dashboards/` (hoặc ConfigMap trên K8s) để Grafana tự có sẵn Datasource & Dashboard ngay khi khởi động, không cần click tay.",
+  "walkthroughMd": "## Demo từng bước: Cài `kube-prometheus-stack` trên K8s & Kiểm thử Alertmanager + Grafana trên Docker\n\n### Bước 1: Cài đặt `kube-prometheus-stack` bằng Helm (trên Minikube/EKS)\n```bash\nhelm repo add prometheus-community https://prometheus-community.github.io/helm-charts\nhelm repo update\nhelm upgrade --install monitoring prometheus-community/kube-prometheus-stack \\\n  --namespace monitoring --create-namespace\nkubectl get pods -n monitoring\n```\n\n### Bước 2: Kiểm tra Alert Rule đang `firing` và Alertmanager trên Docker stack\n```bash\ncurl -s http://localhost:9099/api/v1/rules | jq '.data.groups[].rules[] | {name, state}'\ncurl -s http://localhost:9094/api/v2/alerts | jq .\n```\n\n### Bước 3: Thêm Datasource Prometheus vào Grafana qua API\n```bash\ncurl -s -u admin:admin -X POST http://localhost:3009/api/datasources \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"name\":\"Prometheus\",\"type\":\"prometheus\",\"url\":\"http://prometheus:9090\",\"access\":\"proxy\",\"isDefault\":true}'\n```",
+  "summaryMd": "- **Prometheus Operator** quản lý `ServiceMonitor`, `PrometheusRule`, `AlertmanagerConfig` dưới dạng Kubernetes CRDs.\n- **Alert lifecycle:** `Inactive` → `Pending` (chờ đủ `for:`) → `Firing` → **Alertmanager** (Group/Silence/Inhibit/Route).\n- **Grafana:** Sử dụng Provisioning YAML/ConfigMap và Dashboard Variables (`$instance`, `$namespace`) để tái sử dụng dashboard như code.",
+  "nextDayNoteMd": "Ngày mai (Ngày 55) là ngày cuối của Module 14: **Giám sát Redis (`redis-exporter`), Instrumentation ứng dụng Node.js (`prom-client`, `ServiceMonitor`) & Project cuối Module 14**.",
+  "lab": {
+    "title": "Lab M14-02: Triển khai Alerting Rules + Alertmanager + Grafana Provisioning bằng Docker Compose",
+    "objectiveMd": "Cấu hình Prometheus Alert Rule (`TargetDown` và `HighMemoryUsageTest`), kết nối Alertmanager, và tự động provision Datasource Prometheus cho Grafana qua API/file cấu hình — kiểm chứng thực tế alert chuyển sang `firing` và Alertmanager nhận được alert.",
+    "requirementsMd": "1. Viết `alert_rules.yml` gồm 2 rule: `TargetDown` (`up == 0`, `for: 10s`, `severity: critical`) và `HighMemoryUsageTest` (ngưỡng thấp `> 1%`, `for: 5s`, `severity: warning` để test kích hoạt thật).\n2. Cấu hình `alertmanager.yml` định tuyến receiver.\n3. Chạy stack Docker Compose (Prometheus + Alertmanager + node-exporter + Grafana), xác nhận `HighMemoryUsageTest` chuyển `firing` trên `/api/v1/rules`, Alertmanager `/api/v2/alerts` có 1 active alert, và Grafana `/api/health` trả về `ok` + tạo được Prometheus datasource.",
+    "verifyMd": "- `/api/v1/rules` trả về `HighMemoryUsageTest: state=firing`.\n- `/api/v2/alerts` trả về 1 alert.\n- `/api/datasources` của Grafana tạo thành công datasource `Prometheus`.",
+    "solutionMd": "```yaml\n# alert_rules.yml\ngroups:\n  - name: devops_lab_alerts\n    rules:\n      - alert: TargetDown\n        expr: up == 0\n        for: 10s\n        labels:\n          severity: critical\n        annotations:\n          summary: \"Target {{ $labels.instance }} is down\"\n      - alert: HighMemoryUsageTest\n        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 1\n        for: 5s\n        labels:\n          severity: warning\n        annotations:\n          summary: \"Memory usage > 1% (test alert)\"\n```\n```yaml\n# alertmanager.yml\nroute:\n  receiver: 'default-null'\n  group_wait: 5s\n  group_interval: 10s\n  repeat_interval: 1h\nreceivers:\n  - name: 'default-null'\n```\n```bash\n# Kiem tra thuc te da chay:\n# Rule TargetDown: state=inactive\n# Rule HighMemoryUsageTest: state=firing\n# Alertmanager active alerts count: 1\n# Grafana DB: ok, version: 11.2.0, Datasource Prometheus created (id=1)\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Cài đặt `kube-prometheus-stack` trên Kubernetes bằng Helm",
+      "promptMd": "Viết chuỗi lệnh Helm CLI để thêm repo `prometheus-community`, cài đặt `kube-prometheus-stack` với tên release `prom-stack` trong namespace `monitoring`, và viết lệnh `kubectl port-forward` để mở giao diện Grafana trên cổng local `3000`.",
+      "criteria": [
+        "Dùng `helm repo add`, `helm upgrade --install --create-namespace`.",
+        "Dùng `kubectl port-forward -n monitoring svc/prom-stack-grafana 3000:80`."
+      ],
+      "hint1": "URL repo chính thức là `https://prometheus-community.github.io/helm-charts`.",
+      "hint2": "Lấy mật khẩu admin Grafana mặc định từ Secret `prom-stack-grafana` (`admin-password`).",
+      "solutionMd": "```bash\nhelm repo add prometheus-community https://prometheus-community.github.io/helm-charts\nhelm repo update\nhelm upgrade --install prom-stack prometheus-community/kube-prometheus-stack \\\n  --namespace monitoring --create-namespace\n\nkubectl get secret -n monitoring prom-stack-grafana -o jsonpath=\"{.data.admin-password}\" | base64 -d; echo\nkubectl port-forward -n monitoring svc/prom-stack-grafana 3000:80\n```",
+      "explanationMd": "`kube-prometheus-stack` cài trọn bộ Operator, Prometheus, Alertmanager, Grafana, `node-exporter` và `kube-state-metrics` chỉ trong 1 lệnh Helm.",
+      "verifyMd": "Truy cập `http://localhost:3000` đăng nhập được với user `admin` và password giải mã từ Secret.",
+      "pitfallsMd": "Cố tìm Service tên `grafana` ở namespace `default` thay vì `monitoring`.",
+      "alternativeMd": "Truyền `--set grafana.adminPassword=MyStrongPass` lúc cài đặt Helm.",
+      "extensionMd": "Kiểm tra danh sách CRD mới được cài bằng `kubectl get crds | grep monitoring.coreos.com`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Viết Alert Rule cơ bản phát hiện Target Down & High CPU",
+      "promptMd": "Viết file `alert_rules.yml` chứa 2 alert rule: (a) `InstanceDown` kích hoạt khi `up == 0` liên tục `1m` (`severity: critical`), (b) `HighNodeCPU` kích hoạt khi CPU vượt `85%` liên tục `5m` (`severity: warning`). Kiểm tra cú pháp bằng `promtool check rules`.",
+      "criteria": [
+        "Khai báo đúng `groups`, `rules`, `alert`, `expr`, `for`, `labels`, `annotations`."
+      ],
+      "hint1": "Dùng `{{ $labels.instance }}` trong `annotations.summary` để in tên server bị lỗi.",
+      "hint2": "Chạy `promtool check rules alert_rules.yml` trong container `prom/prometheus`.",
+      "solutionMd": "```yaml\ngroups:\n  - name: node_alerts\n    rules:\n      - alert: InstanceDown\n        expr: up == 0\n        for: 1m\n        labels:\n          severity: critical\n        annotations:\n          summary: \"Instance {{ $labels.instance }} da ngung hoat dong\"\n          description: \"Job {{ $labels.job }} khong the scrape trong hon 1 phut.\"\n\n      - alert: HighNodeCPU\n        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100) > 85\n        for: 5m\n        labels:\n          severity: warning\n        annotations:\n          summary: \"CPU cao tren {{ $labels.instance }} ({{ $value | printf \\\"%.1f\\\" }}%)\"\n```",
+      "explanationMd": "Mệnh đề `for: 1m` / `5m` ngăn chặn cảnh báo giả (false positive) khi hệ thống chỉ tăng tải đột biến trong vài giây.",
+      "verifyMd": "Kiểm tra với `promtool check rules` và kiểm nghiệm firing trên Docker Compose stack.",
+      "pitfallsMd": "Quên đặt `for:` khiến mỗi lần GC/spike 2 giây đều bắn tin nhắn làm nhiễu kênh Slack (Alert Fatigue).",
+      "alternativeMd": "Trên Kubernetes với Prometheus Operator, bọc nội dung `groups:` này vào `kind: PrometheusRule`.",
+      "extensionMd": "Thêm `runbook_url` vào `annotations` để người trực on-call bấm vào xem cách xử lý ngay.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Viết `PrometheusRule` CRD cho Kubernetes",
+      "promptMd": "Chuyển đổi bài toán cảnh báo lên Kubernetes Prometheus Operator: viết manifest `PrometheusRule` (`monitoring.coreos.com/v1`) trong namespace `monitoring` (nhớ gắn label `release: prom-stack` để Operator nhận diện) cảnh báo `PodCrashLooping` khi `rate(kube_pod_container_status_restarts_total[15m]) * 60 > 0` liên tục `5m`.",
+      "criteria": [
+        "Đúng `apiVersion: monitoring.coreos.com/v1`, `kind: PrometheusRule`.",
+        "Có `metadata.labels` khớp `ruleSelector` của Prometheus Operator."
+      ],
+      "hint1": "Mặc định `kube-prometheus-stack` yêu cầu `PrometheusRule` và `ServiceMonitor` phải có nhãn khớp tên Helm release (vd `release: prom-stack`).",
+      "hint2": "Metric `kube_pod_container_status_restarts_total` do `kube-state-metrics` cung cấp.",
+      "solutionMd": "```yaml\napiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: pod-restart-alerts\n  namespace: monitoring\n  labels:\n    release: prom-stack\nspec:\n  groups:\n    - name: k8s.pods\n      rules:\n        - alert: PodCrashLooping\n          expr: rate(kube_pod_container_status_restarts_total[15m]) * 60 > 0\n          for: 5m\n          labels:\n            severity: warning\n          annotations:\n            summary: \"Pod {{ $labels.namespace }}/{{ $labels.pod }} dang restart lien tuc\"\n```",
+      "explanationMd": "Prometheus Operator quét tất cả `PrometheusRule` khớp label selector và tự động nạp vào cấu hình Prometheus mà không cần restart Pod.",
+      "verifyMd": "Sau khi `kubectl apply -f`, kiểm tra trên Prometheus UI mục *Alerts* xuất hiện `PodCrashLooping`.",
+      "pitfallsMd": "Thiếu label `release: prom-stack` khiến `kubectl apply` thành công nhưng Prometheus không bao giờ nạp rule đó!",
+      "alternativeMd": "Xem `ruleSelector` của Prometheus CR bằng `kubectl get prometheus -n monitoring -o yaml`.",
+      "extensionMd": "Thêm rule `KubeDeploymentReplicasMismatch` khi `spec_replicas != status_replicas_available`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Cấu hình Grafana Provisioning Datasource tự động (As Code)",
+      "promptMd": "Thay vì vào UI Grafana bấm tay *Add Data Source → Prometheus* mỗi lần dựng lại container, hãy viết file `provisioning/datasources/prometheus.yml` để Grafana tự động cấu hình sẵn Datasource `Prometheus` trỏ tới `http://prometheus:9090` ngay khi khởi động.",
+      "criteria": [
+        "Khai báo đúng `apiVersion: 1`, `datasources:` với `name`, `type: prometheus`, `url`, `access: proxy`, `isDefault: true`."
+      ],
+      "hint1": "Mount file này vào `/etc/grafana/provisioning/datasources/prometheus.yml` trong container Grafana.",
+      "hint2": "Có thể đặt `editable: true` nếu muốn cho phép sửa thử trên UI.",
+      "solutionMd": "```yaml\napiVersion: 1\ndatasources:\n  - name: Prometheus\n    type: prometheus\n    access: proxy\n    url: http://prometheus:9090\n    isDefault: true\n    editable: true\n```",
+      "explanationMd": "Grafana Provisioning giúp hạ tầng giám sát hoàn toàn bất biến (Infrastructure as Code): xóa container Grafana dựng lại vẫn giữ nguyên Datasource và Dashboards.",
+      "verifyMd": "Kiểm tra `GET http://localhost:3009/api/datasources` trả về datasource `Prometheus` (đã test API `/api/datasources` trên Grafana 11.2.0 thành công).",
+      "pitfallsMd": "Đặt `url: http://localhost:9090` trong container Grafana (phải dùng `http://prometheus:9090` theo tên service Docker/K8s).",
+      "alternativeMd": "Trên Kubernetes, lưu YAML này vào `ConfigMap` có label `grafana_datasource: \"1\"` để Grafana sidecar tự động nạp.",
+      "extensionMd": "Thêm file `provisioning/dashboards/default.yml` trỏ tới thư mục chứa các file JSON dashboard.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Cấu hình `Alertmanager` Routing theo `severity` & Gửi Slack/Webhook",
+      "promptMd": "Viết file `alertmanager.yml` định tuyến cảnh báo như sau: (a) gom nhóm theo `alertname` và `namespace`, `group_wait: 30s`, `group_interval: 5m`, `repeat_interval: 4h`; (b) mặc định gửi về receiver `slack-warnings`; (c) nếu `severity: critical` thì gửi ngay tới receiver `pagerduty-or-slack-critical` với `repeat_interval: 30m`.",
+      "criteria": [
+        "Khai báo đúng `route.routes` với `matchers: ['severity=\"critical\"']`.",
+        "Định nghĩa đầy đủ `receivers:`."
+      ],
+      "hint1": "Dùng `routes:` lồng bên trong `route:` gốc để rẽ nhánh theo nhãn.",
+      "hint2": "Dùng `amtool check-config alertmanager.yml` để kiểm tra cú pháp.",
+      "solutionMd": "```yaml\nglobal:\n  resolve_timeout: 5m\n\nroute:\n  group_by: ['alertname', 'namespace']\n  group_wait: 30s\n  group_interval: 5m\n  repeat_interval: 4h\n  receiver: 'slack-warnings'\n  routes:\n    - matchers:\n        - severity=\"critical\"\n      receiver: 'slack-critical'\n      repeat_interval: 30m\n\nreceivers:\n  - name: 'slack-warnings'\n    slack_configs:\n      - api_url: 'https://hooks.slack.com/services/XXX/YYY/ZZZ'\n        channel: '#alerts-warning'\n        send_resolved: true\n  - name: 'slack-critical'\n    slack_configs:\n      - api_url: 'https://hooks.slack.com/services/XXX/YYY/ZZZ'\n        channel: '#alerts-critical'\n        send_resolved: true\n```",
+      "explanationMd": "Phân luồng `warning` và `critical` giúp đội ngũ không bị ngợp bởi cảnh báo nhỏ vào ban đêm, đồng thời phản ứng ngay với sự cố nghiêm trọng.",
+      "verifyMd": "Kiểm tra bằng `amtool check-config alertmanager.yml` (hoặc test trên Docker `prom/alertmanager`).",
+      "pitfallsMd": "Quên `send_resolved: true` khiến team nhận tin nhắn lỗi nhưng không biết khi nào hệ thống đã tự phục hồi (`[RESOLVED]`).",
+      "alternativeMd": "Trên Kubernetes Prometheus Operator, dùng CRD `AlertmanagerConfig` để từng team tự cấu hình kênh Slack riêng cho namespace của mình.",
+      "extensionMd": "Thêm `inhibit_rules:` để tự động tắt alert `warning` nếu đã có alert `critical` cùng `alertname` đang firing.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Dùng Template Variables trong Grafana Dashboard (`$instance`, `$namespace`)",
+      "promptMd": "Khi tạo Dashboard trên Grafana, thay vì tạo 10 Dashboard riêng cho 10 server/namespace, ta dùng **Dashboard Variables**:\n1. Viết truy vấn tạo Variable `$instance` lấy danh sách tất cả các node từ metric `up{job=\"node-exporter\"}`.\n2. Viết lại câu PromQL tính % CPU sử dụng có áp dụng biến `$instance` (hỗ trợ chọn *Multi-value* / *All*).",
+      "criteria": [
+        "Dùng `label_values(up{job=\"node-exporter\"}, instance)`.",
+        "Dùng regex matcher `instance=~\"$instance\"` trong câu PromQL."
+      ],
+      "hint1": "Nếu bật *Multi-value* hoặc *All* trên Grafana, `$instance` sẽ ghép thành chuỗi regex `node1|node2`, nên trong PromQL phải dùng `=~` thay vì `=`!",
+      "hint2": "Hàm lấy giá trị label của Grafana Prometheus datasource là `label_values(metric, label)`.",
+      "solutionMd": "**1. Truy vấn tạo Variable `instance` trong Grafana:**\n```text\nlabel_values(up{job=\"node-exporter\"}, instance)\n```\n**2. Câu PromQL sử dụng `$instance` (hỗ trợ Multi/All):**\n```promql\n100 - (avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\", instance=~\"$instance\"}[5m])) * 100)\n```",
+      "explanationMd": "Dashboard Variables biến một dashboard tĩnh thành công cụ tương tác đa năng lọc theo từng Cluster, Namespace hoặc Node chỉ bằng 1 cú click.",
+      "verifyMd": "Dropdown `instance` trên đầu Grafana hiển thị danh sách node và chọn `All` vẽ đồng thời tất cả đường biểu đồ.",
+      "pitfallsMd": "Dùng `instance=\"$instance\"` (dấu `=`) khi bật *Multi-value* → khi chọn 2 node cùng lúc biểu đồ bị `No data`!",
+      "alternativeMd": "Dùng biến hệ thống có sẵn của Grafana như `$__rate_interval` thay cho `[5m]` để tự động co giãn theo độ phân giải khung thời gian.",
+      "extensionMd": "Tạo thêm biến `$namespace` bằng `label_values(kube_pod_info, namespace)`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế `AlertmanagerConfig` & `Inhibition Rules` chống Bão Cảnh Báo (Alert Storm)",
+      "promptMd": "Khi 1 Worker Node bị sập, cùng lúc có 30 alert nổ ra: 1 alert `NodeDown` (`severity: critical`) và 29 alert `PodNotReady` / `HighLatency` (`severity: warning`) trên chính Node đó, làm ngập kênh Slack. Hãy viết cấu hình `inhibit_rules` trong `alertmanager.yml` để **tự động triệt tiêu (inhibit)** mọi alert `warning` nếu cùng `instance` đang có alert `critical` firing.",
+      "criteria": [
+        "Khai báo đúng `inhibit_rules` với `source_matchers`, `target_matchers`, và `equal`."
+      ],
+      "hint1": "`source_matchers` là alert gốc (nặng hơn: `severity=\"critical\"`); `target_matchers` là alert bị ẩn (`severity=\"warning\"`).",
+      "hint2": "`equal: ['instance']` (hoặc `['namespace', 'cluster']`) đảm bảo chỉ ẩn warning trên *cùng* node đang bị critical.",
+      "solutionMd": "```yaml\ninhibit_rules:\n  - source_matchers:\n      - severity=\"critical\"\n    target_matchers:\n      - severity=\"warning\"\n    equal:\n      - instance\n```",
+      "explanationMd": "`inhibit_rules` giúp kỹ sư on-call tập trung ngay vào nguyên nhân gốc (`critical`) thay vì bị phân tâm bởi hàng chục cảnh báo hệ quả (`warning`).",
+      "verifyMd": "Kiểm tra `amtool check-config alertmanager.yml` hợp lệ.",
+      "pitfallsMd": "Quên trường `equal:` khiến 1 alert `critical` ở server A tắt luôn mọi alert `warning` của toàn bộ các server khác!",
+      "alternativeMd": "Dùng **Silences** trên Alertmanager UI khi chủ động bảo trì/nâng cấp node theo lịch.",
+      "extensionMd": "Viết `AlertmanagerConfig` CRD (`monitoring.coreos.com/v1alpha1`) áp dụng cho riêng namespace `payments`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Quản lý vòng đời Dữ liệu Prometheus (`retention`, `storageSpec`) trên K8s",
+      "promptMd": "Mặc định Prometheus chỉ giữ dữ liệu 15 ngày trong `emptyDir` (mất sạch khi Pod restart!). Viết đoạn cấu hình `values.yaml` cho `kube-prometheus-stack` để: (1) giữ dữ liệu **30 ngày** (`retention: 30d`), (2) gắn ổ đĩa bền vững **PVC 50Gi** (`storageClassName: gp3`), và (3) cấu hình `scrapeInterval: 15s`.",
+      "criteria": [
+        "Đặt đúng cấu trúc `prometheus.prometheusSpec` trong `values.yaml` của `kube-prometheus-stack`."
+      ],
+      "hint1": "Trong Helm chart `kube-prometheus-stack`, cấu hình cho Prometheus CR nằm dưới `prometheus.prometheusSpec`.",
+      "hint2": "`storageSpec.volumeClaimTemplate.spec` giống hệt `volumeClaimTemplates` của StatefulSet.",
+      "solutionMd": "```yaml\nprometheus:\n  prometheusSpec:\n    scrapeInterval: 15s\n    retention: 30d\n    retentionSize: \"45GB\"\n    storageSpec:\n      volumeClaimTemplate:\n        spec:\n          storageClassName: gp3\n          accessModes: [\"ReadWriteOnce\"]\n          resources:\n            requests:\n              storage: 50Gi\n```",
+      "explanationMd": "Đặt `retentionSize: 45GB` (nhỏ hơn kích thước PVC 50Gi khoảng 10%) giúp Prometheus tự xóa dữ liệu cũ trước khi làm đầy 100% ổ đĩa gây hỏng TSDB.",
+      "verifyMd": "`helm template prom prometheus-community/kube-prometheus-stack -f values.yaml` render ra `Prometheus` CR có đủ `storage` và `retention: 30d`.",
+      "pitfallsMd": "Quên cấu hình `storageSpec` làm toàn bộ lịch sử metrics biến mất mỗi khi Pod Prometheus bị di chuyển sang Node khác.",
+      "alternativeMd": "Nếu cần lưu dữ liệu nhiều năm (1–5 năm), bật `remoteWrite` đẩy dữ liệu sang S3 thông qua **Thanos** hoặc **Grafana Mimir**.",
+      "extensionMd": "Bật tương tự `storageSpec` cho Alertmanager và Grafana `persistence.enabled: true`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Tạo `ServiceMonitor` trên K8s xong nhưng không thấy Target trên Prometheus UI",
+      "promptMd": "Bạn đã cài `kube-prometheus-stack` với release tên `monitoring` trong namespace `monitoring`, và tạo một `ServiceMonitor` tên `my-app-sm` trong namespace `app-prod`. Tuy nhiên vào Prometheus UI → *Targets* hoàn toàn không thấy `my-app`. Hãy liệt kê 4 nguyên nhân phổ biến nhất khiến Prometheus Operator bỏ qua `ServiceMonitor`.",
+      "criteria": [
+        "Nêu đủ 4 nguyên nhân: `serviceMonitorSelector` (thiếu label `release`), `serviceMonitorNamespaceSelector`, `endpoints.port` dùng số thay vì tên port, và `selector.matchLabels` không khớp Service."
+      ],
+      "hint1": "Prometheus Operator mặc định lọc `ServiceMonitor` theo cả **label** lẫn **namespace**!",
+      "hint2": "Trong `ServiceMonitor.spec.endpoints`, trường `port:` phải điền **tên của port** (`name: http`) trong Kubernetes Service, KHÔNG phải số `8080`!",
+      "solutionMd": "**4 nguyên nhân phổ biến nhất:**\n1. **Thiếu label khớp `serviceMonitorSelector`:** Mặc định `kube-prometheus-stack` chỉ quét các `ServiceMonitor` có nhãn `release: <helm-release-name>` (ở đây là `release: monitoring`).\n2. **Namespace bị loại trừ (`serviceMonitorNamespaceSelector`):** Nếu cài đặt giới hạn namespace, Operator có thể không quét namespace `app-prod` (cần đặt `serviceMonitorSelectorNilUsesHelmValues: false` hoặc thêm nhãn phù hợp).\n3. **Ghi số cổng thay vì tên cổng (`port: 8080` thay vì `port: http`):** `ServiceMonitor` yêu cầu `endpoints[].port` phải trùng với `spec.ports[].name` (chuỗi) của Kubernetes `Service`, không dùng số port!\n4. **`selector.matchLabels` trong `ServiceMonitor` không khớp nhãn của `Service`** (hoặc thiếu `namespaceSelector`).",
+      "explanationMd": "Lỗi dùng số cổng (`port: 8080`) thay vì tên cổng (`port: metrics`) và thiếu label `release:` là hai lỗi chiếm tới 90% trường hợp `ServiceMonitor` không hoạt động.",
+      "verifyMd": "Kiểm tra `kubectl get prometheus -n monitoring -o yaml` xem `serviceMonitorSelector`, rồi đối chiếu `kubectl get svc my-app -n app-prod -o yaml`.",
+      "pitfallsMd": "Điền `port: \"8080\"` vào `ServiceMonitor` trong khi Service đặt `ports: [{ name: web, port: 8080 }]`.",
+      "alternativeMd": "Kiểm tra config sinh ra thực tế của Prometheus bằng cách xem Secret `prometheus-<name>-prometheus` (`prometheus.yaml.gz`).",
+      "extensionMd": "Dùng `PodMonitor` nếu ứng dụng không có Kubernetes Service đứng trước.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Alert Rule mãi ở trạng thái `Pending` hoặc `Firing` nhưng Alertmanager không nhận được",
+      "promptMd": "Bạn tạo Alert Rule `HighLatency` với `for: 10m`, nhưng khi test thấy: (a) Alert nhấp nháy lên `Pending` được 3 phút rồi lại về `Inactive` dù hệ thống vẫn chậm chập, và (b) Ở một hệ thống khác, Prometheus báo `Firing` nhưng Alertmanager `/api/v2/alerts` lại trống rỗng. Tìm nguyên nhân từng trường hợp.",
+      "criteria": [
+        "Giải thích `Pending` bị reset khi điều kiện tạm sai trong 1 chu kỳ đánh giá.",
+        "Giải thích cấu hình `alerting.alertmanagers` trong `prometheus.yml` bị sai host/port hoặc thiếu."
+      ],
+      "hint1": "Nếu trong 10 phút `for: 10m`, chỉ cần 1 lần scrape bị rớt hoặc giá trị tụt xuống dưới ngưỡng 1 giây, bộ đếm `Pending` bị reset về `0`!",
+      "hint2": "Kiểm tra mục `alerting:` trong `prometheus.yml` xem địa chỉ `alertmanager:9093` có đúng không và `Status → Runtime & Build Information`.",
+      "solutionMd": "- **Trường hợp (a):** Thời gian `for: 10m` đòi hỏi biểu thức `expr` phải đúng **liên tục không ngắt quãng** trong suốt 10 phút; nếu metric dao động quanh ngưỡng (flapping) hoặc 1 lần scrape bị lỗi làm mất điểm dữ liệu, trạng thái sẽ reset từ `Pending` về `Inactive` (có thể tăng khoảng thời gian trung bình trong `rate(...[5m])` hoặc giảm `for:` xuống `2m–3m`).\n- **Trường hợp (b):** Prometheus chưa cấu hình đúng mục `alerting.alertmanagers.static_configs.targets` (ví dụ ghi nhầm `localhost:9093` thay vì `alertmanager:9093` trong Docker network), hoặc Firewall chặn port `9093` giữa Prometheus và Alertmanager.",
+      "explanationMd": "Hiểu chuyển đổi trạng thái `Inactive ↔ Pending → Firing` giúp tinh chỉnh ngưỡng alert nhạy nhưng không gây nhiễu.",
+      "verifyMd": "Kiểm tra `curl -s http://localhost:9099/api/v1/alertmanagers` thấy `activeAlertmanagers` có URL của Alertmanager.",
+      "pitfallsMd": "Đặt `evaluation_interval: 1m` kết hợp `for: 30s` (không hợp lý vì cứ 1 phút mới đánh giá 1 lần).",
+      "alternativeMd": "Kiểm tra logs của container `prometheus` bằng `docker logs` xem có thông báo `Error sending alert` tới Alertmanager không.",
+      "extensionMd": "Tìm hiểu tính năng `keep_firing_for` mới của Prometheus giúp giữ alert không bị chớp tắt.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Đội ngũ gặp 'Alert Fatigue' (Ngợp Cảnh Báo) — Hàng trăm tin nhắn Slack vô ích mỗi ngày",
+      "promptMd": "Kênh `#prod-alerts` trên Slack mỗi ngày nhận 300 thông báo, dẫn đến kỹ sư trực on-call tắt thông báo kênh đó và bỏ lỡ một sự cố sập Database nghiêm trọng! Bạn đề xuất 4 giải pháp kỹ thuật & quy trình để khắc phục tình trạng Alert Fatigue.",
+      "criteria": [
+        "Đề xuất 4 biện pháp cụ thể: Alert theo triệu chứng (Symptom-based), điều chỉnh `for:`, tách kênh `warning` vs `critical`, và dọn/gộp bằng Alertmanager (`group_by`, `inhibit_rules`)."
+      ],
+      "hint1": "Chỉ nên đánh thức con người (Page/Critical) khi **người dùng cuối đang bị ảnh hưởng** (lỗi 5xx, latency cao, DB down), KHÔNG page khi CPU nhảy lên 80% trong 10 giây!",
+      "hint2": "Mỗi Alert phát ra phải gắn với một **Runbook** cụ thể.",
+      "solutionMd": "**4 giải pháp khắc phục Alert Fatigue:**\n1. **Cảnh báo theo triệu chứng ảnh hưởng người dùng (Symptom-based / SLO):** Chỉ gắn `severity: critical` (đánh thức on-call) cho các lỗi ảnh hưởng trực tiếp người dùng (5xx spike, service down, disk sắp đầy 95%); các chỉ số tài nguyên như CPU 80% chỉ đưa về Dashboard hoặc kênh `#alerts-info`.\n2. **Tinh chỉnh ngưỡng & thời gian `for:`:** Đặt `for: 3m–5m` để loại bỏ nhiễu tức thời.\n3. **Dùng Alertmanager Grouping & Inhibition:** Gom các alert liên quan (`group_by: ['alertname', 'cluster']`) và dùng `inhibit_rules` ẩn các alert phụ khi có alert gốc.\n4. **Quy tắc 'Actionable Alerts':** Định kỳ review hàng tuần — bất kỳ alert nào bắn ra mà không cần hành động gì thì **xóa hoặc hạ cấp** ngay; mọi alert `critical` phải kèm link `runbook_url`.",
+      "explanationMd": "Hệ thống cảnh báo tốt là hệ thống ít tin nhắn nhưng tin nhắn nào gửi ra đều có giá trị và cần hành động ngay.",
+      "verifyMd": "Số lượng alert `critical` giảm xuống mức < 5/tuần và 100% có Runbook đi kèm.",
+      "pitfallsMd": "Cài đặt toàn bộ các alert mặc định của cộng đồng rồi đẩy hết vào 1 kênh Slack `#general`.",
+      "alternativeMd": "Áp dụng **SLO Burn Rate Alerts** (cảnh báo dựa trên tốc độ tiêu hao Error Budget).",
+      "extensionMd": "Thiết lập quy trình Blameless Postmortem sau mỗi lần bỏ sót sự cố do Alert Fatigue.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Ngày 54: Script Python kiểm tra Alertmanager & Tự động Provision Grafana",
+      "promptMd": "Viết script Python `setup_and_check_obs.py` kết hợp làm việc với 3 API của stack Docker Compose đã dựng: (1) Kiểm tra Prometheus `/api/v1/alertmanagers` xác nhận đã kết nối tới Alertmanager, (2) Kiểm tra `/api/v1/rules` liệt kê các rule đang `firing` và kiểm tra `/api/v2/alerts` trên Alertmanager, (3) Gọi Grafana API (`POST /api/datasources`) kiểm tra/tạo Prometheus Datasource (xử lý HTTP 409 nếu datasource đã tồn tại). Chạy kiểm chứng thành công trên Docker stack.",
+      "criteria": [
+        "Gọi đủ 3 API: Prometheus, Alertmanager, Grafana.",
+        "Xử lý idempotent khi Datasource đã tồn tại trên Grafana (409 Conflict)."
+      ],
+      "hint1": "Grafana dùng Basic Auth (`admin:admin`) với header `Authorization: Basic ...`.",
+      "hint2": "Bắt `urllib.error.HTTPError` mã `409` nếu datasource `Prometheus` đã được tạo từ trước.",
+      "solutionMd": "```python\n#!/usr/bin/env python3\nimport base64\nimport json\nimport urllib.error\nimport urllib.request\n\ndef get_json(url):\n    with urllib.request.urlopen(url, timeout=5) as r:\n        return json.loads(r.read().decode(\"utf-8\"))\n\n# 1. Check Prometheus -> Alertmanager link\nam_info = get_json(\"http://localhost:9099/api/v1/alertmanagers\")\nactive_ams = am_info.get(\"data\", {}).get(\"activeAlertmanagers\", [])\nprint(f\"Active Alertmanagers in Prometheus: {len(active_ams)}\")\n\n# 2. List Firing Rules & Alertmanager Alerts\nrules = get_json(\"http://localhost:9099/api/v1/rules\")\nfor g in rules.get(\"data\", {}).get(\"groups\", []):\n    for r in g.get(\"rules\", []):\n        print(f\"Rule {r.get('name')}: state={r.get('state')}\")\n\nalerts = get_json(\"http://localhost:9094/api/v2/alerts\")\nprint(f\"Alertmanager active alerts: {len(alerts)}\")\n\n# 3. Provision Grafana Datasource (Idempotent)\nauth = base64.b64encode(b\"admin:admin\").decode()\npayload = json.dumps({\n    \"name\": \"Prometheus\", \"type\": \"prometheus\",\n    \"url\": \"http://prometheus:9090\", \"access\": \"proxy\", \"isDefault\": True\n}).encode()\nreq = urllib.request.Request(\n    \"http://localhost:3009/api/datasources\", data=payload,\n    headers={\"Authorization\": f\"Basic {auth}\", \"Content-Type\": \"application/json\"}, method=\"POST\"\n)\ntry:\n    with urllib.request.urlopen(req, timeout=5) as r:\n        print(\"Grafana datasource created:\", r.status)\nexcept urllib.error.HTTPError as e:\n    if e.code == 409:\n        print(\"Grafana datasource 'Prometheus' already exists (OK).\")\n    else:\n        raise\n```",
+      "explanationMd": "Tự động hóa cấu hình và kiểm tra sức khỏe hệ thống Observability qua API rất hữu ích trong các bài kiểm thử CI hoặc script bootstrap môi trường.",
+      "verifyMd": "Chạy script trên Docker Compose stack (`prom-lab`) in ra `Active Alertmanagers: 1`, `Rule HighMemoryUsageTest: state=firing`, `Alertmanager active alerts: 1`, và Grafana datasource OK.",
+      "pitfallsMd": "Không xử lý HTTP `409` khi chạy lại script lần thứ 2.",
+      "alternativeMd": "Dùng Terraform `grafana/grafana` provider hoặc Grafana Provisioning YAML.",
+      "extensionMd": "Mở rộng script đẩy thêm 1 JSON Dashboard đơn giản vào `POST /api/dashboards/db`.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao trong `PrometheusRule` luôn cần tham số `for:` (ví dụ `for: 5m`) thay vì bắn cảnh báo ngay lập tức khi vượt ngưỡng?",
+      "suggestedAnswerMd": "Hệ thống thực tế luôn có các đỉnh tải ngắn (spikes) vài giây khi GC, khởi động Pod hoặc traffic burst. Mệnh đề `for:` đảm bảo sự cố là **liên tục và thực sự**, giúp tránh Alert Fatigue cho đội vận hành."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Lợi ích của việc lưu Grafana Dashboards và Datasources dưới dạng JSON/YAML trong Git (Dashboards as Code / Provisioning) so với việc tự vẽ tay trên UI là gì?",
+      "suggestedAnswerMd": "Khi server Grafana bị lỗi hoặc cần dựng cụm mới (Staging/DR), mọi dashboard đều được khôi phục tự động 100%, đồng thời mọi chỉnh sửa dashboard đều có lịch sử Git để review và rollback."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tại sao Prometheus Operator (`ServiceMonitor`, `PrometheusRule`) lại vượt trội hơn việc sửa tay `prometheus.yml` trên Kubernetes?",
+      "suggestedAnswerMd": "Trên Kubernetes, IP của Pod thay đổi liên tục khi scale/rolling update. `ServiceMonitor` tích hợp K8s Service Discovery để tự động thêm/bớt target theo label mà không cần con người sửa config hay restart Prometheus."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Helm Chart phổ biến nhất dùng để cài đặt trọn bộ Prometheus Operator, Prometheus, Alertmanager, Grafana, `node-exporter` và `kube-state-metrics` trên Kubernetes là gì?",
+      "payload": {
+        "options": [
+          "bitnami/prometheus-basic",
+          "prometheus-community/kube-prometheus-stack",
+          "grafana/loki-stack",
+          "kubernetes/monitoring-core"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`prometheus-community/kube-prometheus-stack` là chart chuẩn công nghiệp cho hệ sinh thái Prometheus trên K8s.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong vòng đời của một Alert Rule trong Prometheus, khi điều kiện `expr` vừa thỏa mãn nhưng chưa đủ thời gian `for:`, alert đó nằm ở trạng thái nào?",
+      "payload": {
+        "options": ["Inactive", "Pending", "Firing", "Silenced"],
+        "correctIndex": 1
+      },
+      "explanationMd": "Thứ tự: `Inactive` → `Pending` (đang đếm thời gian `for:`) → `Firing` (gửi sang Alertmanager).",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Trong `ServiceMonitor` của Prometheus Operator, trường `endpoints[].port` phải khai báo là **số cổng** (vd `8080`) chứ không dùng tên cổng.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! `ServiceMonitor` yêu cầu `endpoints[].port` phải là **tên cổng** (`spec.ports[].name`, ví dụ `http` hoặc `metrics`) trong Kubernetes Service, không dùng số.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Thành phần nào trong `kube-prometheus-stack` chịu trách nhiệm đọc Kubernetes API để xuất các metrics về số lượng Pod, trạng thái Deployment, PVC (`kube_pod_status_phase`, `kube_deployment_spec_replicas`)?",
+      "payload": {
+        "options": ["node-exporter", "kube-state-metrics", "alertmanager", "pushgateway"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`node-exporter` đo phần cứng/OS của Node; `kube-state-metrics` đo trạng thái các Kubernetes Objects.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Tính năng nào của Alertmanager giúp tự động tắt các alert phụ (`warning`) khi alert gốc (`critical`) đang firing trên cùng một node/cluster?",
+      "payload": {
+        "options": ["Grouping", "Inhibition (`inhibit_rules`)", "Throttling", "Federation"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`inhibit_rules` ngăn bão cảnh báo bằng cách ẩn các alert hệ quả khi nguyên nhân gốc đã firing.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi bạn khai báo `Grafana Dashboard Variable` với tên `instance` và bật chế độ *Multi-value* / *All*, bạn nên viết điều kiện lọc trong PromQL như thế nào?",
+      "payload": {
+        "options": [
+          "instance=\"$instance\"",
+          "instance=~\"$instance\"",
+          "instance==\"$instance\"",
+          "instance in $instance"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Khi chọn nhiều giá trị, Grafana ghép chúng thành biểu thức regex (vd `host1|host2`), nên bắt buộc phải dùng `=~`.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong `alertmanager.yml`, tham số `group_wait: 30s` có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Đợi 30 giây trước khi gửi thông báo đầu tiên cho một nhóm alert mới, nhằm gom thêm các alert khác cùng nổ ra một lúc",
+          "Lặp lại tin nhắn cảnh báo mỗi 30 giây",
+          "Tắt alert sau 30 giây",
+          "Thời gian timeout kết nối Slack"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`group_wait` giúp gom nhiều alert liên quan xảy ra sát nhau vào chung 1 thông báo đầu tiên thay vì spam từng cái.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "remember",
+      "questionMd": "Những CRD nào thuộc về **Prometheus Operator** (`monitoring.coreos.com`)?",
+      "payload": {
+        "options": ["ServiceMonitor", "PrometheusRule", "AlertmanagerConfig", "StatefulSet"],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "`StatefulSet` thuộc core Kubernetes (`apps/v1`), 3 cái còn lại là CRD của Prometheus Operator.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Khi tạo một `ServiceMonitor` hoặc `PrometheusRule` mới cho `kube-prometheus-stack`, bạn thường phải gắn nhãn `______` khớp với tên Helm release để Prometheus Operator tự động phát hiện.",
+      "payload": {
+        "acceptedAnswers": ["release"]
+      },
+      "explanationMd": "Nhãn `release: <tên-helm-release>` khớp với `serviceMonitorSelector` và `ruleSelector` mặc định của chart.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `kube-prometheus-stack`, `node-exporter` thường được triển khai dưới dạng Kubernetes object nào để đảm bảo mỗi Worker Node có đúng 1 Pod thu thập số liệu?",
+      "payload": {
+        "options": ["Deployment", "StatefulSet", "DaemonSet", "Job"],
+        "correctIndex": 2
+      },
+      "explanationMd": "`DaemonSet` tự động chạy đúng 1 Pod `node-exporter` trên mỗi Node hiện có và mọi Node mới thêm vào cluster.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Bạn vừa `kubectl apply` một `PrometheusRule` trong namespace `app`, nhưng kiểm tra Prometheus UI không thấy rule đó xuất hiện. Nguyên nhân khả dĩ nhất là gì?",
+      "payload": {
+        "options": [
+          "Grafana chưa khởi động",
+          "`PrometheusRule` thiếu nhãn (như `release: prom-stack`) khớp với `ruleSelector` của Prometheus Operator",
+          "Alertmanager chưa cấu hình Slack",
+          "Worker Node thiếu ổ cứng"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Prometheus Operator chỉ nạp các `PrometheusRule` và `ServiceMonitor` có nhãn khớp selector đã cấu hình.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Để giữ dữ liệu metrics lâu dài khi Pod Prometheus bị restart trên Kubernetes, bạn cần cấu hình trường nào trong `prometheusSpec`?",
+      "payload": {
+        "options": ["emptyDir", "storageSpec (volumeClaimTemplate)", "hostNetwork", "configMap"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`storageSpec` tạo PVC bền vững cho TSDB của Prometheus (nên đặt `retentionSize` nhỏ hơn dung lượng PVC ~10%).",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "understand",
+      "questionMd": "Sắp xếp đúng thứ tự xử lý một cảnh báo từ lúc metric vượt ngưỡng cho tới khi tới Slack của kỹ sư:",
+      "payload": {
+        "items": [
+          "Alertmanager gom nhóm, kiểm tra Silence/Inhibit và gửi tới kênh Slack",
+          "Điều kiện `expr` đúng lần đầu → Alert chuyển trạng thái `Pending`",
+          "Điều kiện `expr` đúng liên tục hết thời gian `for:` → Alert chuyển `Firing` và được gửi tới Alertmanager",
+          "Prometheus định kỳ đánh giá biểu thức PromQL trong `PrometheusRule`"
+        ],
+        "correctOrder": [
+          "Prometheus định kỳ đánh giá biểu thức PromQL trong `PrometheusRule`",
+          "Điều kiện `expr` đúng lần đầu → Alert chuyển trạng thái `Pending`",
+          "Điều kiện `expr` đúng liên tục hết thời gian `for:` → Alert chuyển `Firing` và được gửi tới Alertmanager",
+          "Alertmanager gom nhóm, kiểm tra Silence/Inhibit và gửi tới kênh Slack"
+        ]
+      },
+      "explanationMd": "Eval → Pending → Firing → Alertmanager → Slack/Email.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi thành phần/khái niệm Ngày 54 với chức năng tương ứng:",
+      "payload": {
+        "pairs": {
+          "ServiceMonitor": "CRD chỉ định Service nào được Prometheus tự động scrape",
+          "PrometheusRule": "CRD định nghĩa Alerting Rules và Recording Rules",
+          "kube-state-metrics": "Xuất metrics về trạng thái các đối tượng Kubernetes",
+          "Grafana Provisioning": "Tự động nạp Datasources và Dashboards từ file YAML/JSON"
+        }
+      },
+      "explanationMd": "4 trụ cột triển khai hệ thống giám sát trên Kubernetes và Grafana.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi chủ động bảo trì nâng cấp Worker Node trong 1 giờ và không muốn nhận hàng loạt cảnh báo giả, bạn nên dùng tính năng nào trên Alertmanager?",
+      "payload": {
+        "options": [
+          "Xóa toàn bộ `PrometheusRule`",
+          "Tạo một **Silence** tạm thời cho node/cluster đó trên Alertmanager UI/CLI (`amtool silence add`)",
+          "Tắt container Prometheus",
+          "Xóa Slack webhook"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "**Silence** cho phép tạm ẩn thông báo theo matcher và khoảng thời gian nhất định trong khi vẫn tiếp tục thu thập metrics.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "3 trạng thái của Alert Rule trong Prometheus?",
+      "backMd": "`Inactive` (chưa vi phạm) → `Pending` (đang chờ đủ thời gian `for:`) → `Firing` (gửi sang Alertmanager)."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "3 tính năng cốt lõi của Alertmanager ngoài việc gửi tin nhắn?",
+      "backMd": "1. **Grouping** (gom nhóm)\n2. **Inhibition** (ẩn alert con khi alert gốc firing)\n3. **Silencing** (tạm tắt khi bảo trì) + **Routing**."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Lỗi phổ biến nhất khiến `ServiceMonitor` không hiển thị Target trên Prometheus?",
+      "backMd": "1. Thiếu label `release: <helm-release>`.\n2. Điền **số port** (8080) thay vì **tên port** (`http`) trong `endpoints[].port`."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Khác biệt giữa `node-exporter` và `kube-state-metrics`?",
+      "backMd": "`node-exporter`: đo phần cứng/OS (CPU, RAM, Disk).\n`kube-state-metrics`: đo trạng thái K8s Objects (Pod restarts, Deployment replicas, PVC)."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Hai Dashboard ID Grafana nổi tiếng cho Linux & Kubernetes?",
+      "backMd": "`1860` (Node Exporter Full) và `315` (Kubernetes Cluster Monitoring)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Mô tả luồng hoạt động của hệ thống cảnh báo Prometheus + Alertmanager, và vai trò của trường `for:` cũng như `inhibit_rules`?",
+      "answerMd": "Prometheus định kỳ đánh giá PromQL trong `PrometheusRule`. Khi điều kiện đúng, alert vào `Pending`; nếu giữ nguyên liên tục hết thời gian `for:` (tránh nhiễu spikes), alert chuyển `Firing` và được gửi tới Alertmanager. Alertmanager dùng `group_wait`/`group_by` để gom nhóm, `inhibit_rules` để ẩn alert hệ quả khi nguyên nhân gốc đang firing, và `route` để đẩy tới Slack/PagerDuty/Email."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "`ServiceMonitor` của Prometheus Operator hoạt động như thế nào? Khi tạo `ServiceMonitor` mà không thấy target trên Prometheus UI, bạn kiểm tra gì?",
+      "answerMd": "`ServiceMonitor` dùng `selector.matchLabels` tìm các Kubernetes `Service`, lấy danh sách Pod Endpoints và tự sinh `scrape_configs` cho Prometheus. Nếu không thấy target, kiểm tra: (1) label của `ServiceMonitor` có khớp `serviceMonitorSelector` (thường là `release: ...`) không; (2) `endpoints[].port` đã dùng **tên** port trong Service chưa (không dùng số); (3) `namespaceSelector` có bao gồm namespace của app không."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Bạn làm thế nào để tránh tình trạng Alert Fatigue (quá nhiều cảnh báo rác) cho team vận hành?",
+      "answerMd": "Chỉ đánh thức con người (`critical`) với các cảnh báo theo triệu chứng ảnh hưởng trực tiếp người dùng (5xx spike, latency SLO, service down); đặt `for:` hợp lý; tách riêng kênh `warning` vs `critical`; dùng Alertmanager `group_by` + `inhibit_rules`; và bắt buộc mỗi alert phải gắn kèm `runbook_url`."
+    }
+  ],
+  "resources": [
+    {
+      "title": "16 - Prometheus Handout (Trang 19–26: K8s Stack, Operator, Grafana, Alerting)",
+      "sourcePath": "NEW handouts + checklists/16 - Prometheus Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "16 - Prometheus Checklist",
+      "sourcePath": "NEW handouts + checklists/16 - Prometheus Checklist.pdf",
+      "resourceType": "checklist"
+    },
+    {
+      "title": "DevOps_Introduction_Gradle_Jenkins.pdf (Slides 59–62: Grafana & Alerting)",
+      "sourcePath": "Lesson 9. Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf",
+      "resourceType": "slides"
+    }
+  ]
+}

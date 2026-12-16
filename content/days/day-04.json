@@ -1,0 +1,425 @@
+{
+  "dayNumber": 4,
+  "moduleCode": "M02",
+  "title": "Trình soạn thảo (Vi/Vim, Nano, Emacs), Thao tác File, Symlink & Tìm kiếm (`find`, `locate`)",
+  "type": "learn",
+  "week": 1,
+  "durationMinutes": 270,
+  "objectives": [
+    "Sử dụng thành thạo 3 chế độ của `vi`/`vim` (Command, Insert, Last Line `:`) cùng các thao tác xóa, copy/paste, tìm kiếm, thay thế (`:%s/old/new/g`).",
+    "Biết sử dụng `nano` và các phím tắt cơ bản của `emacs` (`C-x C-s`, `C-x C-c`) khi cần chỉnh sửa nhanh trên server.",
+    "Thực hiện chuẩn xác các thao tác copy (`cp -r`), di chuyển/đổi tên (`mv`), xóa (`rm -rf`), sắp xếp (`sort`), nén (`tar`, `gzip`) và tạo/gỡ Symbolic Link (`ln -s`, `unlink`).",
+    "Tìm kiếm file và thư mục hiệu quả bằng `find` (theo tên, kích thước, thời gian, `-exec`) và `locate`/`updatedb`."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 3: Cấu trúc thư mục FHS và điều hướng CLI.",
+    "Thời lượng: Lý thuyết + Demo (90p) · Lab chính (60p) · 12 Bài tập (90p) · Mindset + Trắc nghiệm + Flashcards (30p)."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Trình soạn thảo CLI: Vi/Vim, Nano & Emacs\nTheo `03_Permission/Editing-Files-with-Vi.pdf`, `vi-cheat-sheet.pdf`, `Editing-Files-with-Emacs.pdf`, `Viewing-Files-and-the-Nano-Editor.pdf`:\n\n### A. Vi / Vim (Có sẵn trên hầu hết mọi Linux server)\n```mermaid\nflowchart LR\n  Cmd[\"Command Mode<br/>(Mặc định - Esc)\"] -->|\"i, I, a, A, o, O\"| Ins[\"Insert Mode<br/>(Nhập văn bản)\"]\n  Ins -->|\"Esc\"| Cmd\n  Cmd -->|\":\"| Line[\"Last Line / Ex Mode<br/>(:w, :q, :wq, :q!, :%s)\"]\n  Line -->|\"Enter / Esc\"| Cmd\n```\n- **Di chuyển (Command Mode):** `h/j/k/l` (trái/xuống/lên/phải), `w`/`b` (tới/lùi 1 từ), `^`/`$` (đầu/cuối dòng), `gg`/`G` (đầu/cuối file).\n- **Chỉnh sửa & Copy/Paste:** `x` (xóa ký tự), `dw` (xóa từ), `dd` (xóa dòng), `3dd` (xóa 3 dòng), `yy` (copy dòng), `p`/`P` (dán sau/trước), `u` (undo), `Ctrl-R` (redo), `.` (lặp lại thay đổi vừa làm).\n- **Tìm & Thay thế:** `/pattern` (tìm xuôi), `?pattern` (tìm ngược), `n`/`N` (kết quả tiếp/trước), `:%s/old/new/g` (thay toàn file), `:set nu` (hiện số dòng).\n- **Lưu & Thoát:** `:w` (lưu), `:q` (thoát), `:wq` hoặc `:x` (lưu & thoát), `:q!` (thoát không lưu).\n\n### B. Nano & Emacs\n- **Nano (`nano file`):** Đơn giản, phím tắt hiện ngay dưới màn hình (`^O` Save, `^X` Exit, `^W` Search).\n- **Emacs (`emacs file`):** Ký hiệu `C-` = `Ctrl`, `M-` = `Alt`/`Esc`. Phím cốt lõi: `C-x C-s` (Save), `C-x C-c` (Exit), `C-k` (Kill/Cut), `C-y` (Yank/Paste), `C-x u` (Undo), `C-s` (Search).\n\n---\n\n## 2. Thao tác File, Symbolic Link & Nén dữ liệu\n- **Xem file:** `cat` (toàn bộ), `less`/`more` (phân trang), `head -n 10` (10 dòng đầu), `tail -n 10` (10 dòng cuối), `tail -f` (theo dõi log real-time).\n- **Copy / Move / Remove:** `cp -i` (hỏi trước khi đè), `cp -r` (đệ quy thư mục), `mv` (di chuyển hoặc đổi tên), `rm -r`, `rm -f`.\n- **Symbolic Link (Soft link):** `ln -s <target_tuyet_doi> <link_name>`. Nếu xóa/di chuyển file gốc, symlink bị gãy (broken link). Gỡ bằng `unlink <link_name>`.\n- **Sắp xếp & Nén:** `sort -r` (ngược), `sort -u` (bỏ trùng); `tar -czvf archive.tar.gz dir/` (tạo `.tar.gz`), `tar -xzvf archive.tar.gz -C /opt/` (giải nén vào `/opt`), `tar -tf archive.tar.gz` (xem nội dung không giải nén).\n\n---\n\n## 3. Tìm kiếm File: `find` vs `locate`\n| Tiêu chí | `find <path> <expr>` | `locate <pattern>` |\n|---|---|---|\n| **Cách hoạt động** | Quét trực tiếp ổ đĩa theo thời gian thực | Tra cứu trong database index (`mlocate.db`) |\n| **Tốc độ** | Chậm hơn nếu quét từ `/` | Cực nhanh |\n| **Tính cập nhật** | Chính xác tức thì với file vừa tạo | Phụ thuộc `updatedb` (thường chạy cron hàng ngày) |\n| **Tùy chọn hay dùng** | `-name`, `-iname`, `-type f/d`, `-size +10M`, `-mtime -7`, `-exec cmd {} \\;` | `sudo updatedb` rồi `locate host` |",
+  "walkthroughMd": "### Walkthrough: Thực hành File, Symlink & Vim theo `2. linux commands.txt` và `3. linux commands.txt`\n```bash\n# 1. Tạo file, copy và đổi tên trong /tmp\nmkdir -p /tmp/lab04/{dev,backup}\ntouch /tmp/lab04/app.conf\ncp /tmp/lab04/app.conf /tmp/lab04/dev/\ncp -r /tmp/lab04/dev /tmp/lab04/backup/\nmv /tmp/lab04/app.conf /tmp/lab04/app.conf.bak\n\n# 2. Tạo và kiểm tra Symbolic Link\necho \"server=localhost\" > /tmp/lab04/config.txt\nln -s /tmp/lab04/config.txt /tmp/lab04/cfg_link\nls -l /tmp/lab04/cfg_link    # cfg_link -> /tmp/lab04/config.txt\ncat /tmp/lab04/cfg_link      # server=localhost\nunlink /tmp/lab04/cfg_link\n\n# 3. Tìm kiếm với find\nfind /tmp/lab04 -type f -name \"*.txt\"\n```",
+  "summaryMd": "- `vi`/`vim` có 3 chế độ (Command, Insert, Last Line `:`) — nắm vững `i`, `Esc`, `dd`, `yy`, `p`, `:%s/old/new/g`, `:wq`, `:q!`.\n- `ln -s` tạo symlink (luôn dùng đường dẫn tuyệt đối cho target); gỡ bằng `unlink`.\n- `tar -czvf` (nén), `tar -xzvf` (giải nén), `tar -tf` (xem trước).\n- `find` tìm real-time theo nhiều tiêu chí (`-name`, `-size`, `-mtime`, `-exec`); `locate` tìm nhanh qua index của `updatedb`.",
+  "nextDayNoteMd": "Ngày mai (**Ngày 5**), bạn sẽ học **I/O Redirection (`>`, `>>`, `2>&1`, `/dev/null`)**, **Pipes (`|`)**, các bộ lọc xử lý văn bản cực mạnh của DevOps (`grep`, `cut`, `awk`, `sed`, `diff`, `sdiff`, `vimdiff`) và `alias`.",
+  "lab": {
+    "title": "Lab 04: Quản trị File, Vim, Symlink, Nén Tar & Tìm kiếm trên `/tmp/lab04`",
+    "objectiveMd": "Thành thạo thao tác chỉnh sửa file bằng `vim`, tạo symlink an toàn, nén/giải nén bằng `tar` và dùng `find` kết hợp `-exec`.",
+    "requirementsMd": "1. Tạo thư mục `/tmp/lab04_proj` chứa file `app.conf` với 3 dòng cấu hình (dùng `vim` hoặc `nano`).\n2. Dùng `vim` thay thế toàn bộ chữ `dev` thành `prod` trong `app.conf` bằng lệnh Ex `:%s/dev/prod/g`.\n3. Tạo symlink `/tmp/current_conf` trỏ tới `/tmp/lab04_proj/app.conf`.\n4. Nén `/tmp/lab04_proj` thành `/tmp/lab04_proj.tar.gz`, kiểm tra nội dung bằng `tar -tf`, sau đó giải nén vào `/tmp/restore`.\n5. Dùng `find /tmp/restore -type f -name \"*.conf\"` để xác nhận file đã khôi phục.",
+    "verifyMd": "File `/tmp/restore/lab04_proj/app.conf` (hoặc cấu trúc tương ứng) tồn tại và chứa chữ `prod` thay vì `dev`.",
+    "solutionMd": "```bash\nmkdir -p /tmp/lab04_proj /tmp/restore\ncat << 'EOF' > /tmp/lab04_proj/app.conf\nenv=dev\nurl=http://dev.local\nlog=/var/log/dev.log\nEOF\n\n# Trong vim: mở `vim /tmp/lab04_proj/app.conf`, gõ :%s/dev/prod/g rồi :wq\n# (Hoặc kiểm tra nhanh sau khi sửa)\nln -s /tmp/lab04_proj/app.conf /tmp/current_conf\nls -l /tmp/current_conf\n\ntar -czvf /tmp/lab04_proj.tar.gz -C /tmp lab04_proj\ntar -tf /tmp/lab04_proj.tar.gz\ntar -xzvf /tmp/lab04_proj.tar.gz -C /tmp/restore\n\nfind /tmp/restore -type f -name \"*.conf\" -exec cat {} \\;\n```"
+  },
+  "exercises": [
+    {
+      "level": "basic",
+      "title": "Thao tác 3 chế độ trong Vi/Vim",
+      "promptMd": "Mô tả chính xác chuỗi phím cần bấm trong `vim` để: (1) mở `/tmp/test.txt`, (2) bật số dòng, (3) chèn một dòng mới bên dưới con trỏ, (4) thoát chế độ nhập và lưu file.",
+      "criteria": ["Đủ 4 bước đúng chế độ Command / Insert / Last Line"],
+      "hint1": "Chế độ mặc định khi mở `vim` là Command Mode.",
+      "hint2": "Phím `o` mở dòng mới bên dưới và vào Insert Mode; `:set nu` bật số dòng.",
+      "solutionMd": "1. Chạy `vim /tmp/test.txt` (mặc định ở Command Mode).\n2. Gõ `:set nu` + `Enter` để bật số dòng.\n3. Bấm `o` để mở dòng mới bên dưới và chuyển sang Insert Mode, gõ nội dung.\n4. Bấm `Esc` về Command Mode, gõ `:wq` + `Enter` để lưu và thoát.",
+      "explanationMd": "90% lỗi của người mới dùng Vim là gõ chữ khi chưa bấm `i`/`a`/`o` hoặc gõ `:wq` khi vẫn đang ở Insert Mode.",
+      "verifyMd": "Chạy `cat /tmp/test.txt` để kiểm tra nội dung vừa lưu.",
+      "pitfallsMd": "Bấm `Ctrl+S` trong terminal khiến terminal bị treo (khóa luồng XOFF — bấm `Ctrl+Q` để mở lại).",
+      "alternativeMd": "Dùng `nano /tmp/test.txt` nếu cần sửa nhanh đơn giản.",
+      "extensionMd": "Chạy `vimtutor` trên Linux để luyện 30 phút.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "basic",
+      "title": "Xóa, Copy, Paste và Undo/Redo trong Vim",
+      "promptMd": "Trong Command Mode của `vim`, viết phím tắt thực hiện các thao tác sau: (1) xóa 1 dòng hiện tại, (2) xóa 3 dòng liên tiếp, (3) copy 1 dòng, (4) dán xuống dưới, (5) undo, (6) redo.",
+      "criteria": ["Đúng cả 6 phím tắt theo `Editing-Files-with-Vi.pdf`"],
+      "hint1": "Xóa dòng là `dd`, copy dòng là `yy`.",
+      "hint2": "Redo trong Vim là `Ctrl-R`.",
+      "solutionMd": "1. Xóa 1 dòng: `dd`\n2. Xóa 3 dòng: `3dd`\n3. Copy 1 dòng: `yy`\n4. Dán xuống dưới: `p` (dán lên trên là `P`)\n5. Undo: `u`\n6. Redo: `Ctrl-R`",
+      "explanationMd": "Kết hợp số lần lặp trước lệnh (ví dụ `5k`, `3dd`, `2yy`) giúp chỉnh sửa file YAML/config cực nhanh.",
+      "verifyMd": "Đối chiếu `Editing-Files-with-Vi.pdf` và `vi-cheat-sheet.pdf`.",
+      "pitfallsMd": "Nhầm `u` (undo) với `Ctrl-Z` (đẩy Vim xuống background!).",
+      "alternativeMd": "Dùng `d$` hoặc `D` để xóa từ con trỏ đến cuối dòng.",
+      "extensionMd": "Thử lệnh `80i_<Esc>` để chèn 80 dấu gạch dưới.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "basic",
+      "title": "Xem file log với `head`, `tail -f`, `less`",
+      "promptMd": "Viết lệnh: (1) xem 15 dòng đầu của `/etc/passwd`, (2) xem 20 dòng cuối của `/var/log/syslog`, (3) theo dõi log mới ghi theo thời gian thực.",
+      "criteria": ["Dùng đúng `head -n 15`, `tail -n 20`, `tail -f`"],
+      "hint1": "Xem lại `Viewing-Files-and-the-Nano-Editor.pdf`.",
+      "hint2": "Cờ `-f` của `tail` viết tắt của `follow`.",
+      "solutionMd": "```bash\nhead -n 15 /etc/passwd\ntail -n 20 /var/log/syslog\ntail -f /var/log/syslog\n```",
+      "explanationMd": "`tail -f` là lệnh bắt buộc phải biết khi theo dõi quá trình deploy hoặc debug service đang chạy.",
+      "verifyMd": "Chạy thử và bấm `Ctrl+C` để thoát `tail -f`.",
+      "pitfallsMd": "Dùng `cat` cho file log hàng trăm MB gây tràn màn hình terminal.",
+      "alternativeMd": "Trong `less /var/log/syslog`, bấm `Shift+F` để theo dõi giống `tail -f`.",
+      "extensionMd": "Tìm hiểu `tail -F` (tự theo dõi lại khi logrotate tạo file mới).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "medium",
+      "title": "Tạo và kiểm tra Symbolic Link theo `3. linux commands.txt`",
+      "promptMd": "Thực hiện chuỗi thao tác: tạo `/tmp/src_dir/commands.txt`, tạo symlink `/tmp/cmds` trỏ tới file đó, kiểm tra nội dung qua `/tmp/cmds`, sau đó gỡ symlink bằng `unlink` mà không làm mất file gốc.",
+      "criteria": ["Dùng `ln -s` với đường dẫn tuyệt đối", "Dùng `unlink` gỡ đúng symlink, file gốc còn nguyên"],
+      "hint1": "Xem lại `Lesson 4. Vagrant/LinuxCommands/3. linux commands.txt` dòng 74–86.",
+      "hint2": "`unlink /tmp/cmds` chỉ xóa liên kết chứ không xóa target.",
+      "solutionMd": "```bash\nmkdir -p /tmp/src_dir\necho \"hello devops\" > /tmp/src_dir/commands.txt\nln -s /tmp/src_dir/commands.txt /tmp/cmds\nls -l /tmp/cmds\ncat /tmp/cmds\nunlink /tmp/cmds\nls -l /tmp/src_dir/commands.txt\n```",
+      "explanationMd": "Symlink rất hay dùng để trỏ `/opt/app/current` tới phiên bản ứng dụng mới nhất khi deploy.",
+      "verifyMd": "Sau `unlink /tmp/cmds`, `cat /tmp/src_dir/commands.txt` vẫn in ra `hello devops`.",
+      "pitfallsMd": "Dùng `rm -rf /tmp/symlink/` (có dấu `/` ở cuối) có thể xóa nhầm nội dung bên trong thư mục đích!",
+      "alternativeMd": "Dùng `rm /tmp/cmds` (không có dấu `/`) cũng xóa được symlink.",
+      "extensionMd": "So sánh Hard link (`ln`) vs Soft link (`ln -s`) khi xóa file gốc.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "medium",
+      "title": "Nén và giải nén bằng `tar` và `gzip` theo `12. linux commands.txt`",
+      "promptMd": "Viết lệnh nén thư mục `/var/log/nginx` (hoặc `/tmp/sample_logs`) thành `/tmp/logs_backup.tar.gz`, xem danh sách file bên trong mà không giải nén, và giải nén sang thư mục `/opt/backup`.",
+      "criteria": ["Dùng đúng cờ `czvf`, `tf`, `xzvf ... -C`"],
+      "hint1": "Cờ `-C` chỉ định thư mục đích khi giải nén.",
+      "hint2": "Chữ `c` = create, `t` = list, `x` = extract, `z` = gzip.",
+      "solutionMd": "```bash\ntar -czvf /tmp/logs_backup.tar.gz /tmp/sample_logs\ntar -tf /tmp/logs_backup.tar.gz\nsudo mkdir -p /opt/backup\nsudo tar -xzvf /tmp/logs_backup.tar.gz -C /opt/backup\n```",
+      "explanationMd": "`tar` kết hợp `gzip` (`-z`) là định dạng đóng gói chuẩn mực trên Linux.",
+      "verifyMd": "Chạy `ls -l /opt/backup` thấy thư mục đã được giải nén.",
+      "pitfallsMd": "Quên `-C` làm `tar -xzvf` giải nén đè ngay vào thư mục hiện tại.",
+      "alternativeMd": "Dùng `zip -r` và `unzip` (có trong `12. linux commands.txt`).",
+      "extensionMd": "Tìm hiểu nén `bzip2` (`-j`) và `xz` (`-J`).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "medium",
+      "title": "Tìm kiếm nâng cao với `find` và `-exec`",
+      "promptMd": "Viết lệnh `find` để: (1) tìm tất cả file `.log` trong `/var/log` không phân biệt hoa thường, (2) tìm các file lớn hơn `10M` trong `/var`, (3) tìm các file `.tmp` trong `/tmp` sửa đổi hơn 7 ngày trước và liệt kê chi tiết bằng `-ls`.",
+      "criteria": ["Dùng đúng `-iname`, `-size +10M`, `-mtime +7`, `-ls`"],
+      "hint1": "Xem lại `Finding-Files-and-Directories-Slides.pdf`.",
+      "hint2": "`+7` là lớn hơn 7 ngày, `-7` là trong vòng 7 ngày gần đây.",
+      "solutionMd": "```bash\nsudo find /var/log -type f -iname \"*.log\"\nsudo find /var -type f -size +10M\nfind /tmp -type f -name \"*.tmp\" -mtime +7 -ls\n```",
+      "explanationMd": "Kết hợp `-mtime` và `-size` giúp dọn dẹp file rác định kỳ an toàn.",
+      "verifyMd": "Chạy thử với `-ls` hoặc `-print` trước khi bao giờ nghĩ tới `-delete` hoặc `-exec rm`.",
+      "pitfallsMd": "Quên ngoặc kép quanh `\"*.log\"` khiến shell mở rộng wildcard trước khi truyền vào `find`.",
+      "alternativeMd": "Dùng `-exec ls -lh {} \\;` thay cho `-ls`.",
+      "extensionMd": "Viết lệnh `find` tìm file thuộc sở hữu của user `root` có quyền `777`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "advanced",
+      "title": "Thao tác Vim hàng loạt & Chỉnh sửa nhiều file với `vim` / `emacs`",
+      "promptMd": "Bạn có một file cấu hình `hosts.txt` dài 200 dòng chứa `http://staging.internal`. Hãy viết các lệnh bên trong `vim` để: (1) nhảy tới dòng 50, (2) thay tất cả `http://` thành `https://` toàn file, (3) thay `staging` thành `prod` chỉ từ dòng 10 đến dòng 30, (4) lưu sang một file mới tên `hosts_prod.txt`.",
+      "criteria": ["Đúng lệnh `:50` (hoặc `50G`), `:%s/...`, `:10,30s/...`, `:w hosts_prod.txt`"],
+      "hint1": "Trong Ex mode, `%` đại diện cho toàn bộ các dòng, còn `10,30` giới hạn phạm vi dòng.",
+      "hint2": "Nếu chuỗi có dấu `/`, có thể dùng ký tự phân tách khác như `:%s#http://#https://#g`.",
+      "solutionMd": "1. Nhảy tới dòng 50: `:50` (hoặc `50G` ở Command Mode).\n2. Thay toàn file (dùng `#` tránh xung đột `/`): `:%s#http://#https://#g`\n3. Thay từ dòng 10–30: `:10,30s/staging/prod/g`\n4. Lưu sang file mới: `:w hosts_prod.txt`",
+      "explanationMd": "Dùng dấu `#` hoặc `|` làm delimiter trong `:%s` giúp tránh phải escape `\\/` rất rối mắt khi sửa URL.",
+      "verifyMd": "Kiểm tra `cat hosts_prod.txt` thấy `https://` và dòng 10–30 đổi thành `prod`.",
+      "pitfallsMd": "Quên cờ `g` ở cuối khiến mỗi dòng chỉ thay lần xuất hiện đầu tiên.",
+      "alternativeMd": "Trong Emacs dùng `M-x replace-string` hoặc `M-%` (`Emacs-Cheat-Sheet.pdf`).",
+      "extensionMd": "Tìm hiểu cờ `c` (`:%s/old/new/gc`) để hỏi xác nhận từng chỗ thay.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "advanced",
+      "title": "Dùng `sort`, `uniq` và `du` tìm top file/thư mục lớn nhất",
+      "promptMd": "Viết một pipeline kết hợp `du`, `sort` và `head` để tìm 5 thư mục con trực tiếp chiếm dung lượng lớn nhất trong `/var`, và giải thích sự khác nhau giữa `sort -n` và `sort -h`.",
+      "criteria": ["Kết hợp đúng `du -h --max-depth=1` hoặc `du -sh /var/*` với `sort -hr`", "Giải thích được vì sao `sort -n` sai với đơn vị `K/M/G`"],
+      "hint1": "`100K` có số `100` lớn hơn `2G` (số `2`) nếu dùng `sort -n`!",
+      "hint2": "Cờ `-h` (`--human-numeric-sort`) hiểu được hậu tố `K, M, G`.",
+      "solutionMd": "```bash\nsudo du -sh /var/* 2>/dev/null | sort -hr | head -n 5\n```\n- **Khác biệt `sort -n` vs `sort -h`:** `sort -n` chỉ so sánh phần số đầu dòng nên xếp `500K` lớn hơn `2G`. `sort -h` hiểu đơn vị human-readable (`K < M < G < T`) nên sắp xếp chính xác.",
+      "explanationMd": "Đây là mẹo thực chiến quan trọng khi kiểm tra dung lượng đĩa trên server.",
+      "verifyMd": "Quan sát kết quả in ra dung lượng giảm dần từ `G` → `M` → `K`.",
+      "pitfallsMd": "Dùng `sort -nr` với `du -sh` làm thứ tự bị sai lệch hoàn toàn.",
+      "alternativeMd": "Dùng `du -sk /var/* | sort -nr | head -n 5` (tất cả quy về KB rồi `sort -nr`).",
+      "extensionMd": "Tìm hiểu `sort -k` và `sort -u` trong `Working-with-Files.pdf`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "debug",
+      "title": "Debug lỗi Broken Symlink sau khi di chuyển file gốc (`3. linux commands.txt`)",
+      "promptMd": "Trong `3. linux commands.txt` (dòng 75–81), học viên tạo `ln -s /opt/dev/ops/devops/test/commands.txt cmds`, sau đó chạy `mv /opt/dev/ops/devops/test/commands.txt /tmp/`. Khi chạy `cat cmds` thì báo `No such file or directory`. Giải thích tại sao và cách sửa mà không cần tạo lại symlink.",
+      "criteria": ["Giải thích được symlink lưu đường dẫn chứ không lưu dữ liệu", "Biết cách kiểm tra bằng `ls -l` và khôi phục file gốc hoặc cập nhật bằng `ln -sfn`"],
+      "hint1": "Symlink giống như shortcut trỏ tới một địa chỉ cụ thể.",
+      "hint2": "Hoặc đưa file gốc về chỗ cũ, hoặc trỏ symlink sang `/tmp/commands.txt`.",
+      "solutionMd": "- **Nguyên nhân:** Soft link chỉ lưu chuỗi đường dẫn `/opt/dev/ops/devops/test/commands.txt`. Khi file gốc bị `mv` sang `/tmp/`, đường dẫn cũ không còn tồn tại → symlink bị gãy (dangling/broken symlink).\n- **Cách sửa 1:** Đưa file về lại vị trí cũ `mv /tmp/commands.txt /opt/dev/ops/devops/test/commands.txt`.\n- **Cách sửa 2:** Cập nhật symlink trỏ sang vị trí mới bằng `ln -sfn /tmp/commands.txt cmds`.",
+      "explanationMd": "Hiểu cơ chế symlink tránh mất kết nối khi nâng cấp hoặc di dời file cấu hình.",
+      "verifyMd": "Chạy `cat cmds` đọc được nội dung file bình thường.",
+      "pitfallsMd": "Tạo symlink bằng đường dẫn tương đối rồi di chuyển file symlink sang thư mục khác làm link bị gãy.",
+      "alternativeMd": "Dùng Hard link (`ln`) nếu file nằm trên cùng filesystem và muốn dữ liệu vẫn sống khi xóa tên cũ.",
+      "extensionMd": "Tìm tất cả broken symlink trong `/opt` bằng `find /opt -xtype l`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "debug",
+      "title": "Debug lỗi `locate` không tìm thấy file mới tạo",
+      "promptMd": "Bạn vừa tạo file `/etc/myapp_secret.conf` cách đây 30 giây. Khi chạy `locate myapp_secret.conf` thì không có kết quả gì, nhưng `ls /etc/myapp_secret.conf` vẫn thấy file. Tại sao và sửa thế nào?",
+      "criteria": ["Giải thích được `locate` đọc database index cũ", "Chạy `sudo updatedb` rồi `locate` lại, hoặc dùng `find`"],
+      "hint1": "Xem lại `Finding-Files-and-Directories-Slides.pdf` Slide 6.",
+      "hint2": "Database của `locate` chỉ cập nhật định kỳ (thường 1 lần/ngày).",
+      "solutionMd": "- **Nguyên nhân:** `locate` không tìm trực tiếp trên ổ đĩa mà tra trong database index (`mlocate.db`), nên file mới tạo chưa có trong index.\n- **Cách sửa:**\n```bash\nsudo updatedb\nlocate myapp_secret.conf\n```\nHoặc dùng `find /etc -name \"myapp_secret.conf\"` để tìm theo thời gian thực.",
+      "explanationMd": "Khi cần tìm file vừa sinh ra bởi script hoặc vừa giải nén, luôn dùng `find` hoặc chạy `updatedb` trước.",
+      "verifyMd": "`locate myapp_secret.conf` in ra `/etc/myapp_secret.conf`.",
+      "pitfallsMd": "Tin tưởng 100% kết quả rỗng của `locate` và kết luận file không tồn tại.",
+      "alternativeMd": "Dùng `find /etc -name \"*myapp*\"`.",
+      "extensionMd": "Kiểm tra gói `mlocate` / `plocate` trên hệ thống.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "scenario",
+      "title": "Tình huống thực tế: Sửa file cấu hình Nginx bị lỗi khi không có giao diện đồ họa",
+      "promptMd": "Bạn SSH vào một server CentOS minimal (không có `nano`, chỉ có `vi`). File `/etc/nginx/nginx.conf` bị sai port ở dòng 38 (đang là `listen 80;` cần đổi thành `listen 8080;`). Bạn quên không chạy `sudo vi` mà chỉ chạy `vi /etc/nginx/nginx.conf`, đến lúc lưu `:wq` thì bị báo `E45: 'readonly' option is set (add ! to override)`. Bạn làm gì để thoát an toàn hoặc lưu được mà không mất công sửa lại?",
+      "criteria": ["Biết cách thoát không lưu `:q!` rồi mở lại với `sudo vi`", "Biết cách chuyển tới dòng 38 nhanh bằng `:38`"],
+      "hint1": "Đừng cố `:wq!` nếu file thuộc sở hữu `root` mà bạn mở bằng user thường (vẫn sẽ lỗi permission denied).",
+      "hint2": "Mở lại bằng `sudo vi /etc/nginx/nginx.conf` và nhảy tới dòng 38.",
+      "solutionMd": "1. Trong `vi` đang mở, bấm `Esc` rồi gõ `:q!` để thoát mà không lưu.\n2. Mở lại với quyền `sudo`: `sudo vi /etc/nginx/nginx.conf`.\n3. Gõ `:38` + `Enter` để nhảy thẳng tới dòng 38.\n4. Sửa `80` thành `8080`, bấm `Esc` → `:wq` + `Enter` để lưu.",
+      "explanationMd": "Đây là tình huống 100% DevOps Engineer từng gặp khi sửa file trong `/etc/`.",
+      "verifyMd": "Chạy `grep listen /etc/nginx/nginx.conf` xác nhận đã đổi thành `8080`.",
+      "pitfallsMd": "Gõ `:w !sudo tee %` nhưng không hiểu ý nghĩa dẫn đến lỗi hoặc mất file nếu sai cú pháp.",
+      "alternativeMd": "(Nâng cao) Có thể lưu trực tiếp từ bên trong `vi` bằng `:w !sudo tee %` rồi `:q!`.",
+      "extensionMd": "Tìm hiểu `sudoedit /etc/nginx/nginx.conf` (tự động dùng `$EDITOR` an toàn).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "level": "project",
+      "title": "Mini-Project cuối ngày: Quy trình Backup & Symlink Atomic Switch",
+      "promptMd": "Mô phỏng cơ chế triển khai không downtime bằng Symlink: Tạo `/tmp/releases/v1/index.html` (chứa `Version 1`) và `/tmp/releases/v2/index.html` (chứa `Version 2`). Tạo symlink `/tmp/www` trỏ sang `v1`, nén backup `v1` bằng `tar`, sau đó chuyển `/tmp/www` sang `v2` bằng 1 lệnh và xác minh.",
+      "criteria": ["Tạo đủ v1, v2, bản backup tar.gz", "Chuyển symlink `/tmp/www` sang `v2` thành công"],
+      "hint1": "Dùng `ln -sfn <target> <link>` để thay đổi symlink trỏ tới thư mục mới.",
+      "hint2": "Nếu dùng `ln -sf` mà không có `-n` với thư mục, symlink mới sẽ bị tạo *bên trong* thư mục cũ!",
+      "solutionMd": "```bash\nmkdir -p /tmp/releases/v1 /tmp/releases/v2 /tmp/backups\necho \"Version 1\" > /tmp/releases/v1/index.html\necho \"Version 2\" > /tmp/releases/v2/index.html\n\n# Trỏ bản hiện tại sang v1\nln -sfn /tmp/releases/v1 /tmp/www\ncat /tmp/www/index.html   # Version 1\n\n# Backup v1\ntar -czvf /tmp/backups/v1.tar.gz -C /tmp/releases v1\n\n# Chuyển atomic sang v2\nln -sfn /tmp/releases/v2 /tmp/www\ncat /tmp/www/index.html   # Version 2\n```",
+      "explanationMd": "Cơ chế `releases/ + current symlink` là nền tảng của nhiều công cụ deploy (Capistrano, Ansible deploy_helper).",
+      "verifyMd": "`ls -l /tmp/www` trỏ tới `/tmp/releases/v2` và `cat /tmp/www/index.html` in `Version 2`.",
+      "pitfallsMd": "Thiếu cờ `-n` (`--no-dereference`) khi trỏ symlink tới thư mục.",
+      "alternativeMd": "Rollback về `v1` chỉ bằng 1 lệnh `ln -sfn /tmp/releases/v1 /tmp/www`.",
+      "extensionMd": "Tìm tất cả file trong `/tmp/releases` bằng `find /tmp/releases -type f`.",
+      "isSupplement": true,
+      "isVerified": false
+    }
+  ],
+  "mindsetItems": [
+    {
+      "category": "Tool Readiness (Vi/Vim)",
+      "questionMd": "Tại sao mọi kỹ sư DevOps đều phải biết sử dụng cơ bản `vi`/`vim` dù bình thường code trên VS Code hoặc IntelliJ?",
+      "reflectionMd": "Điều gì xảy ra khi bạn SSH vào container tối giản hoặc server khẩn cấp không có VS Code/Nano?",
+      "suggestedAnswerMd": "`vi` có mặt mặc định trên hầu như mọi bản phân phối Unix/Linux và được dùng mặc định bởi `git commit`, `visudo`, `crontab -e`, `kubectl edit`. Biết `vi` giúp bạn xử lý sự cố ở bất kỳ môi trường nào."
+    },
+    {
+      "category": "Verify Before Destructive Actions",
+      "questionMd": "Khi dùng `find` để xóa hàng nghìn file cũ trên production, bạn nên tuân thủ nguyên tắc an toàn nào?",
+      "reflectionMd": "Nhớ lại tai nạn xóa nhầm thư mục do wildcard hoặc sai đường dẫn.",
+      "suggestedAnswerMd": "Luôn chạy lệnh `find` ở chế độ **chỉ đọc** (`-ls` hoặc `-print`) và kiểm tra kỹ danh sách kết quả trước khi thêm hành động xóa (`-delete` hoặc `-exec rm`). Với `rm`, tránh chạy `rm -rf *` khi chưa kiểm tra `pwd`."
+    },
+    {
+      "category": "Archive & Backup Discipline",
+      "questionMd": "Trước khi chỉnh sửa hoặc nâng cấp một thư mục cấu hình quan trọng trên server, thói quen đầu tiên của DevOps Engineer là gì?",
+      "reflectionMd": "Liên hệ với `tar -czvf` trong `12. linux commands.txt`.",
+      "suggestedAnswerMd": "Luôn tạo bản backup (ví dụ `tar -czvf config_backup_$(date +%F).tar.gz ...` hoặc `cp file file.bak`) trước khi thay đổi để có thể khôi phục tức thì nếu cấu hình mới lỗi."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong `vi`/`vim`, để chuyển từ Insert Mode quay về Command Mode, bạn bấm phím nào?",
+      "payload": { "options": ["Enter", "Esc", "Tab", "Ctrl+S"], "correctIndex": 1 },
+      "explanationMd": "Phím `Esc` luôn đưa `vi`/`vim` về Command Mode."
+    },
+    {
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép các lệnh trong Last Line Mode của `vi` với chức năng đúng:",
+      "payload": {
+        "pairs": {
+          ":w": "Lưu file nhưng không thoát",
+          ":wq": "Lưu file và thoát",
+          ":q!": "Thoát và hủy mọi thay đổi chưa lưu",
+          ":set nu": "Hiển thị số dòng"
+        }
+      },
+      "explanationMd": "Đây là 4 lệnh cơ bản nhất ở Last Line Mode trong `Editing-Files-with-Vi.pdf`."
+    },
+    {
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong `vim` Command Mode, phím tắt nào xóa toàn bộ dòng hiện tại?",
+      "payload": { "options": ["x", "dw", "dd", "yy"], "correctIndex": 2 },
+      "explanationMd": "`x` xóa 1 ký tự, `dw` xóa 1 từ, `yy` copy dòng, `dd` xóa cả dòng."
+    },
+    {
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Lệnh nào trong `vim` thay thế toàn bộ từ `foo` thành `bar` trên tất cả các dòng của file?",
+      "payload": { "options": [":s/foo/bar/", ":%s/foo/bar/g", ":find/foo/bar", "/foo/bar/g"], "correctIndex": 1 },
+      "explanationMd": "`%` áp dụng cho toàn bộ dòng trong file, `g` áp dụng cho mọi lần xuất hiện trên mỗi dòng."
+    },
+    {
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong `emacs`, tổ hợp phím `C-x C-s` có nghĩa là gì?",
+      "payload": { "options": ["Thoát Emacs", "Lưu file (Save)", "Tìm kiếm xuôi", "Hoàn tác (Undo)"], "correctIndex": 1 },
+      "explanationMd": "`C-x C-s` là Save, `C-x C-c` là Exit, `C-s` là Search, `C-x u` là Undo."
+    },
+    {
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Lệnh nào giúp theo dõi các dòng log mới được ghi vào cuối file theo thời gian thực?",
+      "payload": { "options": ["cat -f", "head -f", "tail -f", "less -n"], "correctIndex": 2 },
+      "explanationMd": "`tail -f` (follow) liên tục in ra các dòng mới ghi vào cuối file."
+    },
+    {
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi copy cả một thư mục chứa nhiều file con bằng `cp`, cờ nào là bắt buộc?",
+      "payload": { "options": ["-f", "-r", "-l", "-t"], "correctIndex": 1 },
+      "explanationMd": "Cờ `-r` (recursive) bắt buộc khi copy thư mục."
+    },
+    {
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Chuyện gì xảy ra với symbolic link nếu bạn di chuyển (move) file gốc sang thư mục khác?",
+      "payload": {
+        "options": [
+          "Symlink tự động cập nhật theo file gốc",
+          "Symlink bị gãy (broken) vì vẫn trỏ tới đường dẫn cũ",
+          "File gốc bị xóa",
+          "Hệ điều hành không cho phép di chuyển file gốc"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Symlink lưu đường dẫn chuỗi; khi file gốc đổi vị trí, đường dẫn cũ không còn tồn tại."
+    },
+    {
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Lệnh nào dùng để gỡ bỏ một symbolic link an toàn?",
+      "payload": { "options": ["rmdir", "unlink", "mv", "tar"], "correctIndex": 1 },
+      "explanationMd": "`unlink <symlink>` xóa liên kết mà không ảnh hưởng file gốc."
+    },
+    {
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để xem danh sách các file bên trong `backup.tar.gz` mà KHÔNG giải nén ra đĩa, bạn dùng lệnh nào?",
+      "payload": { "options": ["tar -xzvf backup.tar.gz", "tar -tf backup.tar.gz", "tar -czvf backup.tar.gz", "gzip -d backup.tar.gz"], "correctIndex": 1 },
+      "explanationMd": "Cờ `-t` (`--list`) liệt kê nội dung file tar."
+    },
+    {
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để giải nén `app.tar.gz` vào thư mục `/opt/`, câu lệnh đúng là gì?",
+      "payload": { "options": ["tar -xzvf app.tar.gz -C /opt/", "tar -czvf app.tar.gz /opt/", "tar -tf app.tar.gz /opt/", "unzip app.tar.gz /opt/"], "correctIndex": 0 },
+      "explanationMd": "`-x` giải nén, `-z` qua gzip, `-C /opt/` chỉ định thư mục đích."
+    },
+    {
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Lệnh `locate` luôn tìm kiếm trực tiếp trên ổ đĩa theo thời gian thực nên chậm hơn `find`.",
+      "payload": { "answer": false },
+      "explanationMd": "Sai. Ngược lại: `locate` tra cứu qua database index (rất nhanh nhưng có thể cũ), còn `find` quét trực tiếp ổ đĩa theo thời gian thực."
+    },
+    {
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Điền tên lệnh dùng để cập nhật cơ sở dữ liệu chỉ mục cho lệnh `locate`:",
+      "payload": { "acceptedAnswers": ["updatedb"] },
+      "explanationMd": "`sudo updatedb` cập nhật index cho `locate`."
+    },
+    {
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "Những tùy chọn nào hợp lệ của lệnh `find` theo `Finding-Files-and-Directories-Slides.pdf`? (Chọn tất cả đáp án đúng)",
+      "payload": { "options": ["-name", "-iname", "-mtime", "-size", "-exec"], "correctIndices": [0, 1, 2, 3, 4] },
+      "explanationMd": "Tất cả 5 tùy chọn này đều là các biểu thức chuẩn của `find` được dạy trong slide."
+    },
+    {
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `Working-with-Files.pdf`, lệnh `rm .*` không làm hỏng hệ thống vì sao?",
+      "payload": {
+        "options": [
+          "Vì Linux cấm xóa file ẩn",
+          "Vì `rm` mặc định từ chối xóa thư mục đặc biệt `.` và `..`",
+          "Vì `.*` chỉ khớp file rỗng",
+          "Vì `rm` tự động chuyển thành `ls`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`Working-with-Files.pdf` lưu ý `rm .*` khớp `.` và `..` nhưng hệ thống bảo vệ từ chối xóa `.` và `..`."
+    },
+    {
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Tại sao `du -sh /var/* | sort -nr` cho kết quả sai thứ tự kích thước?",
+      "payload": {
+        "options": [
+          "Vì `du -sh` xuất đơn vị `K, M, G` nên `sort -n` không hiểu hậu tố đơn vị (nên dùng `sort -hr`)",
+          "Vì `sort` không đọc được pipe",
+          "Vì `/var` không có quyền đọc",
+          "Vì `head` mới sắp xếp được"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`sort -h` (human-numeric-sort) mới hiểu đúng `K < M < G`."
+    }
+  ],
+  "flashcards": [
+    { "frontMd": "3 chế độ của Vi/Vim?", "backMd": "Command Mode (`Esc`), Insert Mode (`i/a/o`), Last Line Mode (`:`).", "tags": ["M02", "Vim"] },
+    { "frontMd": "Lệnh tìm và thay thế toàn file trong Vim?", "backMd": "`:%s/old/new/g` (hoặc `:%s#old#new#g` nếu có `/`).", "tags": ["M02", "Vim"] },
+    { "frontMd": "Phím Save và Exit trong Emacs?", "backMd": "Save: `C-x C-s` | Exit: `C-x C-c`.", "tags": ["M02", "Emacs"] },
+    { "frontMd": "Cú pháp tạo và gỡ Symbolic Link?", "backMd": "Tạo: `ln -s <target> <link>` | Gỡ: `unlink <link>`.", "tags": ["M02", "Files"] },
+    { "frontMd": "3 lệnh `tar` hay dùng nhất?", "backMd": "Nén: `tar -czvf a.tar.gz dir` | Xem: `tar -tf a.tar.gz` | Giải nén: `tar -xzvf a.tar.gz -C /dest`.", "tags": ["M02", "Archive"] },
+    { "frontMd": "Sự khác biệt giữa `find` và `locate`?", "backMd": "`find` quét ổ đĩa real-time (chính xác, nhiều điều kiện); `locate` tra database index (nhanh, cần `updatedb`).", "tags": ["M02", "Search"] }
+  ],
+  "interviewQuestions": [
+    {
+      "questionMd": "Sự khác nhau giữa Hard Link và Soft (Symbolic) Link trong Linux là gì?",
+      "answerMd": "Soft link (`ln -s`) là một file đặc biệt chứa đường dẫn trỏ tới file gốc (khác inode), có thể trỏ tới thư mục và xuyên filesystem, nhưng sẽ bị gãy nếu file gốc bị xóa/di chuyển. Hard link (`ln`) trỏ trực tiếp tới cùng inode với file gốc, không thể trỏ tới thư mục hay xuyên partition, và dữ liệu vẫn tồn tại chừng nào còn ít nhất 1 hard link.",
+      "difficulty": "medium",
+      "tags": ["M02", "Files"]
+    },
+    {
+      "questionMd": "Khi nào dùng `find` và khi nào dùng `locate` trên production server?",
+      "answerMd": "Dùng `find` khi cần tìm chính xác theo thời gian thực (file vừa tạo), tìm theo kích thước (`-size`), thời gian sửa (`-mtime`), quyền (`-perm`) hoặc chạy hành động (`-exec`). Dùng `locate` khi muốn tìm nhanh vị trí một file hệ thống ít thay đổi (như file thư viện/config có sẵn) và đã có `updatedb`.",
+      "difficulty": "easy",
+      "tags": ["M02", "Search"]
+    },
+    {
+      "questionMd": "Làm thế nào để tìm và xóa an toàn các file log cũ hơn 30 ngày trong `/var/log/app`?",
+      "answerMd": "Trước tiên chạy kiểm tra: `find /var/log/app -type f -name '*.log' -mtime +30 -ls`. Sau khi xác nhận đúng các file cần xóa, mới chạy thêm `-delete` hoặc `-exec rm -f {} \\;`.",
+      "difficulty": "medium",
+      "tags": ["M02", "Troubleshooting"]
+    }
+  ],
+  "resources": [
+    { "title": "Editing Files with Vi & Cheat Sheet", "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/03_Permission/Editing-Files-with-Vi.pdf", "resourceType": "slides", "note": "17 slides + vi-cheat-sheet.pdf" },
+    { "title": "Editing Files with Emacs & Cheat Sheet", "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/03_Permission/Editing-Files-with-Emacs.pdf", "resourceType": "slides", "note": "13 slides + Emacs-Cheat-Sheet.pdf" },
+    { "title": "Viewing Files and Nano Editor", "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/03_Permission/Viewing-Files-and-the-Nano-Editor.pdf", "resourceType": "slides", "note": "7 slides" },
+    { "title": "Finding Files and Directories", "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/03_Permission/Finding-Files-and-Directories-Slides.pdf", "resourceType": "slides", "note": "7 slides" },
+    { "title": "Working with Files", "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/03_Permission/Working-with-Files.pdf", "resourceType": "slides", "note": "14 slides" },
+    { "title": "Linux Commands Lab 2, 3, 12", "sourcePath": "Lesson 4. Vagrant/LinuxCommands/3. linux commands.txt", "resourceType": "lab", "note": "File, Symlink, Archive" }
+  ]
+}

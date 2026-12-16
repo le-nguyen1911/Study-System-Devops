@@ -1,0 +1,587 @@
+{
+  "dayNumber": 43,
+  "moduleCode": "M11",
+  "title": "AWS CLI (EC2, IAM), Query/Filter & Project cuối Module 11",
+  "type": "learn",
+  "week": 7,
+  "durationMinutes": 270,
+  "objectives": [
+    "Cài đặt và cấu hình AWS CLI v2 với Named Profiles (`~/.aws/config`, `~/.aws/credentials`) và kiểm tra danh tính qua `aws sts get-caller-identity`",
+    "Quản trị IAM Users, Groups, Policies và EC2/VPC/Security Groups hoàn toàn bằng dòng lệnh `aws iam` và `aws ec2`",
+    "Thành thạo `--filters`, `--query` (JMESPath) và `--output table/text/json` để trích xuất dữ liệu hạ tầng phục vụ tự động hóa Bash/CI",
+    "Hoàn thành Project cuối Module 11: Script AWS CLI cấp phát, kiểm tra và dọn dẹp tài nguyên EC2 an toàn"
+  ],
+  "prerequisites": [
+    "AWS IAM, VPC, Security Groups (Ngày 40)",
+    "EC2 & Key Pair (Ngày 41)",
+    "Bash scripting & `jq` (M02)"
+  ],
+  "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud Lab (theo ASSUMPTIONS.md):**\n> - Các lệnh `aws ec2 run-instances` dùng `t2.micro` / `t3.micro` (Free Tier 750h/tháng năm đầu). Nếu tạo nhiều instance hoặc ngoài Free Tier, giá ~$0.0104/giờ/máy.\n> - **Khuyến nghị miễn phí 100%:** Có thể kiểm tra cú pháp bằng `--dry-run`, dùng **LocalStack** (`awslocal` / `--endpoint-url http://localhost:4566`), hoặc chạy trên AWS Free Tier rồi chạy script `cleanup` (`terminate-instances`, `delete-security-group`) ngay lập tức.",
+  "theoryMd": "## 1. AWS CLI v2 & Cấu hình Profile (`09 - AWS Handout` p22–27)\n\nAWS CLI cho phép thao tác mọi dịch vụ AWS qua terminal và đưa vào Bash script / Jenkins pipeline.\n\n- Kiểm tra danh tính đang dùng:\n```bash\naws sts get-caller-identity\n```\n- Cấu hình nhiều môi trường bằng `--profile`:\n```bash\naws configure --profile dev\naws configure --profile prod\nexport AWS_PROFILE=dev\n```\nFile lưu tại `~/.aws/credentials` (Access Key/Secret Key) và `~/.aws/config` (region, output format).\n\n---\n\n## 2. Lệnh `aws iam` phổ biến\n\n```bash\naws iam list-users --output table\naws iam create-group --group-name DevOps\naws iam attach-group-policy --group-name DevOps \\\n  --policy-arn arn:aws:iam::aws:policy/AmazonEC2ReadOnlyAccess\naws iam create-user --user-name alice\naws iam add-user-to-group --user-name alice --group-name DevOps\n```\n\n---\n\n## 3. Lệnh `aws ec2`, `--filters` và `--query` (JMESPath)\n\n| Mục đích | Lệnh / Cú pháp |\n|---|---|\n| Liệt kê VPC | `aws ec2 describe-vpcs --output table` |\n| Lọc EC2 đang chạy | `aws ec2 describe-instances --filters \"Name=instance-state-name,Values=running\"` |\n| Lọc theo Tag | `--filters \"Name=tag:Env,Values=dev\"` |\n| Trích xuất cột bằng JMESPath | `--query 'Reservations[].Instances[].[InstanceId,InstanceType,PublicIpAddress,State.Name]'` |\n| Lấy giá trị đơn (cho script) | `--output text` (ví dụ lấy `InstanceId` để gán vào biến Bash) |\n| Kiểm tra quyền trước khi chạy | Thêm `--dry-run` (trả về `DryRunOperation` nếu đủ quyền) |\n\n---\n\n## 4. Best Practices với AWS CLI (`09 -AWS Checklist` p8–11)\n\n1. **Luôn dùng `--output text` + `--query`** khi gán kết quả vào biến Bash thay vì parse JSON thủ công.\n2. **Dùng `--dry-run`** trước các lệnh phá hủy hoặc cấp phát hàng loạt.\n3. **Dùng `aws ec2 wait instance-running --instance-ids $ID`** trong script để đợi EC2 sẵn sàng thay vì `sleep` đoán mò.\n4. **Không gắn cứng credentials** trong script; dùng `AWS_PROFILE` hoặc IAM Role.",
+  "walkthroughMd": "## Demo từng bước: Truy vấn EC2 với `--filters`, `--query` và vòng đời Instance\n\n### Bước 1: Kiểm tra danh tính và liệt kê EC2 đang chạy dạng bảng\n```bash\naws sts get-caller-identity\naws ec2 describe-instances \\\n  --filters \"Name=instance-state-name,Values=running\" \\\n  --query \"Reservations[].Instances[].[InstanceId, State.Name, PublicIpAddress, Tags[?Key=='Name']|[0].Value]\" \\\n  --output table\n```\n\n### Bước 2: Khởi tạo EC2 `t3.micro` và chờ sẵn sàng\n```bash\nINSTANCE_ID=$(aws ec2 run-instances \\\n  --image-id ami-0123456789abcdef0 \\\n  --instance-type t3.micro \\\n  --key-name devops-key \\\n  --security-group-ids sg-0abc1234 \\\n  --subnet-id subnet-0abc1234 \\\n  --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=cli-demo}]' \\\n  --query 'Instances[0].InstanceId' --output text)\n\necho \"Created: $INSTANCE_ID\"\naws ec2 wait instance-running --instance-ids \"$INSTANCE_ID\"\n```\n\n### Bước 3: Dọn dẹp tài nguyên ngay sau demo\n```bash\naws ec2 terminate-instances --instance-ids \"$INSTANCE_ID\"\naws ec2 wait instance-terminated --instance-ids \"$INSTANCE_ID\"\n```",
+  "summaryMd": "- **AWS CLI v2:** Quản lý đa môi trường bằng `--profile` / `AWS_PROFILE`, xác minh quyền bằng `aws sts get-caller-identity` và `--dry-run`.\n- **Query & Filter:** `--filters` lọc tại phía server AWS (giảm băng thông), `--query` (JMESPath) định dạng dữ liệu đầu ra phía client.\n- **Automation:** Kết hợp `--output text` + `aws ec2 wait` để viết script cấp phát/dọn dẹp EC2 ổn định.",
+  "nextDayNoteMd": "Chúc mừng bạn hoàn thành **Module 11 (Cloud & AWS)**! Ngày mai (Ngày 44) chúng ta bước sang **Module 12: Kubernetes & K8s on AWS (EKS)** — bắt đầu với Kiến trúc Kubernetes, Pods, Deployments và Minikube/`kubectl`.",
+  "lab": {
+    "title": "Lab M11-03 (Project cuối Module 11): Automation Script quản lý vòng đời Security Group & EC2 bằng AWS CLI",
+    "requirementsMd": "1. `provision_ec2.sh`: Nhận tham số/biến `REGION`, `AMI_ID`, `KEY_NAME`, `VPC_ID`, `SUBNET_ID`; tự kiểm tra `aws sts get-caller-identity`; tạo SG `m11-lab-sg`, mở port 22 & 80; chạy `run-instances` (`t3.micro`) với tag `Project=m11-lab`; dùng `aws ec2 wait instance-running` và in ra `InstanceId` + `PublicIpAddress`.\n2. `cleanup_ec2.sh`: Tìm tất cả EC2 có tag `Project=m11-lab` (trạng thái khác `terminated`), terminate và chờ `instance-terminated`, rồi xóa SG `m11-lab-sg`.\n3. Kiểm tra cú pháp bash bằng `bash -n` và test logic JMESPath với JSON mẫu.",
+    "verifyMd": "- `bash -n provision_ec2.sh cleanup_ec2.sh` không lỗi.\n- Khi chạy trên AWS Free Tier hoặc LocalStack: `cleanup_ec2.sh` xóa sạch EC2 và SG không để sót tài nguyên tốn tiền.",
+    "solutionMd": "### 1. `provision_ec2.sh`\n```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nREGION=\"${AWS_REGION:-ap-southeast-1}\"\nVPC_ID=\"${1:?Usage: $0 <vpc-id> <subnet-id> <ami-id> <key-name>}\"\nSUBNET_ID=\"${2:?}\"\nAMI_ID=\"${3:?}\"\nKEY_NAME=\"${4:?}\"\n\naws sts get-caller-identity --output text >/dev/null\n\nSG_ID=$(aws ec2 create-security-group \\\n  --region \"$REGION\" \\\n  --group-name \"m11-lab-sg\" \\\n  --description \"Lab M11 SG\" \\\n  --vpc-id \"$VPC_ID\" \\\n  --query 'GroupId' --output text)\n\naws ec2 authorize-security-group-ingress --region \"$REGION\" --group-id \"$SG_ID\" --protocol tcp --port 22 --cidr 0.0.0.0/0\naws ec2 authorize-security-group-ingress --region \"$REGION\" --group-id \"$SG_ID\" --protocol tcp --port 80 --cidr 0.0.0.0/0\n\nINSTANCE_ID=$(aws ec2 run-instances \\\n  --region \"$REGION\" \\\n  --image-id \"$AMI_ID\" \\\n  --instance-type t3.micro \\\n  --key-name \"$KEY_NAME\" \\\n  --security-group-ids \"$SG_ID\" \\\n  --subnet-id \"$SUBNET_ID\" \\\n  --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=m11-lab-ec2},{Key=Project,Value=m11-lab}]' \\\n  --query 'Instances[0].InstanceId' --output text)\n\necho \"Waiting for $INSTANCE_ID...\"\naws ec2 wait instance-running --region \"$REGION\" --instance-ids \"$INSTANCE_ID\"\n\nPUBLIC_IP=$(aws ec2 describe-instances --region \"$REGION\" --instance-ids \"$INSTANCE_ID\" \\\n  --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)\necho \"READY: InstanceId=$INSTANCE_ID, SG=$SG_ID, PublicIP=$PUBLIC_IP\"\n```\n\n### 2. `cleanup_ec2.sh`\n```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nREGION=\"${AWS_REGION:-ap-southeast-1}\"\nIDS=$(aws ec2 describe-instances --region \"$REGION\" \\\n  --filters \"Name=tag:Project,Values=m11-lab\" \"Name=instance-state-name,Values=pending,running,stopping,stopped\" \\\n  --query 'Reservations[].Instances[].InstanceId' --output text)\n\nif [ -n \"$IDS\" ]; then\n  echo \"Terminating: $IDS\"\n  aws ec2 terminate-instances --region \"$REGION\" --instance-ids $IDS\n  aws ec2 wait instance-terminated --region \"$REGION\" --instance-ids $IDS\nfi\n\nSG_ID=$(aws ec2 describe-security-groups --region \"$REGION\" \\\n  --filters \"Name=group-name,Values=m11-lab-sg\" \\\n  --query 'SecurityGroups[0].GroupId' --output text)\n\nif [ -n \"$SG_ID\" ] && [ \"$SG_ID\" != \"None\" ]; then\n  aws ec2 delete-security-group --region \"$REGION\" --group-id \"$SG_ID\"\n  echo \"Deleted SG: $SG_ID\"\nfi\n```",
+    "isVerified": false,
+    "objectiveMd": "Xây dựng bộ 2 script Bash chuẩn hóa (`provision_ec2.sh` và `cleanup_ec2.sh`) sử dụng AWS CLI để tự động tạo Security Group, mở port 22/80, khởi tạo EC2 gắn tag `Project=m11-lab`, chờ máy sẵn sàng và in Public IP, sau đó dọn dẹp sạch sẽ bằng tag."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Cấu hình AWS CLI Named Profile & kiểm tra danh tính",
+      "promptMd": "Viết các lệnh để cấu hình một profile tên `staging` cho region `ap-southeast-1` với output mặc định `json`, sau đó kích hoạt profile đó trong shell hiện tại và kiểm tra Account ID đang dùng.",
+      "hint1": "Thay vì truyền `--profile staging` ở mọi lệnh, có thể `export AWS_PROFILE=staging`.",
+      "hint2": "`aws sts get-caller-identity` hoạt động với mọi IAM user/role mà không cần cấp thêm quyền đặc biệt.",
+      "solutionMd": "```bash\naws configure --profile staging\n# Nhap Access Key, Secret Key, region: ap-southeast-1, output: json\nexport AWS_PROFILE=staging\naws sts get-caller-identity\n```",
+      "explanationMd": "Dùng Named Profiles giúp tránh nhầm lẫn lệnh xóa tài nguyên từ môi trường `dev` sang `prod`.",
+      "alternativeMd": "Truyền `--profile staging` tường minh vào từng câu lệnh quan trọng.",
+      "extensionMd": "Kiểm tra file `~/.aws/config` và `~/.aws/credentials` xem cấu trúc lưu trữ của profile.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `aws configure --profile staging`.",
+        "Export `AWS_PROFILE=staging` và gọi `aws sts get-caller-identity`."
+      ],
+      "verifyMd": "`aws sts get-caller-identity` trả về JSON gồm `UserId`, `Account`, `Arn` của profile `staging`.",
+      "pitfallsMd": "Cấu hình nhiều profile nhưng quên `export AWS_PROFILE=...` nên lệnh chạy nhầm vào `default` (có thể là Production!)."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Tạo IAM User, Group và gắn Policy bằng AWS CLI",
+      "promptMd": "Viết chuỗi lệnh `aws iam` để tạo group `Developers`, gắn AWS Managed Policy `ReadOnlyAccess` cho group đó, tạo user `nam.nguyen` và thêm user vào group `Developers`.",
+      "hint1": "ARN của Managed Policy `ReadOnlyAccess` là `arn:aws:iam::aws:policy/ReadOnlyAccess`.",
+      "hint2": "Thực hiện tạo group và user trước khi chạy `add-user-to-group`.",
+      "solutionMd": "```bash\naws iam create-group --group-name Developers\naws iam attach-group-policy --group-name Developers \\\n  --policy-arn arn:aws:iam::aws:policy/ReadOnlyAccess\naws iam create-user --user-name nam.nguyen\naws iam add-user-to-group --user-name nam.nguyen --group-name Developers\n```",
+      "explanationMd": "Quản lý phân quyền qua Group giúp dễ audit và thu hồi quyền khi nhân sự chuyển bộ phận.",
+      "alternativeMd": "Tạo thêm `aws iam create-access-key --user-name nam.nguyen` nếu user cần dùng CLI.",
+      "extensionMd": "Viết lệnh xóa user khỏi group và xóa user để dọn dẹp sau khi test.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `create-group`, `attach-group-policy`, `create-user`, `add-user-to-group`."
+      ],
+      "verifyMd": "`aws iam get-group --group-name Developers` liệt kê user `nam.nguyen`.",
+      "pitfallsMd": "Dùng nhầm `put-group-policy` (cho inline policy) thay vì `attach-group-policy` (cho managed policy)."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Liệt kê EC2 đang chạy với `--filters` và `--output table`",
+      "promptMd": "Viết một lệnh `aws ec2 describe-instances` chỉ lọc các máy ảo đang ở trạng thái `running` và in ra bảng gồm 3 cột: `InstanceId`, `InstanceType`, `PrivateIpAddress`.",
+      "hint1": "Cấu trúc trả về của `describe-instances` là `Reservations[].Instances[]`.",
+      "hint2": "`--query 'Reservations[].Instances[].[InstanceId,InstanceType,PrivateIpAddress]'`.",
+      "solutionMd": "```bash\naws ec2 describe-instances \\\n  --filters \"Name=instance-state-name,Values=running\" \\\n  --query \"Reservations[].Instances[].[InstanceId,InstanceType,PrivateIpAddress]\" \\\n  --output table\n```",
+      "explanationMd": "`--filters` giảm tải dữ liệu AWS trả về; `--query` (JMESPath) chọn đúng trường cần hiển thị.",
+      "alternativeMd": "Thêm tên cột bằng object syntax: `{ID:InstanceId,Type:InstanceType,IP:PrivateIpAddress}`.",
+      "extensionMd": "Lọc thêm điều kiện `Name=instance-type,Values=t3.micro,t2.micro`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `--filters \"Name=instance-state-name,Values=running\"`.",
+        "Dùng `--query` và `--output table`."
+      ],
+      "verifyMd": "Output hiển thị dạng bảng ASCII rõ ràng với 3 cột, chỉ gồm các máy `running`.",
+      "pitfallsMd": "Quên `[]` sau `Reservations` hoặc `Instances` khiến JMESPath trả về mảng rỗng `null`."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Lấy Tag `Name` của EC2 trong JMESPath `--query`",
+      "promptMd": "Trong JSON của `describe-instances`, `Tags` là một mảng dạng `[{\"Key\": \"Name\", \"Value\": \"web-1\"}, {\"Key\": \"Env\", \"Value\": \"prod\"}]`. Viết biểu thức `--query` để in ra cặp `[InstanceId, NameTag, PublicIpAddress]` cho mọi EC2.",
+      "hint1": "`Tags[?Key=='Name']` trả về một mảng; dùng `|[0].Value` để lấy chuỗi giá trị đầu tiên.",
+      "hint2": "Bọc toàn bộ `--query` trong dấu ngoặc kép `\"...\"` nếu bên trong dùng nháy đơn `'Name'`.",
+      "solutionMd": "```bash\naws ec2 describe-instances \\\n  --query \"Reservations[].Instances[].[InstanceId, Tags[?Key=='Name']|[0].Value, PublicIpAddress]\" \\\n  --output table\n```",
+      "explanationMd": "Kỹ thuật `Tags[?Key=='Name']|[0].Value` rất phổ biến trong AWS CLI vì AWS lưu Tags dưới dạng danh sách Key-Value thay vì dictionary.",
+      "alternativeMd": "Xuất JSON thô rồi dùng `jq` để parse nếu quen thuộc `jq` hơn JMESPath.",
+      "extensionMd": "Lấy thêm tag `Env` làm cột thứ 4.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng bộ lọc JMESPath `Tags[?Key=='Name']|[0].Value`."
+      ],
+      "verifyMd": "Cột thứ 2 hiển thị đúng tên của EC2 (hoặc `None` nếu EC2 chưa gắn tag `Name`).",
+      "pitfallsMd": "Quên dấu `|` trước `[0]` hoặc dùng nháy đơn lồng nhau trong bash gây lỗi syntax."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Gắn Tag hàng loạt và Stop các EC2 môi trường Dev bằng AWS CLI",
+      "promptMd": "Viết script Bash ngắn dùng AWS CLI để: (1) Tìm tất cả `InstanceId` đang `running` có tag `Env=dev`, (2) Nếu có ít nhất 1 máy thì in danh sách và chạy `aws ec2 stop-instances` cho toàn bộ danh sách đó.",
+      "hint1": "`IDS=$(aws ec2 describe-instances ... --output text)` trả về các ID cách nhau bởi tab/xuống dòng.",
+      "hint2": "Kiểm tra `[ -n \"$IDS\" ]` trước khi chạy `aws ec2 stop-instances --instance-ids $IDS`.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nIDS=$(aws ec2 describe-instances \\\n  --filters \"Name=tag:Env,Values=dev\" \"Name=instance-state-name,Values=running\" \\\n  --query \"Reservations[].Instances[].InstanceId\" \\\n  --output text)\n\nif [ -z \"$IDS\" ]; then\n  echo \"Khong co EC2 Env=dev nao dang running.\"\n  exit 0\nfi\n\necho \"Stopping dev instances: $IDS\"\naws ec2 stop-instances --instance-ids $IDS\n```",
+      "explanationMd": "Kiểm tra `[ -z \"$IDS\" ]` tránh lỗi `MissingParameter` khi truyền rỗng vào `--instance-ids`.",
+      "alternativeMd": "Thêm cờ `--dry-run` vào `stop-instances` khi kiểm thử.",
+      "extensionMd": "Chạy thêm `aws ec2 wait instance-stopped --instance-ids $IDS` để xác nhận đã dừng hoàn toàn.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Lấy danh sách ID bằng `--output text`.",
+        "Kiểm tra biến rỗng trước khi gọi `stop-instances`."
+      ],
+      "verifyMd": "Khi không có máy nào đang chạy, script thoát `0` sạch sẽ; khi có máy, `stop-instances` chuyển trạng thái sang `stopping`.",
+      "pitfallsMd": "Đặt `\"$IDS\"` trong dấu ngoặc kép khi truyền cho `--instance-ids` (nếu có nhiều ID, AWS CLI sẽ tưởng cả chuỗi có dấu cách là 1 Instance ID duy nhất!)."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Tìm kiếm AMI Ubuntu 24.04 mới nhất tự động bằng AWS CLI",
+      "promptMd": "AMI ID thay đổi theo từng AWS Region. Thay vì hardcode AMI ID, hãy viết lệnh `aws ec2 describe-images` để tự động lấy `ImageId` mới nhất của Ubuntu 24.04 LTS (Canonical Owner ID `099720109477`, tên `ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*`).",
+      "hint1": "JMESPath có hàm `sort_by(Images, &CreationDate)[-1].ImageId`.",
+      "hint2": "Lọc thêm `Name=state,Values=available`.",
+      "solutionMd": "```bash\nLATEST_AMI=$(aws ec2 describe-images \\\n  --owners 099720109477 \\\n  --filters \\\n    \"Name=name,Values=ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*\" \\\n    \"Name=state,Values=available\" \\\n  --query \"sort_by(Images, &CreationDate)[-1].ImageId\" \\\n  --output text)\n\necho \"Latest Ubuntu 24.04 AMI: $LATEST_AMI\"\n```",
+      "explanationMd": "Tra cứu AMI động theo Owner Canonical giúp script chạy được ở mọi AWS Region mà không lỗi `InvalidAMIID.NotFound`.",
+      "alternativeMd": "Lấy qua AWS SSM Public Parameter: `aws ssm get-parameters --names /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id`.",
+      "extensionMd": "Áp dụng tương tự cho Amazon Linux 2023 (`--owners amazon`).",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Lọc `--owners 099720109477`.",
+        "Sắp xếp theo `CreationDate` và lấy phần tử mới nhất (`[-1].ImageId`)."
+      ],
+      "verifyMd": "Biến `LATEST_AMI` có định dạng `ami-0...`.",
+      "pitfallsMd": "Quên `--owners 099720109477` khiến lệnh quét hàng trăm nghìn community AMI rất chậm và có thể lấy nhầm AMI không chính chủ!"
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Viết Script kiểm toán Security Group mở port nguy hiểm ra `0.0.0.0/0`",
+      "promptMd": "Viết một lệnh hoặc script Bash kết hợp `aws ec2 describe-security-groups` để liệt kê tất cả Security Group đang mở Inbound port `22`, `3389` hoặc `5432` cho `0.0.0.0/0` (Internet công cộng), nhằm kiểm toán bảo mật hàng ngày trong Jenkins.",
+      "hint1": "Có thể dùng `aws ec2 describe-security-groups --filters \"Name=ip-permission.cidr,Values=0.0.0.0/0\"` để lọc sơ bộ ở server AWS.",
+      "hint2": "Kết hợp `jq` để kiểm tra chính xác `FromPort <= p <= ToPort`.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\naws ec2 describe-security-groups \\\n  --filters \"Name=ip-permission.cidr,Values=0.0.0.0/0\" \\\n  --output json | jq -r '\n    .SecurityGroups[] |\n    . as $sg |\n    .IpPermissions[] |\n    select(.IpRanges[]?.CidrIp == \"0.0.0.0/0\") |\n    select((.FromPort // 0) <= 22 and (.ToPort // 65535) >= 22\n        or (.FromPort // 0) <= 3389 and (.ToPort // 65535) >= 3389\n        or (.FromPort // 0) <= 5432 and (.ToPort // 65535) >= 5432) |\n    \"ALERT: SG \\($sg.GroupId) (\\($sg.GroupName)) mo port \\(.FromPort // \"ALL\")-\\(.ToPort // \"ALL\") ra 0.0.0.0/0\"\n  '\n```",
+      "explanationMd": "Kiểm tra cả dải port (như `0-65535` hoặc `IpProtocol: -1` khi `FromPort` là null) giúp không bỏ sót rule mở toàn bộ port.",
+      "alternativeMd": "Dùng **AWS Config** rule `restricted-ssh` để AWS tự động kiểm tra liên tục.",
+      "extensionMd": "Cho script trả về exit code `1` nếu phát hiện bất kỳ `ALERT:` nào và gửi về Slack.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Truy vấn `IpPermissions` chứa `CidrIp == '0.0.0.0/0'`.",
+        "Kiểm tra các port nhạy cảm `22`, `3389`, `5432`."
+      ],
+      "verifyMd": "Test với JSON mẫu có SG mở port 22 ra `0.0.0.0/0` sẽ in dòng `ALERT:`.",
+      "pitfallsMd": "Chỉ so sánh `.FromPort == 22` sẽ bỏ sót rule nguy hiểm nhất là `All Traffic (0-65535)`."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Tích hợp AWS CLI tạo báo cáo chi phí/tài nguyên Multi-Region",
+      "promptMd": "Công ty nghi ngờ có EC2 bị tạo nhầm ở các Region khác ngoài `ap-southeast-1`. Viết script Bash duyệt qua tất cả các AWS Region đang bật, đếm số lượng EC2 (không tính `terminated`) ở từng Region và in báo cáo tổng hợp.",
+      "hint1": "Dùng `for region in $(aws ec2 describe-regions ...); do ... done`.",
+      "hint2": "Lọc trạng thái `pending,running,stopping,stopped` để loại bỏ các máy đã `terminated`.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nREGIONS=$(aws ec2 describe-regions --query 'Regions[].RegionName' --output text)\nfor r in $REGIONS; do\n  COUNT=$(aws ec2 describe-instances --region \"$r\" \\\n    --filters \"Name=instance-state-name,Values=pending,running,stopping,stopped\" \\\n    --query \"length(Reservations[].Instances[])\" --output text)\n  if [ \"$COUNT\" -gt 0 ]; then\n    echo \"$r: $COUNT active/stopped EC2 instances\"\n  fi\ndone\n```",
+      "explanationMd": "Quét multi-region là thói quen cực kỳ quan trọng của DevOps để phát hiện tài nguyên quên xóa hoặc tài khoản bị xâm nhập tạo máy ở region lạ.",
+      "alternativeMd": "Dùng **AWS Resource Explorer** hoặc **EC2 Global View** trên Console.",
+      "extensionMd": "Mở rộng script kiểm tra thêm unattached Elastic IPs (`aws ec2 describe-addresses`) và unattached EBS volumes (`status=available`) ở từng region.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Lấy danh sách region bằng `aws ec2 describe-regions --query 'Regions[].RegionName' --output text`.",
+        "Lặp qua từng region và đếm số instance."
+      ],
+      "verifyMd": "Script liệt kê chính xác số lượng EC2 ở các region có máy.",
+      "pitfallsMd": "Chỉ kiểm tra region mặc định `ap-southeast-1` trong khi attacker hoặc dev test nhầm ở `us-east-1`."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lệnh `aws ec2 delete-security-group` báo lỗi `DependencyViolation`",
+      "promptMd": "Sau khi chạy `aws ec2 terminate-instances --instance-ids i-0abc123`, script chạy ngay lệnh tiếp theo:\n`aws ec2 delete-security-group --group-id sg-0def456`\nvà bị lỗi:\n`An error occurred (DependencyViolation) when calling the DeleteSecurityGroup operation: resource sg-0def456 has a dependent object`.\n\nGiải thích 2 nguyên nhân và cách sửa trong script.",
+      "hint1": "`terminate-instances` trả về ngay lập tức trong khi EC2 vẫn đang ở trạng thái `shutting-down` (ENI chưa giải phóng).",
+      "hint2": "Cần `aws ec2 wait instance-terminated` trước khi xóa SG!",
+      "solutionMd": "**Nguyên nhân:**\n1. `aws ec2 terminate-instances` là lệnh bất đồng bộ; khi nó trả về kết quả, EC2 vẫn đang `shutting-down` và Network Interface (ENI) vẫn đang gắn Security Group đó.\n2. (Nguyên nhân phụ) Security Group này đang được một Security Group khác tham chiếu trong Inbound/Outbound rule.\n\n**Cách sửa trong script:**\nThêm lệnh chờ `wait` trước khi xóa Security Group:\n```bash\naws ec2 terminate-instances --instance-ids \"$INSTANCE_ID\"\naws ec2 wait instance-terminated --instance-ids \"$INSTANCE_ID\"\naws ec2 delete-security-group --group-id \"$SG_ID\"\n```",
+      "explanationMd": "`aws ec2 wait instance-terminated` tự động poll API mỗi 15 giây cho tới khi EC2 chuyển hẳn sang `terminated` và giải phóng ENI.",
+      "alternativeMd": "Dùng Terraform (`terraform destroy`) ở M13 sẽ tự động xử lý đồ thị phụ thuộc và chờ xóa đúng thứ tự.",
+      "extensionMd": "Tìm nhanh các ENI đang giữ SG bằng `aws ec2 describe-network-interfaces --filters Name=group-id,Values=sg-0def456`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Hiểu tính bất đồng bộ của `terminate-instances`.",
+        "Kiểm tra tham chiếu chéo giữa các Security Group."
+      ],
+      "verifyMd": "Script chạy tuần tự không còn gặp lỗi `DependencyViolation`.",
+      "pitfallsMd": "Dùng `sleep 5` cố định — thường không đủ thời gian để EC2 giải phóng ENI."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Lệnh `--query` trả về `None` hoặc lỗi syntax trong Bash",
+      "promptMd": "Kỹ sư chạy lệnh sau để lấy danh sách InstanceId:\n`aws ec2 describe-instances --query 'Reservations.Instances.InstanceId' --output text`\nKết quả luôn in ra `None` dù đang có 3 EC2 chạy. Hãy chỉ ra lỗi trong biểu thức JMESPath và sửa lại.",
+      "hint1": "`Reservations` và `Instances` đều là mảng (`[...]`), không phải object đơn.",
+      "hint2": "Phải thêm `[]` để flatten mảng: `Reservations[].Instances[].InstanceId`.",
+      "solutionMd": "**Lỗi:** Trong JSON của AWS EC2, `Reservations` là một mảng và `Instances` cũng là một mảng. Thiếu ký hiệu `[]` nên JMESPath tìm thuộc tính `.Instances` trên một Array → trả về `null` (`None`).\n\n**Cách sửa:**\n```bash\naws ec2 describe-instances --query 'Reservations[].Instances[].InstanceId' --output text\n```",
+      "explanationMd": "Toán tử `[]` (flatten projection) trong JMESPath giúp duyệt qua mọi phần tử của mảng lồng nhau.",
+      "alternativeMd": "Dùng `aws ec2 describe-instances --output json | jq -r '.Reservations[].Instances[].InstanceId'`.",
+      "extensionMd": "Lấy cả cặp ID và State trên cùng 1 dòng bằng `[InstanceId, State.Name]`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Phân biệt Object và Array trong JMESPath."
+      ],
+      "verifyMd": "Lệnh in ra danh sách `i-0...` thay vì `None`.",
+      "pitfallsMd": "Nhầm cú pháp JMESPath (`Reservations[].Instances[]`) với cú pháp `jq` (`.Reservations[].Instances[]`, có dấu chấm ở đầu)."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Tự động hóa snapshot EBS dự phòng trước khi nâng cấp Server qua AWS CLI",
+      "promptMd": "Trước khi chạy script nâng cấp hệ điều hành cho 5 EC2 production có tag `Role=db-replica`, bạn muốn dùng AWS CLI viết nhanh một lệnh/script chụp EBS Snapshot cho toàn bộ các volume đang gắn vào 5 EC2 này và gắn tag `Backup=pre-upgrade` để dễ khôi phục nếu nâng cấp lỗi.",
+      "hint1": "Trong `describe-instances`, danh sách volume nằm ở `BlockDeviceMappings[].Ebs.VolumeId`.",
+      "hint2": "Có thể lấy `VolumeId` trực tiếp từ `aws ec2 describe-volumes --filters Name=attachment.instance-id,...`.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nVOL_IDS=$(aws ec2 describe-instances \\\n  --filters \"Name=tag:Role,Values=db-replica\" \"Name=instance-state-name,Values=running,stopped\" \\\n  --query \"Reservations[].Instances[].BlockDeviceMappings[].Ebs.VolumeId\" \\\n  --output text)\n\nfor vol in $VOL_IDS; do\n  SNAP_ID=$(aws ec2 create-snapshot \\\n    --volume-id \"$vol\" \\\n    --description \"Pre-upgrade backup for $vol\" \\\n    --tag-specifications 'ResourceType=snapshot,Tags=[{Key=Backup,Value=pre-upgrade}]' \\\n    --query 'SnapshotId' --output text)\n  echo \"Started snapshot $SNAP_ID for volume $vol\"\ndone\n```",
+      "explanationMd": "Tự động snapshot bằng AWS CLI trước các đợt bảo trì lớn giúp đảm bảo khả năng rollback cấp ổ đĩa chỉ trong vài phút.",
+      "alternativeMd": "Dùng AWS Backup hoặc Python `boto3` (đã học ở M06) để đặt lịch tự động và xóa snapshot cũ quá 7 ngày.",
+      "extensionMd": "Thêm `aws ec2 wait snapshot-completed --snapshot-ids ...` trước khi bắt đầu nâng cấp OS.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Tìm `VolumeId` gắn trên các EC2 có tag `Role=db-replica`.",
+        "Chạy `aws ec2 create-snapshot` kèm `--tag-specifications`."
+      ],
+      "verifyMd": "`aws ec2 describe-snapshots --filters Name=tag:Backup,Values=pre-upgrade` hiển thị đủ snapshot và trạng thái `completed`.",
+      "pitfallsMd": "Quên gắn tag lên snapshot dẫn đến sau này không biết snapshot nào cần xóa, tốn tiền lưu trữ EBS snapshot."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Ngày 43: Công cụ CLI Python + JMESPath/JSON Report cho AWS Inventory",
+      "promptMd": "Viết một script Python `aws_inventory_report.py` đọc file JSON xuất ra từ `aws ec2 describe-instances --output json` (để có thể chạy offline/mock kiểm thử không tốn phí AWS), phân tích và in báo cáo gồm: tổng số EC2 theo trạng thái (`running`, `stopped`, ...), danh sách các EC2 `running` nhưng chưa gắn tag `Owner`, và cảnh báo nếu có EC2 không phải `t2.micro`/`t3.micro` (kiểm soát chi phí Free Tier).",
+      "hint1": "Cấu trúc JSON của `aws ec2 describe-instances` là `{\"Reservations\": [{\"Instances\": [...]}]}`.",
+      "hint2": "Chuyển mảng `Tags` thành dict: `tags = {t['Key']: t['Value'] for t in inst.get('Tags', [])}`.",
+      "solutionMd": "```python\n#!/usr/bin/env python3\nimport json\nimport sys\nfrom collections import Counter\n\ndef analyze(json_path):\n    with open(json_path, \"r\", encoding=\"utf-8\") as f:\n        data = json.load(f)\n\n    states = Counter()\n    missing_owner = []\n    non_free_tier = []\n\n    for res in data.get(\"Reservations\", []):\n        for inst in res.get(\"Instances\", []):\n            iid = inst.get(\"InstanceId\")\n            itype = inst.get(\"InstanceType\")\n            state = inst.get(\"State\", {}).get(\"Name\", \"unknown\")\n            states[state] += 1\n            tags = {t[\"Key\"]: t[\"Value\"] for t in inst.get(\"Tags\", [])}\n            if state == \"running\":\n                if \"Owner\" not in tags:\n                    missing_owner.append(iid)\n                if itype not in (\"t2.micro\", \"t3.micro\"):\n                    non_free_tier.append((iid, itype))\n\n    print(\"=== EC2 INVENTORY REPORT ===\")\n    for k, v in states.items():\n        print(f\"  State {k}: {v}\")\n    print(\"Running thieu tag Owner:\", missing_owner or \"Khong co\")\n    print(\"Running ngoai Free Tier (t2/t3.micro):\", non_free_tier or \"Khong co\")\n\nif __name__ == \"__main__\":\n    analyze(sys.argv[1])\n```",
+      "explanationMd": "Kết hợp dữ liệu JSON chuẩn của AWS CLI với Python giúp bạn xây dựng công cụ FinOps & Governance chạy được trong CI/CD hoặc kiểm thử với mock JSON.",
+      "alternativeMd": "Gọi trực tiếp `subprocess.check_output(['aws', 'ec2', 'describe-instances', '--output', 'json'])` hoặc `boto3`.",
+      "extensionMd": "Xuất báo cáo ra định dạng Markdown để gửi thẳng lên Slack/Teams mỗi sáng.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Đọc file JSON từ `sys.argv[1]`.",
+        "Đếm trạng thái bằng `collections.Counter`.",
+        "Kiểm tra tag `Owner` và `InstanceType`."
+      ],
+      "verifyMd": "Chạy với file `ec2_sample.json` chứa 1 máy `t3.large` thiếu tag `Owner` → in đúng cảnh báo.",
+      "pitfallsMd": "Giả định mọi EC2 luôn có key `'Tags'` trong JSON (nếu EC2 không có tag nào, AWS có thể không trả về field `'Tags'`, nên phải dùng `.get('Tags', [])`)."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Khi nào bạn nên dùng **AWS CLI trong Bash script** và khi nào nên chuyển sang **Terraform** (sẽ học ở M13)?",
+      "suggestedAnswerMd": "**AWS CLI** rất mạnh cho các tác vụ vận hành tức thời (ad-hoc troubleshooting, lấy thông tin `--query`, bật/tắt instance, chụp snapshot, đăng nhập ECR trong CI/CD). Tuy nhiên nếu dùng AWS CLI để *tạo và duy trì hạ tầng lâu dài* (VPC, Subnet, SG, EKS), script rất dễ gặp lỗi không idempotent và khó cập nhật khi cấu trúc thay đổi — đó là lúc phải dùng **Terraform**."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Tại sao một kỹ sư DevOps giỏi luôn phải biết sử dụng `--dry-run`, `--profile` và `aws sts get-caller-identity` trước khi chạy lệnh thay đổi hạ tầng?",
+      "suggestedAnswerMd": "Vì chỉ một lệnh `terminate-instances` chạy nhầm vào profile `prod` thay vì `dev` có thể gây gián đoạn dịch vụ nghiêm trọng. Kiểm tra danh tính (`get-caller-identity`) và thử quyền (`--dry-run`) là thói quen an toàn bắt buộc."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Làm thế nào để giữ chi phí AWS luôn trong tầm kiểm soát khi cả team cùng thực hành qua AWS CLI?",
+      "suggestedAnswerMd": "Áp dụng **FinOps cơ bản**: bắt buộc gắn Tag (`Owner`, `Project`, `AutoDelete`), thiết lập **AWS Budgets** cảnh báo qua email khi vượt $1–$5, viết script `cleanup` cho mọi script `provision`, và định kỳ quét multi-region tìm tài nguyên mồ côi."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Lệnh AWS CLI nào giúp kiểm tra nhanh bạn đang dùng IAM User/Role nào và thuộc AWS Account ID nào?",
+      "explanationMd": "`aws sts get-caller-identity` trả về `UserId`, `Account` và `Arn` hiện tại mà không cần cấp quyền IAM đặc biệt.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "aws iam whoami",
+          "aws sts get-caller-identity",
+          "aws ec2 describe-account",
+          "aws configure list-user"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi cấu hình nhiều tài khoản/môi trường trên cùng máy cá nhân với `aws configure --profile prod`, biến môi trường nào giúp kích hoạt profile `prod` cho toàn bộ phiên shell?",
+      "explanationMd": "Biến `AWS_PROFILE` chỉ định tên profile mà AWS CLI và SDK (như boto3) sẽ sử dụng.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "AWS_USER=prod",
+          "AWS_PROFILE=prod",
+          "AWS_ENV=prod",
+          "AWS_ACCOUNT=prod"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Hai file lưu trữ cấu hình và khóa bí mật của AWS CLI trên Linux/macOS nằm ở đâu?",
+      "explanationMd": "`~/.aws/config` lưu region, output format; `~/.aws/credentials` lưu `aws_access_key_id` và `aws_secret_access_key`.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "/etc/aws/config và /etc/aws/secret",
+          "~/.aws/config và ~/.aws/credentials",
+          "~/.ssh/aws_config và ~/.ssh/aws_key",
+          "/var/lib/aws/profile.json"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Trong AWS CLI, sự khác biệt giữa `--filters` và `--query` là gì?",
+      "explanationMd": "Dùng `--filters` giúp giảm dữ liệu truyền qua mạng, còn `--query` dùng JMESPath để trích xuất đúng trường mong muốn.",
+      "type": "single",
+      "level": "understand",
+      "payload": {
+        "options": [
+          "`--filters` lọc dữ liệu phía server AWS trước khi trả về; `--query` lọc/biến đổi dữ liệu phía client bằng JMESPath",
+          "`--query` chạy phía server AWS; `--filters` chạy phía client",
+          "Cả hai đều giống hệt nhau",
+          "`--filters` chỉ dùng cho IAM; `--query` chỉ dùng cho EC2"
+        ],
+        "correctIndex": 0
+      }
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Cờ nào trong AWS CLI giúp bạn kiểm tra xem mình có đủ quyền IAM và tham số có hợp lệ không mà KHÔNG thực sự tạo hay xóa tài nguyên?",
+      "explanationMd": "Hầu hết các lệnh `aws ec2` hỗ trợ `--dry-run` (trả về lỗi `DryRunOperation` nếu bạn có đủ quyền thực thi).",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "--check",
+          "--dry-run",
+          "--simulate",
+          "--test-only"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Khi viết Bash script cần gán `InstanceId` trả về từ AWS CLI vào một biến (`ID=$(aws ...)`), bạn nên dùng định dạng `--output` nào để không dính dấu ngoặc kép JSON?",
+      "explanationMd": "`--output text` in ra giá trị văn bản thuần không có dấu ngoặc kép hay khung bảng, rất tiện gán vào biến Bash.",
+      "type": "single",
+      "level": "apply",
+      "payload": {
+        "options": [
+          "--output json",
+          "--output table",
+          "--output text",
+          "--output yaml"
+        ],
+        "correctIndex": 2
+      }
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Đúng hay Sai: Sau khi chạy `aws ec2 terminate-instances`, có thể chạy ngay lập tức `aws ec2 delete-security-group` mà không cần chờ đợi.",
+      "explanationMd": "Sai. `terminate-instances` chạy bất đồng bộ; phải chờ `aws ec2 wait instance-terminated` để ENI giải phóng Security Group trước, nếu không sẽ gặp lỗi `DependencyViolation`.",
+      "type": "truefalse",
+      "level": "understand",
+      "payload": {
+        "answer": false
+      }
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Lệnh nào dùng để gắn một AWS Managed Policy (như `ReadOnlyAccess`) vào một IAM Group?",
+      "explanationMd": "`attach-group-policy` dùng cho Managed Policy (qua `--policy-arn`), còn `put-group-policy` dùng cho Inline Policy.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "aws iam put-group-policy",
+          "aws iam attach-group-policy",
+          "aws iam add-policy-to-group",
+          "aws iam link-group-policy"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Để tạm dừng thực thi script cho tới khi một EC2 instance khởi động hoàn toàn sang trạng thái `running`, ta dùng lệnh `aws ec2 ______ instance-running --instance-ids $ID`.",
+      "explanationMd": "Subcommand `wait` trong AWS CLI hỗ trợ polling trạng thái tài nguyên (`instance-running`, `instance-stopped`, `instance-terminated`, ...).",
+      "type": "fill",
+      "level": "remember",
+      "payload": {
+        "acceptedAnswers": [
+          "wait"
+        ]
+      }
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Biểu thức JMESPath nào trong `aws ec2 describe-instances --query` trích xuất đúng danh sách `InstanceId`?",
+      "explanationMd": "`Reservations` và `Instances` đều là mảng nên cần `[]`, và JMESPath không có dấu chấm ở đầu như `jq`.",
+      "type": "single",
+      "level": "apply",
+      "payload": {
+        "options": [
+          "Reservations.Instances.InstanceId",
+          "Reservations[].Instances[].InstanceId",
+          ".Reservations[].Instances[].InstanceId",
+          "Instances[*].Id"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Những lệnh nào thuộc nhóm thao tác quản lý vòng đời EC2 trong `aws ec2`?",
+      "explanationMd": "`delete-bucket` thuộc dịch vụ `aws s3` / `aws s3api`, không phải `aws ec2`.",
+      "type": "multi",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "aws ec2 run-instances",
+          "aws ec2 stop-instances",
+          "aws ec2 terminate-instances",
+          "aws ec2 delete-bucket"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Khi chạy `aws ec2 describe-instances --filters \"Name=tag:Env,Values=dev\"`, bộ lọc này có ý nghĩa gì?",
+      "explanationMd": "Cú pháp `Name=tag:<Key>,Values=<Value>` dùng để lọc tài nguyên AWS theo tag.",
+      "type": "single",
+      "level": "understand",
+      "payload": {
+        "options": [
+          "Tạo mới tag Env=dev cho các EC2",
+          "Chỉ trả về các EC2 có Tag với Key là `Env` và Value là `dev`",
+          "Xóa tag Env=dev",
+          "Chỉ lọc các EC2 ở region dev"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Sắp xếp đúng thứ tự các lệnh trong script tạo EC2 rồi dọn dẹp sạch sẽ Security Group:",
+      "explanationMd": "Tạo SG → tạo EC2 gắn SG → Terminate EC2 → Wait terminated → Xóa SG.",
+      "type": "order",
+      "level": "apply",
+      "payload": {
+        "items": [
+          "aws ec2 terminate-instances --instance-ids $ID",
+          "aws ec2 create-security-group ...",
+          "aws ec2 wait instance-terminated --instance-ids $ID",
+          "aws ec2 run-instances --security-group-ids $SG_ID ...",
+          "aws ec2 delete-security-group --group-id $SG_ID"
+        ],
+        "correctOrder": [
+          "aws ec2 create-security-group ...",
+          "aws ec2 run-instances --security-group-ids $SG_ID ...",
+          "aws ec2 terminate-instances --instance-ids $ID",
+          "aws ec2 wait instance-terminated --instance-ids $ID",
+          "aws ec2 delete-security-group --group-id $SG_ID"
+        ]
+      }
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Để mở Inbound port `80` cho toàn Internet trên Security Group `sg-123` bằng AWS CLI, ta dùng lệnh nào?",
+      "explanationMd": "`authorize-security-group-ingress` thêm Inbound rule vào Security Group.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "aws ec2 open-port --group-id sg-123 --port 80",
+          "aws ec2 authorize-security-group-ingress --group-id sg-123 --protocol tcp --port 80 --cidr 0.0.0.0/0",
+          "aws ec2 allow-security-group --id sg-123 --tcp 80",
+          "aws ec2 update-firewall --sg sg-123 --port 80"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Ghép mỗi cờ AWS CLI với công dụng tương ứng:",
+      "explanationMd": "4 tùy chọn cốt lõi giúp dùng AWS CLI hiệu quả và an toàn.",
+      "type": "match",
+      "level": "remember",
+      "payload": {
+        "pairs": {
+          "--profile dev": "Chọn bộ credential & region cấu hình sẵn",
+          "--dry-run": "Kiểm tra quyền & cú pháp mà không thực thi thật",
+          "--output text": "Xuất dữ liệu thuần dễ gán vào biến Bash",
+          "--query": "Trích xuất/lọc trường JSON bằng JMESPath"
+        }
+      }
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Lệnh kiểm tra danh tính AWS đang hoạt động?",
+      "backMd": "`aws sts get-caller-identity`"
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Khác biệt giữa `--filters` và `--query` trong AWS CLI?",
+      "backMd": "`--filters`: lọc dữ liệu **trên server AWS** trước khi trả về.\n`--query`: dùng **JMESPath** lọc/chọn cột **trên client** sau khi nhận response."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Cách lấy giá trị Tag `Name` của EC2 trong JMESPath `--query`?",
+      "backMd": "`Tags[?Key=='Name']|[0].Value`"
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Tại sao phải dùng `aws ec2 wait instance-terminated` trước `delete-security-group`?",
+      "backMd": "Vì `terminate-instances` chạy bất đồng bộ; nếu xóa SG ngay khi ENI chưa giải phóng sẽ bị lỗi `DependencyViolation`."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Lệnh kiểm tra quyền thực thi EC2 mà không tạo/xóa tài nguyên thật?",
+      "backMd": "Thêm cờ `--dry-run` (trả về `DryRunOperation` nếu đủ quyền)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Khi viết script tự động hóa bằng AWS CLI, làm sao bạn trích xuất dữ liệu sạch (như InstanceId, PublicIP) mà không bị lỗi parse và đảm bảo đồng bộ?",
+      "answerMd": "Tôi dùng `--filters` để lọc đúng tài nguyên phía server AWS (giảm payload), kết hợp `--query` (JMESPath) và `--output text` để lấy đúng chuỗi giá trị gán vào biến Bash. Với các thao tác bất đồng bộ như khởi tạo hoặc xóa EC2, luôn dùng `aws ec2 wait instance-running` / `instance-terminated` thay cho `sleep` cố định."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Nếu một câu lệnh AWS CLI trả về `UnauthorizedOperation` hoặc `AccessDenied`, bạn debug như thế nào?",
+      "answerMd": "1. Chạy `aws sts get-caller-identity` xem mình đang đứng ở Account/User/Role nào (tránh nhầm `AWS_PROFILE`).\n2. Kiểm tra Policy gắn với User/Group/Role đó xem có thiếu Action hoặc bị giới hạn `Condition` (như Region) hay bị `Explicit Deny` (hoặc SCP ở AWS Organizations) không."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "So sánh ưu/nhược điểm của việc cấp phát hạ tầng bằng AWS CLI script vs Infrastructure as Code (Terraform)?",
+      "answerMd": "**AWS CLI script** nhanh gọn cho tác vụ vận hành ad-hoc (stop/start, snapshot, query), nhưng có tính **imperative** (phải tự kiểm tra tài nguyên đã tồn tại chưa, tự quản lý thứ tự phụ thuộc và xóa). **Terraform** mang tính **declarative**, có file State theo dõi thay đổi, tự tính đồ thị phụ thuộc và hỗ trợ `plan` xem trước thay đổi trước khi áp dụng."
+    }
+  ],
+  "resources": [
+    {
+      "title": "09 - AWS Handout (Trang 22–27: AWS CLI)",
+      "sourcePath": "NEW handouts + checklists/09 - AWS Handout.pdf",
+      "resourceType": "Tài liệu gốc"
+    },
+    {
+      "title": "09 -AWS Checklist (Trang 8–11: AWS CLI Demos)",
+      "sourcePath": "NEW handouts + checklists/09 -AWS Checklist.pdf",
+      "resourceType": "Tài liệu gốc"
+    }
+  ]
+}

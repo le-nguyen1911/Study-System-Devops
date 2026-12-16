@@ -1,0 +1,569 @@
+{
+  "dayNumber": 45,
+  "moduleCode": "M12",
+  "title": "Namespaces, Services (ClusterIP/NodePort/LB/Headless), Ingress, ConfigMap & Secret",
+  "type": "learn",
+  "week": 7,
+  "durationMinutes": 270,
+  "objectives": [
+    "Tổ chức tài nguyên theo Namespaces và giao tiếp liên namespace qua CoreDNS (`<svc>.<ns>.svc.cluster.local`)",
+    "Phân biệt và cấu hình 4 loại Kubernetes Service: `ClusterIP`, `NodePort`, `LoadBalancer` và `Headless` (`clusterIP: None`)",
+    "Thiết lập `Ingress` định tuyến HTTP/HTTPS theo tên miền (`host`) và đường dẫn (`path`) qua NGINX Ingress Controller",
+    "Tách biệt cấu hình khỏi image bằng `ConfigMap` và `Secret` (inject qua biến môi trường hoặc mount thành file)"
+  ],
+  "prerequisites": [
+    "Pod, Deployment, Label & Selector (Ngày 44)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Thực hành miễn phí trên Minikube (`minikube addons enable ingress`, `minikube service`, `minikube tunnel`). Lưu ý: nếu tạo Service `type: LoadBalancer` trên Cloud (EKS/LKE), Cloud Provider sẽ tạo Load Balancer thật có tính phí (~$16–20/tháng), cần xóa Service trước khi nghỉ.",
+  "theoryMd": "## 1. Namespaces (`10 - Kubernetes Handout` p27–30)\n\nNamespace chia một cluster vật lý thành các không gian ảo độc lập (ví dụ `dev`, `staging`, `prod`, `monitoring`).\n- 4 namespace mặc định: `default`, `kube-system`, `kube-public`, `kube-node-lease`.\n- **Cross-namespace DNS:**\n  - Trong cùng namespace: gọi thẳng `http://mongo-service:27017`.\n  - Khác namespace: phải dùng FQDN `http://mongo-service.database.svc.cluster.local:27017`.\n- **Lưu ý:** Một số tài nguyên thuộc cấp Cluster (cluster-scoped) không nằm trong namespace nào: `Node`, `PersistentVolume`, `Namespace`, `ClusterRole`.\n\n---\n\n## 2. Kubernetes Services (`10 - Kubernetes Handout` p31–36)\n\n```mermaid\nflowchart LR\n  Ext[External Client] -->|Port 80/443| Ing[Ingress Controller]\n  Ing -->|ClusterIP| SvcA[Service: app-svc]\n  SvcA -->|selector app=api| P1[Pod 1: 10.244.0.5:8080]\n  SvcA -->|selector app=api| P2[Pod 2: 10.244.0.6:8080]\n  P1 -->|ClusterIP / Headless| SvcDB[Service: db-svc]\n  SvcDB --> DB[(Database Pod)]\n```\n\n| Loại Service | Mục đích & Phạm vi | Đặc điểm chính |\n|---|---|---|\n| **ClusterIP** (mặc định) | Giao tiếp nội bộ trong cluster | Cấp 1 IP ảo nội bộ ổn định; không truy cập từ ngoài cluster |\n| **NodePort** | Expose port tĩnh trên mọi Worker Node | Mở port trong dải `30000–32767` (`<NodeIP>:<NodePort>`) |\n| **LoadBalancer** | Expose ra Internet trên Cloud | Tự động xin Public LB từ AWS/GCP/DO trỏ về NodePort |\n| **Headless** (`clusterIP: None`) | Kết nối thẳng tới từng Pod (cho StatefulSet/DB) | DNS trả về danh sách IP của các Pod thay vì 1 IP ảo duy nhất |\n\n---\n\n## 3. Ingress & Ingress Controller (`10 - Kubernetes Handout` p37–38)\n\nThay vì tạo 10 `LoadBalancer` tốn tiền cho 10 microservice, ta chỉ cần **1 Ingress Controller** (ví dụ NGINX Ingress) đứng trước và dùng tài nguyên **Ingress** để định tuyến Layer 7 (HTTP/HTTPS) theo `host` (`api.example.com`) và `path` (`/orders`, `/users`).\n\n---\n\n## 4. ConfigMap & Secret (`10 - Kubernetes Handout` p39–41)\n\n- **ConfigMap:** Lưu cấu hình không nhạy cảm (URL DB, port, file `nginx.conf`).\n- **Secret:** Lưu dữ liệu nhạy cảm (`DB_PASSWORD`, API key, TLS cert). Giá trị trong YAML `data:` được **encode Base64** (lưu ý: Base64 là encoding chứ *không phải* mã hóa, cần bật Encryption at Rest cho `etcd` hoặc dùng External Secrets trên production).\n- **2 cách đưa vào Pod:**\n  1. Qua biến môi trường: `envFrom` (nạp toàn bộ) hoặc `env[].valueFrom.secretKeyRef`.\n  2. Qua Volume Mount: mount thành file bên trong container (ưu điểm: ConfigMap/Secret cập nhật sẽ tự sync vào file mà không cần restart Pod, trừ khi dùng `subPath`).",
+  "walkthroughMd": "## Demo từng bước: Deploy MongoDB + Mongo Express với ConfigMap, Secret & Ingress\n\n### Bước 1: Tạo Namespace và ConfigMap/Secret\n```bash\nkubectl create namespace app-demo\nkubectl create configmap mongo-config --from-literal=database_url=mongo-service -n app-demo\nkubectl create secret generic mongo-secret \\\n  --from-literal=mongo-user=admin \\\n  --from-literal=mongo-pass=SuperSecret123 -n app-demo\n```\n\n### Bước 2: Kiểm tra Endpoints của Service\n```bash\nkubectl get svc -n app-demo\nkubectl get endpoints mongo-service -n app-demo\n# Kỳ vọng thấy IP:27017 của Pod MongoDB (nếu <none> nghĩa là selector sai!)\n```\n\n### Bước 3: Bật Ingress trên Minikube và kiểm tra\n```bash\nminikube addons enable ingress\nkubectl get pods -n ingress-nginx\nkubectl get ingress -n app-demo\n```",
+  "summaryMd": "- **Namespace:** Cô lập tài nguyên; gọi service khác namespace dùng `<svc>.<ns>.svc.cluster.local`.\n- **Service:** `ClusterIP` (nội bộ), `NodePort` (`30000-32767`), `LoadBalancer` (Cloud LB), `Headless` (`clusterIP: None` cho StatefulSet).\n- **Ingress:** 1 điểm vào HTTP/HTTPS định tuyến theo `host`/`path`, tiết kiệm chi phí Cloud Load Balancer.\n- **ConfigMap & Secret:** Tách config/secret khỏi Docker image; Secret dùng Base64 trong YAML.",
+  "nextDayNoteMd": "Ngày mai (Ngày 46), chúng ta học về **Persistent Storage (PV, PVC, StorageClass), StatefulSets, Helm Charts & Helmfile**.",
+  "lab": {
+    "title": "Lab M12-02: Stack MongoDB + Mongo Express dùng Namespace, Secret, ConfigMap, Service & Ingress",
+    "objectiveMd": "Triển khai bộ đôi MongoDB và Mongo Express (từ bài giảng `10 - Kubernetes Handout`) vào namespace riêng `db-stack`, sử dụng Secret/ConfigMap truyền thông tin đăng nhập, ClusterIP Service nội bộ và Ingress/NodePort truy cập giao diện web.",
+    "requirementsMd": "1. Tạo namespace `db-stack`.\n2. Tạo `mongo-secret` (chứa `mongo-root-username`, `mongo-root-password`) và `mongo-configmap` (chứa `database_url: mongodb-service`).\n3. Deploy `mongodb` (port `27017`) + `ClusterIP` Service `mongodb-service`.\n4. Deploy `mongo-express` (port `8081`) đọc env từ Secret & ConfigMap + Service `mongo-express-service`.\n5. Tạo Ingress trỏ host `mongo.local` vào `mongo-express-service:8081`.",
+    "verifyMd": "- `kubectl get endpoints mongodb-service -n db-stack` hiển thị IP Pod MongoDB.\n- `kubectl port-forward svc/mongo-express-service 8081:8081 -n db-stack` truy cập được giao diện Mongo Express.",
+    "solutionMd": "```yaml\n# stack.yaml\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: db-stack\n---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: mongo-secret\n  namespace: db-stack\ntype: Opaque\nstringData:\n  mongo-root-username: admin\n  mongo-root-password: password123\n---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: mongo-configmap\n  namespace: db-stack\ndata:\n  database_url: mongodb-service\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: mongodb-deployment\n  namespace: db-stack\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: mongodb\n  template:\n    metadata:\n      labels:\n        app: mongodb\n    spec:\n      containers:\n        - name: mongodb\n          image: mongo:7\n          ports:\n            - containerPort: 27017\n          env:\n            - name: MONGO_INITDB_ROOT_USERNAME\n              valueFrom:\n                secretKeyRef:\n                  name: mongo-secret\n                  key: mongo-root-username\n            - name: MONGO_INITDB_ROOT_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  name: mongo-secret\n                  key: mongo-root-password\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: mongodb-service\n  namespace: db-stack\nspec:\n  selector:\n    app: mongodb\n  ports:\n    - port: 27017\n      targetPort: 27017\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: mongo-express\n  namespace: db-stack\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: mongo-express\n  template:\n    metadata:\n      labels:\n        app: mongo-express\n    spec:\n      containers:\n        - name: mongo-express\n          image: mongo-express:1.0.2\n          ports:\n            - containerPort: 8081\n          env:\n            - name: ME_CONFIG_MONGODB_ADMINUSERNAME\n              valueFrom:\n                secretKeyRef:\n                  name: mongo-secret\n                  key: mongo-root-username\n            - name: ME_CONFIG_MONGODB_ADMINPASSWORD\n              valueFrom:\n                secretKeyRef:\n                  name: mongo-secret\n                  key: mongo-root-password\n            - name: ME_CONFIG_MONGODB_SERVER\n              valueFrom:\n                configMapKeyRef:\n                  name: mongo-configmap\n                  key: database_url\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: mongo-express-service\n  namespace: db-stack\nspec:\n  type: NodePort\n  selector:\n    app: mongo-express\n  ports:\n    - port: 8081\n      targetPort: 8081\n      nodePort: 30081\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: mongo-express-ingress\n  namespace: db-stack\nspec:\n  ingressClassName: nginx\n  rules:\n    - host: mongo.local\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: mongo-express-service\n                port:\n                  number: 8081\n```",
+    "isVerified": false
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Quản lý Namespace & chuyển Context mặc định",
+      "promptMd": "Viết lệnh tạo namespace `staging`, chuyển context hiện tại của `kubectl` mặc định trỏ vào namespace `staging` (để không phải gõ `-n staging` mỗi lần), và liệt kê toàn bộ Pod trên mọi namespace.",
+      "criteria": [
+        "Dùng `kubectl create namespace staging`.",
+        "Dùng `kubectl config set-context --current --namespace=staging`."
+      ],
+      "hint1": "Kiểm tra context hiện tại bằng `kubectl config view --minify`.",
+      "hint2": "Cờ `-A` (hoặc `--all-namespaces`) xem tất cả namespace.",
+      "solutionMd": "```bash\nkubectl create namespace staging\nkubectl config set-context --current --namespace=staging\nkubectl get pods -A\n```",
+      "explanationMd": "Đổi default namespace trên kubeconfig context giúp tránh gõ nhầm thao tác xóa sang namespace `prod` hoặc `default`.",
+      "verifyMd": "`kubectl config view --minify | grep namespace:` in ra `namespace: staging`.",
+      "pitfallsMd": "Quên mình đang ở context `staging` khi chạy lệnh cho namespace khác.",
+      "alternativeMd": "Dùng công cụ tiện ích `kubens staging` (trong bộ `kubectx`).",
+      "extensionMd": "Kiểm tra danh sách tài nguyên không thuộc namespace nào bằng `kubectl api-resources --namespaced=false`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Tạo ConfigMap từ file cấu hình và mount vào Pod",
+      "promptMd": "Có một file `nginx.conf` trên máy. Viết lệnh tạo ConfigMap tên `nginx-conf` từ file đó, và viết đoạn YAML `volumes` + `volumeMounts` để mount file này vào `/etc/nginx/nginx.conf` bên trong container `nginx`.",
+      "criteria": [
+        "Tạo ConfigMap bằng `--from-file=nginx.conf`.",
+        "Dùng `subPath: nginx.conf` khi mount vào file cụ thể để không ghi đè toàn bộ thư mục `/etc/nginx/`."
+      ],
+      "hint1": "Nếu không có `subPath`, Kubernetes sẽ mount cả thư mục đè lên `/etc/nginx/`, làm mất các file `mime.types` mặc định!",
+      "hint2": "`mountPath: /etc/nginx/nginx.conf`, `subPath: nginx.conf`.",
+      "solutionMd": "```bash\nkubectl create configmap nginx-conf --from-file=nginx.conf\n```\n```yaml\ncontainers:\n  - name: nginx\n    image: nginx:1.27-alpine\n    volumeMounts:\n      - name: conf-vol\n        mountPath: /etc/nginx/nginx.conf\n        subPath: nginx.conf\nvolumes:\n  - name: conf-vol\n    configMap:\n      name: nginx-conf\n```",
+      "explanationMd": "`subPath` cho phép mount đúng 1 file đơn lẻ từ ConfigMap vào thư mục có sẵn file khác của image.",
+      "verifyMd": "`kubectl exec <pod> -- cat /etc/nginx/nginx.conf` hiển thị đúng nội dung file và `/etc/nginx/mime.types` vẫn tồn tại.",
+      "pitfallsMd": "Mount `mountPath: /etc/nginx/nginx.conf` mà thiếu `subPath` (hoặc mount thẳng `/etc/nginx`) làm xóa sạch cấu hình mặc định của Nginx.",
+      "alternativeMd": "Mount cả ConfigMap vào thư mục riêng `/etc/nginx/conf.d/` nếu chỉ thêm file `default.conf`.",
+      "extensionMd": "Lưu ý: file mount bằng `subPath` sẽ không tự động cập nhật khi ConfigMap thay đổi — cần restart Pod.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Tạo Secret và giải mã kiểm tra Base64",
+      "promptMd": "Viết lệnh tạo Secret tên `api-keys` gồm `API_TOKEN=secret-xyz-999` bằng `kubectl create secret generic`, sau đó viết lệnh giải mã (decode) giá trị `API_TOKEN` từ YAML output của Kubernetes.",
+      "criteria": [
+        "Dùng `kubectl create secret generic`.",
+        "Lấy giá trị từ `-o jsonpath` và pipe qua `base64 -d`."
+      ],
+      "hint1": "Secret lưu dữ liệu Base64, không phải mã hóa RSA/AES.",
+      "hint2": "`kubectl get secret api-keys -o jsonpath='{.data.API_TOKEN}' | base64 -d`.",
+      "solutionMd": "```bash\nkubectl create secret generic api-keys --from-literal=API_TOKEN=secret-xyz-999\nkubectl get secret api-keys -o jsonpath='{.data.API_TOKEN}' | base64 -d\necho \"\"\n```",
+      "explanationMd": "Bất kỳ ai có quyền `get secret` đều giải mã được Base64; do đó kiểm soát RBAC (Ngày 47) cho Secret là tối quan trọng.",
+      "verifyMd": "Lệnh in ra `secret-xyz-999`.",
+      "pitfallsMd": "Tưởng Secret tự mã hóa an toàn nên đẩy file YAML Secret chứa Base64 thẳng lên Git công khai!",
+      "alternativeMd": "Dùng `stringData:` trong YAML khi viết tay để gõ chuỗi thường, K8s sẽ tự encode sang Base64 khi lưu.",
+      "extensionMd": "Thử tạo TLS Secret với `kubectl create secret tls my-tls --cert=tls.crt --key=tls.key`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Expose Deployment bằng Service `ClusterIP` và `NodePort`",
+      "promptMd": "Viết 2 file YAML Service (hoặc 1 file multi-doc): (a) Service `backend-svc` kiểu `ClusterIP` mở port `80` trỏ vào `targetPort: 8080` của các Pod có label `app: backend`, (b) Service `frontend-nodeport` kiểu `NodePort` mở port `80` → `targetPort: 3000` với `nodePort: 30500`.",
+      "criteria": [
+        "Phân biệt đúng `port`, `targetPort`, và `nodePort`.",
+        "`nodePort` nằm trong dải hợp lệ `30000–32767`."
+      ],
+      "hint1": "`port` là cổng của Service; `targetPort` là cổng container đang lắng nghe trong Pod; `nodePort` là cổng mở trên Worker Node.",
+      "hint2": "Kiểu mặc định của Service nếu không ghi `type:` là `ClusterIP`.",
+      "solutionMd": "```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: backend-svc\nspec:\n  type: ClusterIP\n  selector:\n    app: backend\n  ports:\n    - port: 80\n      targetPort: 8080\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: frontend-nodeport\nspec:\n  type: NodePort\n  selector:\n    app: frontend\n  ports:\n    - port: 80\n      targetPort: 3000\n      nodePort: 30500\n```",
+      "explanationMd": "Tách `port: 80` và `targetPort: 8080` giúp client nội bộ gọi gọn `http://backend-svc` không cần nhớ cổng 8080 của từng service.",
+      "verifyMd": "`kubectl get svc` hiển thị `backend-svc` (`ClusterIP`, `80/TCP`) và `frontend-nodeport` (`NodePort`, `80:30500/TCP`).",
+      "pitfallsMd": "Đặt `nodePort: 8080` (ngoài dải `30000–32767`) sẽ bị API Server từ chối.",
+      "alternativeMd": "Sinh nhanh bằng `kubectl expose deploy backend --port=80 --target-port=8080`.",
+      "extensionMd": "Kiểm tra biến môi trường DNS nội bộ bằng `kubectl run tmp --rm -it --image=busybox -- nslookup backend-svc`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Cấu hình Ingress định tuyến nhiều Microservices theo Path",
+      "promptMd": "Trong namespace `shop`, có 2 ClusterIP Service: `users-svc:8080` và `orders-svc:8080`. Viết manifest `Ingress` (`apiVersion: networking.k8s.io/v1`, `ingressClassName: nginx`) cho domain `api.shop.local` sao cho `/users` đi vào `users-svc:8080` và `/orders` đi vào `orders-svc:8080`.",
+      "criteria": [
+        "Dùng đúng `networking.k8s.io/v1`.",
+        "Có `pathType: Prefix` và `ingressClassName: nginx`."
+      ],
+      "hint1": "Mỗi rule có `host: api.shop.local` và mảng `http.paths`.",
+      "hint2": "`backend.service.name` và `backend.service.port.number`.",
+      "solutionMd": "```yaml\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: shop-api-ingress\n  namespace: shop\nspec:\n  ingressClassName: nginx\n  rules:\n    - host: api.shop.local\n      http:\n        paths:\n          - path: /users\n            pathType: Prefix\n            backend:\n              service:\n                name: users-svc\n                port:\n                  number: 8080\n          - path: /orders\n            pathType: Prefix\n            backend:\n              service:\n                name: orders-svc\n                port:\n                  number: 8080\n```",
+      "explanationMd": "Ingress gom nhiều microservices sau một IP/LoadBalancer duy nhất và định tuyến theo đường dẫn URL.",
+      "verifyMd": "`kubectl describe ingress shop-api-ingress -n shop` hiển thị đúng 2 Backend tương ứng với `/users` và `/orders`.",
+      "pitfallsMd": "Quên bật Ingress Controller (`minikube addons enable ingress`) nên Ingress không có trường `ADDRESS` và không hoạt động.",
+      "alternativeMd": "Dùng annotation `nginx.ingress.kubernetes.io/rewrite-target: /` nếu app backend chỉ lắng nghe `/` thay vì `/users`.",
+      "extensionMd": "Thêm mục `tls:` trỏ vào Secret `shop-tls-secret` để bật HTTPS.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Nạp toàn bộ ConfigMap & Secret vào Pod bằng `envFrom`",
+      "promptMd": "Thay vì khai báo từng biến `valueFrom` dài dòng, hãy viết đoạn `containers` trong Pod/Deployment nạp toàn bộ key-value của ConfigMap `app-config` và Secret `app-secret` thành biến môi trường, đồng thời thêm tiền tố `CFG_` cho các biến từ ConfigMap.",
+      "criteria": [
+        "Dùng `envFrom` với `configMapRef` và `secretRef`.",
+        "Dùng `prefix: CFG_` cho `configMapRef`."
+      ],
+      "hint1": "`envFrom` nhận một danh sách gồm `configMapRef` và `secretRef`.",
+      "hint2": "Trường `prefix:` đặt ngang hàng với `configMapRef:`.",
+      "solutionMd": "```yaml\ncontainers:\n  - name: app\n    image: node:20-alpine\n    envFrom:\n      - prefix: CFG_\n        configMapRef:\n          name: app-config\n      - secretRef:\n          name: app-secret\n```",
+      "explanationMd": "`envFrom` giúp manifest ngắn gọn khi ứng dụng cần hàng chục biến môi trường cấu hình.",
+      "verifyMd": "`kubectl exec <pod> -- env | grep CFG_` hiển thị tất cả biến từ ConfigMap đã có tiền tố `CFG_`.",
+      "pitfallsMd": "Đặt tên key trong ConfigMap chứa dấu `-` hoặc ký tự không hợp lệ cho tên biến môi trường shell (nên dùng `UPPER_SNAKE_CASE`).",
+      "alternativeMd": "Đặt `optional: true` nếu Pod vẫn có thể chạy khi ConfigMap chưa tồn tại.",
+      "extensionMd": "Kiểm tra điều gì xảy ra nếu `app-config` được cập nhật sau khi Pod đã chạy (biến `env` không tự đổi cho đến khi Pod restart!).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Giao tiếp Cross-Namespace & Headless Service DNS",
+      "promptMd": "Pod `checkout` nằm trong namespace `app-prod` cần kết nối tới PostgreSQL trong namespace `data-prod` qua Service tên `pg-headless` (`clusterIP: None`, port `5432`) đứng trước 2 Pod DB (`pg-0`, `pg-1`).\n1. Viết YAML cho `pg-headless`.\n2. Ghi rõ chuỗi DNS đầy đủ để kết nối tới Service và tới riêng Pod `pg-0`.",
+      "criteria": [
+        "Đặt `clusterIP: None` trong Service.",
+        "Ghi đúng FQDN của Service và của Pod `pg-0`."
+      ],
+      "hint1": "Headless Service có `spec.clusterIP: None`.",
+      "hint2": "Pod trong StatefulSet có DNS dạng `<pod-name>.<headless-svc>.<ns>.svc.cluster.local`.",
+      "solutionMd": "**1. YAML Headless Service:**\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: pg-headless\n  namespace: data-prod\nspec:\n  clusterIP: None\n  selector:\n    app: postgres\n  ports:\n    - port: 5432\n      targetPort: 5432\n```\n**2. Chuỗi DNS đầy đủ:**\n- Tới Service (trả về danh sách IP của các Pod): `pg-headless.data-prod.svc.cluster.local:5432`\n- Tới đích danh Pod `pg-0` (ví dụ Primary DB): `pg-0.pg-headless.data-prod.svc.cluster.local:5432`",
+      "explanationMd": "Headless Service không cấp IP ảo cân bằng tải mà để CoreDNS trả về trực tiếp A-record của từng Pod, rất cần cho các cụm có Master/Replica như PostgreSQL, MongoDB ReplicaSet, Kafka.",
+      "verifyMd": "Chạy `nslookup pg-headless.data-prod.svc.cluster.local` từ Pod ở namespace `app-prod` trả về IP của từng Pod DB.",
+      "pitfallsMd": "Chỉ gọi tên ngắn `pg-headless` từ namespace khác — DNS chỉ tìm trong namespace hiện tại nên sẽ lỗi `NXDOMAIN`.",
+      "alternativeMd": "Dùng thêm 1 ClusterIP Service riêng chỉ chọn label `role: primary` cho traffic ghi.",
+      "extensionMd": "Tìm hiểu `ExternalName` Service để ánh xạ tên service K8s sang một domain ngoài (như AWS RDS endpoint).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Cấu hình HTTPS TLS cho Ingress với Secret `kubernetes.io/tls`",
+      "promptMd": "Viết lệnh tạo self-signed certificate bằng `openssl` cho domain `app.devops.local`, lưu vào Kubernetes TLS Secret tên `app-tls-secret`, và viết manifest `Ingress` cấu hình `tls:` để bật HTTPS cho domain đó.",
+      "criteria": [
+        "Tạo key/cert bằng `openssl` và `kubectl create secret tls`.",
+        "Ingress có khối `spec.tls` trỏ tới `secretName: app-tls-secret`."
+      ],
+      "hint1": "Secret TLS có `type: kubernetes.io/tls` gồm `tls.crt` và `tls.key`.",
+      "hint2": "`kubectl create secret tls app-tls-secret --cert=tls.crt --key=tls.key`.",
+      "solutionMd": "```bash\nopenssl req -x509 -nodes -days 365 -newkey rsa:2048 \\\n  -keyout tls.key -out tls.crt -subj \"/CN=app.devops.local/O=devops\"\nkubectl create secret tls app-tls-secret --cert=tls.crt --key=tls.key\n```\n```yaml\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: app-https-ingress\nspec:\n  ingressClassName: nginx\n  tls:\n    - hosts:\n        - app.devops.local\n      secretName: app-tls-secret\n  rules:\n    - host: app.devops.local\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: app-svc\n                port:\n                  number: 80\n```",
+      "explanationMd": "Ingress Controller thực hiện **TLS Termination** tại cổng vào cluster: giải mã HTTPS từ client rồi chuyển HTTP nội bộ tới Service/Pod.",
+      "verifyMd": "`curl -k https://app.devops.local` (với `/etc/hosts` hoặc `--resolve`) kết nối qua HTTPS thành công.",
+      "pitfallsMd": "Tạo Secret TLS nằm ở namespace khác với Ingress (Ingress và TLS Secret bắt buộc phải cùng namespace).",
+      "alternativeMd": "Trên production dùng **cert-manager** kết hợp Let's Encrypt để tự động cấp và gia hạn chứng chỉ TLS.",
+      "extensionMd": "Thêm annotation `nginx.ingress.kubernetes.io/ssl-redirect: \"true\"`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Service không định tuyến được traffic (`Endpoints: <none>`)",
+      "promptMd": "Bạn tạo Deployment `payment-api` và Service `payment-svc`, nhưng gọi `curl http://payment-svc` từ Pod khác bị `Connection refused` / `Timeout`. Chạy `kubectl get endpoints payment-svc` thấy:\n`NAME          ENDPOINTS   AGE`\n`payment-svc   <none>      2m`\n\nTìm nguyên nhân từ 2 manifest dưới đây và sửa lại:\n```yaml\n# Deployment\nspec:\n  template:\n    metadata:\n      labels:\n        app: payment-api\n        tier: backend\n    spec:\n      containers:\n        - name: api\n          image: nginx:alpine\n          ports:\n            - containerPort: 80\n---\n# Service\nspec:\n  selector:\n    app: payment\n  ports:\n    - port: 8080\n      targetPort: 8080\n```",
+      "criteria": [
+        "Phát hiện cả 2 lỗi: sai `selector` và sai `targetPort`."
+      ],
+      "hint1": "Service `Endpoints` là `<none>` nghĩa là không có Pod `Running & Ready` nào khớp `spec.selector`!",
+      "hint2": "Kiểm tra thêm `targetPort` của Service so với `containerPort` của Pod.",
+      "solutionMd": "**Có 2 lỗi:**\n1. **Sai `selector`:** Service tìm `app: payment`, trong khi Pod gắn label `app: payment-api` → nên `Endpoints` bị `<none>`.\n2. **Sai `targetPort`:** Container lắng nghe port `80`, nhưng Service trỏ `targetPort: 8080`.\n\n**Cách sửa Service:**\n```yaml\nspec:\n  selector:\n    app: payment-api\n  ports:\n    - port: 8080\n      targetPort: 80\n```",
+      "explanationMd": "Kiểm tra `kubectl get endpoints <svc>` là bước đầu tiên và nhanh nhất khi debug lỗi kết nối Service trong K8s.",
+      "verifyMd": "`kubectl get endpoints payment-svc` hiển thị `<PodIP>:80` và `curl http://payment-svc:8080` thành công.",
+      "pitfallsMd": "Chỉ sửa `selector` mà quên đối chiếu `targetPort` với cổng thực tế app đang lắng nghe.",
+      "alternativeMd": "Dùng tên cổng (`ports: [{ name: http, containerPort: 80 }]` và `targetPort: http`) để tránh nhầm số port.",
+      "extensionMd": "Kiểm tra khi Readiness Probe fail thì IP của Pod cũng tự động bị rút khỏi `Endpoints`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Pod kẹt ở trạng thái `CreateContainerConfigError`",
+      "promptMd": "Sau khi `kubectl apply -f app.yaml`, Pod chuyển sang trạng thái `CreateContainerConfigError`. Chạy `kubectl describe pod` thấy:\n`Error: couldn't find key db_url in ConfigMap default/app-config`\n\nGiải thích nguyên nhân và 2 cách khắc phục.",
+      "criteria": [
+        "Xác định đúng lỗi thiếu ConfigMap hoặc sai tên key.",
+        "Nêu 2 hướng sửa (sửa key/ConfigMap hoặc dùng `optional: true`)."
+      ],
+      "hint1": "`CreateContainerConfigError` xảy ra trước khi container chạy, thường do tham chiếu tới ConfigMap/Secret không tồn tại hoặc sai tên key.",
+      "hint2": "Kiểm tra `kubectl get configmap app-config -o yaml`.",
+      "solutionMd": "**Nguyên nhân:** Deployment tham chiếu `configMapKeyRef` tới key `db_url` trong ConfigMap `app-config`, nhưng `app-config` không tồn tại ở namespace `default` hoặc key bên trong có tên khác (ví dụ `database_url`).\n\n**2 cách khắc phục:**\n1. Sửa tên key trong ConfigMap hoặc trong Deployment cho khớp nhau (ví dụ đều là `db_url`) rồi apply lại.\n2. Nếu biến đó không bắt buộc, thêm `optional: true` vào `configMapKeyRef` để Pod vẫn khởi động được.",
+      "explanationMd": "`CreateContainerConfigError` là lỗi cấu hình ở bước dựng môi trường cho container bởi `kubelet`.",
+      "verifyMd": "Pod chuyển từ `CreateContainerConfigError` sang `Running`.",
+      "pitfallsMd": "Tạo ConfigMap ở namespace `dev` nhưng lại deploy Pod ở namespace `default` (ConfigMap/Secret không dùng xuyên namespace được!).",
+      "alternativeMd": "Dùng Helm/Kustomize để đồng bộ tên ConfigMap và Deployment trong cùng 1 template.",
+      "extensionMd": "Kiểm tra tương tự với lỗi `secret \"...\" not found`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Tiết kiệm chi phí Cloud LoadBalancer khi có 15 Microservices trên EKS",
+      "promptMd": "Một công ty chạy 15 microservices trên AWS EKS. Hiện tại mỗi service đều khai báo `type: LoadBalancer`, khiến AWS tạo 15 cái ELB/ALB (~$20/tháng/cái = $300/tháng chỉ riêng tiền Load Balancer). Hãy đề xuất kiến trúc thay thế chuẩn Kubernetes giúp giảm xuống chỉ còn 1 Load Balancer duy nhất.",
+      "criteria": [
+        "Chuyển 15 Service về `ClusterIP`.",
+        "Dùng 1 Ingress Controller (`LoadBalancer`) + các rule `Ingress`."
+      ],
+      "hint1": "Dùng Ingress Controller (NGINX Ingress hoặc AWS Load Balancer Controller).",
+      "hint2": "15 Service nội bộ chỉ cần `type: ClusterIP`.",
+      "solutionMd": "**Giải pháp:**\n1. Chuyển toàn bộ 15 Service của các microservices từ `type: LoadBalancer` sang **`type: ClusterIP`** (miễn phí hoàn toàn).\n2. Cài đặt **1 Ingress Controller** (ví dụ `ingress-nginx` với 1 Service `type: LoadBalancer` duy nhất, hoặc AWS Load Balancer Controller gom chung ALB group).\n3. Định nghĩa các tài nguyên **Ingress** định tuyến theo `host` (`users.company.com`, `orders.company.com`) hoặc `path` (`/users`, `/orders`) tới 15 `ClusterIP` Service nội bộ.\n- **Kết quả:** Chỉ tốn tiền cho **1 Load Balancer (~$20/tháng)** thay vì 15 cái (~$300/tháng), đồng thời quản lý SSL/TLS tập trung tại 1 chỗ.",
+      "explanationMd": "Đây là lý do thực tế lớn nhất mà **Ingress** ra đời trong Kubernetes.",
+      "verifyMd": "`kubectl get svc -A | grep LoadBalancer` chỉ còn đúng 1 dòng của Ingress Controller.",
+      "pitfallsMd": "Vẫn để `type: LoadBalancer` ở các service nội bộ sau khi đã tạo Ingress.",
+      "alternativeMd": "Trên Kubernetes mới (Gateway API), sử dụng `Gateway` + `HTTPRoute` thay thế dần cho `Ingress`.",
+      "extensionMd": "Tính thêm chi phí giảm được mỗi năm: `14 × $20 × 12 = $3,360/năm`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Ngày 45: Bộ Manifest 2-Tier (Frontend + Backend + ConfigMap + Secret + Ingress)",
+      "promptMd": "Viết một bộ manifest hoàn chỉnh (tách rõ bằng `---`) trong namespace `portal`: (1) Namespace `portal`, (2) ConfigMap `portal-cfg` (`APP_TITLE=DevOps Portal`), (3) Secret `portal-sec` (`API_KEY=k8s-secret-123`), (4) Deployment `web-backend` (`nginx:1.27-alpine`, 2 replicas, nhận `envFrom` từ cả ConfigMap & Secret), (5) Service `web-backend-svc` (`ClusterIP`, port 80), (6) Ingress `portal-ingress` (`host: portal.local`, `path: /`).",
+      "criteria": [
+        "Đầy đủ 6 resource trong namespace `portal`.",
+        "Ingress trỏ đúng vào `web-backend-svc:80`.",
+        "Hợp lệ YAML và chuẩn schema K8s."
+      ],
+      "hint1": "Đặt `namespace: portal` trong `metadata` của tất cả các resource từ thứ 2 trở đi.",
+      "hint2": "Dùng `stringData:` trong Secret để ghi trực tiếp giá trị không cần tự encode Base64.",
+      "solutionMd": "```yaml\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: portal\n---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: portal-cfg\n  namespace: portal\ndata:\n  APP_TITLE: DevOps Portal\n---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: portal-sec\n  namespace: portal\ntype: Opaque\nstringData:\n  API_KEY: k8s-secret-123\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web-backend\n  namespace: portal\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web-backend\n  template:\n    metadata:\n      labels:\n        app: web-backend\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27-alpine\n          ports:\n            - containerPort: 80\n          envFrom:\n            - configMapRef:\n                name: portal-cfg\n            - secretRef:\n                name: portal-sec\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web-backend-svc\n  namespace: portal\nspec:\n  type: ClusterIP\n  selector:\n    app: web-backend\n  ports:\n    - port: 80\n      targetPort: 80\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: portal-ingress\n  namespace: portal\nspec:\n  ingressClassName: nginx\n  rules:\n    - host: portal.local\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: web-backend-svc\n                port:\n                  number: 80\n```",
+      "explanationMd": "Mẫu kiến trúc chuẩn cho một microservice web chạy sau Ingress trong namespace riêng.",
+      "verifyMd": "`kubectl apply --dry-run=client -f portal-all.yaml` (hoặc `kubectl apply -f`) không báo lỗi.",
+      "pitfallsMd": "Quên `namespace: portal` ở Ingress hoặc Service khiến Ingress không tìm thấy Service.",
+      "alternativeMd": "Bổ sung thêm `resources` và `readinessProbe` cho Deployment.",
+      "extensionMd": "Kiểm tra `kubectl exec -n portal deploy/web-backend -- env | grep -E 'APP_TITLE|API_KEY'`.",
+      "isSupplement": false,
+      "isVerified": false
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao Kubernetes lại thiết kế **Secret** mặc định chỉ encode Base64 chứ không mã hóa mạnh ngay trong YAML?",
+      "suggestedAnswerMd": "YAML manifest cần dễ đọc/ghi bởi công cụ, còn bảo mật thực sự của Secret dựa vào: (1) **Encryption at Rest** trong `etcd`, (2) **RBAC** giới hạn ai được phép `get/list secrets`, (3) truyền qua TLS tới Pod, và (4) kết hợp công cụ ngoài như **Sealed Secrets / External Secrets Operator + AWS Secrets Manager** để không bao giờ lưu secret thật trong Git."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi nào bạn dùng `NodePort`, khi nào dùng `LoadBalancer`, và khi nào dùng `Ingress`?",
+      "suggestedAnswerMd": "- `ClusterIP`: mặc định cho giao tiếp nội bộ.\n- `NodePort`: dùng để test nhanh hoặc làm backend cho LB ngoài; không nên mở trực tiếp dải `30000-32767` cho end-user.\n- `LoadBalancer`: dùng cho service TCP/UDP phi-HTTP hoặc để expose Ingress Controller.\n- `Ingress`: lựa chọn chuẩn cho HTTP/HTTPS microservices để gộp nhiều domain/path qua 1 LB duy nhất."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Vì sao không nên hardcode cấu hình (DB host, API URL) vào Dockerfile mà phải đưa qua ConfigMap/Secret?",
+      "suggestedAnswerMd": "Để tuân thủ nguyên tắc **Build Once, Deploy Anywhere** (12-Factor App): cùng một Docker image bất biến có thể chạy ở `dev`, `staging`, `prod` chỉ bằng cách gắn `ConfigMap` và `Secret` khác nhau ở từng namespace."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Loại Service mặc định được tạo ra nếu bạn không khai báo trường `spec.type` trong manifest Service là gì?",
+      "payload": {
+        "options": ["NodePort", "ClusterIP", "LoadBalancer", "ExternalName"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`ClusterIP` là loại Service mặc định, chỉ có thể truy cập từ bên trong Kubernetes cluster.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Dải cổng (port range) mặc định mà Kubernetes cấp cho Service loại `NodePort` là bao nhiêu?",
+      "payload": {
+        "options": ["1024–49151", "8000–9000", "30000–32767", "49152–65535"],
+        "correctIndex": 2
+      },
+      "explanationMd": "`NodePort` mặc định nằm trong khoảng `30000–32767` trên mỗi Worker Node.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Pod ở namespace `frontend` muốn gọi Service tên `auth-svc` nằm ở namespace `security`. Chuỗi DNS đầy đủ (FQDN) đúng là gì?",
+      "payload": {
+        "options": [
+          "auth-svc.frontend.svc.cluster.local",
+          "auth-svc.security.svc.cluster.local",
+          "security.auth-svc.cluster.local",
+          "auth-svc.default.svc"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Cú pháp CoreDNS cho Service trong Kubernetes là `<service-name>.<namespace>.svc.cluster.local`.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Kubernetes Secret tự động mã hóa AES-256 dữ liệu trong file YAML manifest trước khi bạn lưu lên Git.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Trường `data:` trong Secret YAML chỉ là **Base64 encoding** (ai cũng giải mã ngược được bằng `base64 -d`). Không được commit Secret chứa dữ liệu thật lên Git.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Cách cấu hình nào biến một Kubernetes Service thành **Headless Service** (dùng cho StatefulSet/Database để DNS trả thẳng IP của từng Pod)?",
+      "payload": {
+        "options": [
+          "type: Headless",
+          "clusterIP: None",
+          "headless: true",
+          "selector: null"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Đặt `spec.clusterIP: None` sẽ tạo Headless Service không có IP ảo cân bằng tải.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi chạy `kubectl get endpoints my-svc` và thấy giá trị là `<none>`, nguyên nhân khả dĩ nhất là gì?",
+      "payload": {
+        "options": [
+          "Ingress Controller bị lỗi",
+          "`spec.selector` của Service không khớp với `labels` của bất kỳ Pod `Ready` nào",
+          "Worker Node hết RAM",
+          "ConfigMap bị sai tên"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Service tạo Endpoints dựa trên việc khớp `selector` với Pod labels (và Pod phải ở trạng thái Ready).",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "multi",
+      "level": "remember",
+      "questionMd": "Những tài nguyên nào sau đây thuộc cấp **Cluster-scoped** (KHÔNG nằm trong một Namespace cụ thể)?",
+      "payload": {
+        "options": ["Node", "Deployment", "PersistentVolume (PV)", "ConfigMap"],
+        "correctIndices": [0, 2]
+      },
+      "explanationMd": "`Node`, `PersistentVolume`, `Namespace`, `StorageClass` là cluster-scoped; `Deployment` và `ConfigMap` là namespaced.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong cấu hình Service, sự khác biệt giữa `port` và `targetPort` là gì?",
+      "payload": {
+        "options": [
+          "`port` là cổng mà Service lắng nghe; `targetPort` là cổng mà container bên trong Pod đang lắng nghe",
+          "`targetPort` là cổng mở trên Node; `port` là cổng trong Pod",
+          "Hai trường luôn phải giống hệt nhau",
+          "`port` dùng cho TCP, `targetPort` dùng cho UDP"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Traffic đi vào `Service:<port>` và được chuyển tiếp tới `Pod:<targetPort>`.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Để mount một file đơn lẻ từ ConfigMap vào bên trong thư mục có sẵn file khác của container mà không ghi đè mất các file cũ, ta thêm thuộc tính `______` trong `volumeMounts`.",
+      "payload": {
+        "acceptedAnswers": ["subPath"]
+      },
+      "explanationMd": "`subPath` chỉ mount đúng 1 key/file từ Volume vào đường dẫn đích thay vì mount đè cả thư mục.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Bạn muốn thay đổi namespace mặc định cho context `kubectl` hiện tại thành `prod` để không phải gõ `-n prod` liên tục. Lệnh nào đúng?",
+      "payload": {
+        "options": [
+          "kubectl set namespace prod",
+          "kubectl config set-context --current --namespace=prod",
+          "kubectl use namespace prod",
+          "kubectl apply namespace prod"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`kubectl config set-context --current --namespace=prod` cập nhật namespace mặc định trong `~/.kube/config`.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Lợi ích chính của việc dùng **Ingress** thay vì tạo nhiều Service `type: LoadBalancer` trên Cloud (AWS/GCP) là gì?",
+      "payload": {
+        "options": [
+          "Ingress chạy nhanh hơn ClusterIP",
+          "Chỉ cần 1 Cloud LoadBalancer cho Ingress Controller để định tuyến nhiều domain/path khác nhau, tiết kiệm chi phí và quản lý TLS tập trung",
+          "Ingress thay thế hoàn toàn nhu cầu dùng Deployment",
+          "Ingress hỗ trợ tự động tạo database"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Ingress hoạt động ở Layer 7 (HTTP/HTTPS), gộp traffic qua 1 Ingress Controller duy nhất.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Pod vừa tạo bị lỗi `CreateContainerConfigError`. Bạn kiểm tra `kubectl describe pod` thấy báo `secret \"db-pass\" not found`, nhưng `kubectl get secret -A` lại thấy `db-pass` nằm ở namespace `staging`. Nguyên nhân là gì?",
+      "payload": {
+        "options": [
+          "Secret bị sai Base64",
+          "Pod nằm ở namespace khác (vd `default`), mà Secret/ConfigMap không thể dùng xuyên namespace",
+          "Minikube chưa bật Ingress",
+          "Tên Secret không được chứa dấu gạch ngang"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "ConfigMap và Secret là tài nguyên namespaced; Pod chỉ đọc được ConfigMap/Secret nằm trong **cùng namespace** với nó.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng luồng đi của một HTTP request từ trình duyệt người dùng tới Pod ứng dụng qua Ingress:",
+      "payload": {
+        "items": [
+          "ClusterIP Service chuyển tiếp tới IP của một Pod backend khỏe mạnh",
+          "Client gửi request tới domain `api.example.com/orders`",
+          "Ingress Controller (NGINX) đọc Ingress rules khớp host & path, chuyển tới ClusterIP Service",
+          "Cloud LoadBalancer nhận traffic port 443 và chuyển vào Ingress Controller"
+        ],
+        "correctOrder": [
+          "Client gửi request tới domain `api.example.com/orders`",
+          "Cloud LoadBalancer nhận traffic port 443 và chuyển vào Ingress Controller",
+          "Ingress Controller (NGINX) đọc Ingress rules khớp host & path, chuyển tới ClusterIP Service",
+          "ClusterIP Service chuyển tiếp tới IP của một Pod backend khỏe mạnh"
+        ]
+      },
+      "explanationMd": "Client → LoadBalancer → Ingress Controller → ClusterIP Service → Pod.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi đối tượng Kubernetes với công dụng chính của nó:",
+      "payload": {
+        "pairs": {
+          "ConfigMap": "Lưu cấu hình không nhạy cảm (URL, port, file config)",
+          "Secret": "Lưu dữ liệu nhạy cảm dạng Base64 (mật khẩu, token, TLS cert)",
+          "Ingress": "Định tuyến HTTP/HTTPS từ ngoài vào các Service theo host/path",
+          "Namespace": "Phân chia cô lập tài nguyên trong cùng một cluster"
+        }
+      },
+      "explanationMd": "4 thành phần cốt lõi về cấu hình và mạng trong Kubernetes.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong file YAML Secret, nếu bạn muốn nhập giá trị văn bản thuần (plain text) thay vì phải tự chuyển sang Base64 trước, bạn dùng trường nào thay cho `data:`?",
+      "payload": {
+        "options": ["plainData:", "stringData:", "rawData:", "textData:"],
+        "correctIndex": 1
+      },
+      "explanationMd": "Trường `stringData:` cho phép viết plain text trong YAML và Kubernetes tự động encode Base64 khi lưu vào `etcd`.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Cú pháp DNS đầy đủ để gọi Service ở namespace khác trong K8s?",
+      "backMd": "`<service-name>.<namespace>.svc.cluster.local`"
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "4 loại Kubernetes Service chính và công dụng?",
+      "backMd": "1. `ClusterIP`: nội bộ cluster (mặc định).\n2. `NodePort`: mở port `30000–32767` trên mọi node.\n3. `LoadBalancer`: xin Public LB từ Cloud.\n4. `Headless` (`clusterIP: None`): trả thẳng IP từng Pod."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Lệnh kiểm tra nhanh xem Service có đang trỏ trúng Pod nào không?",
+      "backMd": "`kubectl get endpoints <service-name>` (nếu hiện `<none>` là selector hoặc readiness probe có vấn đề)."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Khác biệt giữa `data:` và `stringData:` trong Secret YAML?",
+      "backMd": "`data:` yêu cầu giá trị đã encode **Base64**; `stringData:` cho phép nhập **plain text** (K8s tự encode khi apply)."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Tại sao cần `subPath` khi mount 1 file từ ConfigMap vào `/etc/nginx/nginx.conf`?",
+      "backMd": "Để chỉ ghi đè đúng file `nginx.conf` mà không che mất các file khác có sẵn trong thư mục `/etc/nginx/`."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Phân biệt `ClusterIP`, `NodePort`, `LoadBalancer` và `Ingress` trong Kubernetes?",
+      "answerMd": "- `ClusterIP` (mặc định) chỉ cho giao tiếp nội bộ trong cluster.\n- `NodePort` mở port tĩnh `30000–32767` trên IP của mọi Node.\n- `LoadBalancer` cấp phát Public Load Balancer từ Cloud Provider trỏ về NodePort.\n- `Ingress` không phải là một loại Service mà là bộ luật Layer 7 (HTTP/HTTPS) chạy trên Ingress Controller để định tuyến nhiều host/path qua duy nhất 1 Load Balancer."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Làm thế nào để một ứng dụng lấy dữ liệu từ ConfigMap/Secret, và điều gì xảy ra nếu bạn cập nhật ConfigMap khi Pod đang chạy?",
+      "answerMd": "Có 2 cách: (1) Inject qua biến môi trường (`env`/`envFrom`), (2) Mount như Volume (`volumeMounts`). Nếu inject qua **biến môi trường** hoặc dùng **`subPath`**, Pod sẽ **không** tự nhận giá trị mới cho tới khi Pod được khởi động lại (`kubectl rollout restart`). Nếu mount Volume bình thường (không `subPath`), `kubelet` sẽ tự động đồng bộ nội dung file mới sau vài chục giây."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Khi một Service không nhận được traffic từ các Pod khác, bạn troubleshoot theo các bước nào?",
+      "answerMd": "1. `kubectl get endpoints <svc>`: nếu `<none>`, kiểm tra lại `spec.selector` của Service có khớp `labels` của Pod không, và Pod có đang `Ready` (pass ReadinessProbe) không.\n2. Kiểm tra `port` vs `targetPort` của Service có khớp `containerPort` mà process thực sự đang lắng nghe (`0.0.0.0`) không.\n3. Kiểm tra `NetworkPolicy` hoặc CoreDNS (`nslookup <svc>`)."
+    }
+  ],
+  "resources": [
+    {
+      "title": "10 - Kubernetes Handout (Trang 27–41: Namespaces, Services, Ingress, ConfigMap, Secret)",
+      "sourcePath": "NEW handouts + checklists/10 - Kubernetes Handout.pdf",
+      "resourceType": "handout"
+    }
+  ]
+}

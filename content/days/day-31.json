@@ -1,0 +1,574 @@
+{
+  "dayNumber": 31,
+  "moduleCode": "M08",
+  "title": "Private Docker Registries (Registry:2, Nexus, ECR), Swarm Intro & Mini-Project M08",
+  "type": "learn",
+  "week": 5,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hiểu chuẩn đặt tên Docker Image (`<registry>/<namespace>/<image>:<tag>`) và quy trình `docker login`, `docker tag`, `docker push`, `docker pull`.",
+    "Triển khai và sử dụng Private Docker Registry cục bộ (`registry:2`), hiểu cách cấu hình **Docker Repository trên Sonatype Nexus** (port `8083`, Docker Bearer Token Realm, `insecure-registries`) và **AWS ECR** theo `07 - Docker Checklist`.",
+    "Nắm khái niệm Remote Docker Engine (`-H`) và tổng quan **Docker Swarm** (`swarm init`, `service create --replicas`) làm bước đệm cho Kubernetes.",
+    "Hoàn thành Mini-Project Module 8: Đóng gói ứng dụng Multi-stage, đẩy lên Private Registry local và triển khai bằng Docker Compose."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 27-30: Docker CLI, Dockerfile Multi-stage, Networking, Volumes và Docker Compose."
+  ],
+  "costWarningMd": "> [!NOTE]\n> Phần AWS ECR trong ngày học này dùng cho tham khảo lý thuyết & lệnh chuẩn (ECR tính phí lưu trữ ~$0.10/GB/tháng ngoài Free Tier). Thực hành chính hôm nay dùng **`registry:2`** chạy hoàn toàn miễn phí trên Docker local.",
+  "theoryMd": "## 1. Quy ước đặt tên Image & Public vs Private Registry\nĐịnh dạng đầy đủ của một Docker Image tag:\n```text\n<registry-domain>:<port>/<repository-namespace>/<image-name>:<tag>\n```\n- Nếu bỏ qua `<registry-domain>`, Docker mặc định dùng **Docker Hub** (`docker.io`).\n- Ví dụ:\n  - Docker Hub: `lenguyendev/my-api:1.0.0`\n  - Private Registry local: `localhost:5000/my-api:1.0.0`\n  - Sonatype Nexus Docker Hosted: `nexus.company.local:8083/my-api:1.0.0`\n  - AWS ECR: `123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/my-api:1.0.0`\n\n```mermaid\nflowchart LR\n    Dev[\"Dev / CI Build\"] -->|\"docker tag + docker push\"| Reg[\"Private Registry\\n(registry:2 / Nexus :8083 / AWS ECR)\"]\n    Reg -->|\"docker login + docker pull\"| Prod[\"Staging / Production Server\"]\n```\n\n---\n\n## 2. Triển khai Private Registry: `registry:2`, Nexus & AWS ECR\n### A. Local Private Registry (`registry:2`)\n```bash\ndocker run -d -p 5000:5000 --name local-registry -v reg_data:/var/lib/registry registry:2\ndocker tag alpine:3.20 localhost:5000/my-alpine:v1\ndocker push localhost:5000/my-alpine:v1\n```\n\n### B. Sonatype Nexus Docker Repository (theo `07 - Docker Checklist`)\n1. Chạy Nexus container (`sonatype/nexus3`) với volume `nexus-data:/nexus-data`.\n2. Trên Nexus UI: tạo **Docker (hosted)** repository, bật HTTP connector port (VD **`8083`**), kích hoạt **Docker Bearer Token Realm** trong mục Realms.\n3. Vì Docker mặc định bắt buộc HTTPS khi đẩy lên domain ngoài `localhost`, nếu dùng HTTP nội bộ phải thêm IP/port Nexus vào `/etc/docker/daemon.json` trên máy client/Jenkins:\n```json\n{\n  \"insecure-registries\": [\"192.168.56.20:8083\"]\n}\n```\nRồi `sudo systemctl restart docker` và `docker login 192.168.56.20:8083`.\n\n### C. AWS ECR (Elastic Container Registry)\nMật khẩu ECR hết hạn sau 12 giờ nên luôn dùng AWS CLI lấy token đăng nhập:\n```bash\naws ecr get-login-password --region ap-southeast-1 | docker login --username AWS --password-stdin <account-id>.dkr.ecr.ap-southeast-1.amazonaws.com\n```\n\n---\n\n## 3. Remote Docker Engine & Docker Swarm Intro (`Mumshad` slides 97-134)\n- **Remote Engine:** `docker -H=tcp://10.0.0.5:2375 ps` (lưu ý: chỉ mở cổng TCP nếu có TLS `2376`, hoặc dùng SSH context `docker -H ssh://user@host` an toàn hơn nhiều!).\n- **Docker Swarm:** Công cụ orchestration tích hợp sẵn trong Docker Engine cho cụm nhiều node:\n  - `docker swarm init`: khởi tạo Manager Node.\n  - `docker swarm join --token ...`: gắn thêm Worker Nodes.\n  - `docker service create --name web --replicas 3 -p 80:80 nginx:alpine`: duy trì 3 bản sao container rải đều trên cụm và tự phục hồi khi 1 node sập. *(Từ Module 12 trở đi, chúng ta sẽ học **Kubernetes** — chuẩn công nghiệp hiện nay thay thế Swarm cho quy mô lớn).* ",
+  "walkthroughMd": "## Walkthrough: Dựng Private Docker Registry (`registry:2`), Tag, Push và Kiểm chứng API\n\n### Bước 1: Khởi chạy `registry:2` trên cổng `5050` (tránh trùng nếu cổng 5000 bận)\n```bash\ndocker run -d --name my-registry -p 5050:5000 -v reg_data:/var/lib/registry registry:2\n```\n\n### Bước 2: Tag và Push một image lên Private Registry\n```bash\ndocker pull alpine:3.20\ndocker tag alpine:3.20 localhost:5050/devops/alpine:3.20\ndocker push localhost:5050/devops/alpine:3.20\n```\n\n### Bước 3: Kiểm tra danh sách repository bằng Registry HTTP API\n```bash\ncurl -s http://localhost:5050/v2/_catalog\ncurl -s http://localhost:5050/v2/devops/alpine/tags/list\n```\nOutput mong đợi:\n`{\"repositories\":[\"devops/alpine\"]}` và `{\"name\":\"devops/alpine\",\"tags\":[\"3.20\"]}`.\n\n### Bước 4: Dọn dẹp\n```bash\ndocker rmi localhost:5050/devops/alpine:3.20\ndocker rm -f my-registry && docker volume rm reg_data\n```",
+  "summaryMd": "## Tóm tắt Ngày 31\n- **Image Naming & Flow:** `<registry>/<repo>:<tag>` → `docker login` → `docker tag` → `docker push` → `docker pull`.\n- **Private Registries:** `registry:2` cho local/test; **Sonatype Nexus** (`8083` + Bearer Token Realm + `insecure-registries` nếu HTTP); **AWS ECR** (`aws ecr get-login-password`).\n- **Docker Context/Remote & Swarm:** Dùng `ssh://` khi điều khiển Docker từ xa; Swarm dùng `swarm init` + `service create --replicas`.\n- **Kết thúc Module 8 (Docker):** Bạn đã hoàn thiện kỹ năng đóng gói, chạy multi-container và quản lý image registry — sẵn sàng bước sang **Module 9: Build Tools & Nexus**.",
+  "nextDayNoteMd": "Ngày mai (Ngày 32) chúng ta bắt đầu **Module 9: Build Tools & Artifact Repository (Nexus)** — tìm hiểu cách build và test ứng dụng Java với **Maven** và **Gradle**.",
+  "lab": {
+    "title": "Lab Chính: Quy trình Build → Tag → Push → Pull từ Private Registry cục bộ (registry:2)",
+    "requirementsMd": "- Docker Engine đã cài đặt.",
+    "problemMd": "1. Khởi chạy `registry:2` trên cổng `5051` với Named Volume `lab31_reg`.\n2. Tạo `Dockerfile` từ `nginx:1.27-alpine` ghi dòng `<h1>Served from Private Registry</h1>` vào `/usr/share/nginx/html/index.html`.\n3. Build và gắn tag `localhost:5051/team/custom-nginx:1.0.0`, sau đó `docker push` lên registry.\n4. Xóa toàn bộ image `localhost:5051/team/custom-nginx:1.0.0` khỏi máy local (`docker rmi`).\n5. Chạy `docker run -d --name reg-test -p 8094:80 localhost:5051/team/custom-nginx:1.0.0` để xác minh Docker tự pull lại từ Private Registry và phục vụ HTTP 200.",
+    "solutionMd": "```bash\nmkdir -p lab31-reg && cd lab31-reg\ndocker run -d --name lab31-registry -p 5051:5000 -v lab31_reg:/var/lib/registry registry:2\n\ncat <<'EOF' > Dockerfile\nFROM nginx:1.27-alpine\nRUN echo '<h1>Served from Private Registry</h1>' > /usr/share/nginx/html/index.html\nEOF\n\ndocker build -t localhost:5051/team/custom-nginx:1.0.0 .\ndocker push localhost:5051/team/custom-nginx:1.0.0\ncurl -s http://localhost:5051/v2/_catalog\n\n# Xóa image local rồi pull & chạy lại từ Private Registry\ndocker rmi localhost:5051/team/custom-nginx:1.0.0\ndocker run -d --name reg-test -p 8094:80 localhost:5051/team/custom-nginx:1.0.0\ncurl -s http://localhost:8094\n\n# Dọn dẹp\ndocker rm -f reg-test lab31-registry\ndocker rmi localhost:5051/team/custom-nginx:1.0.0\ndocker volume rm lab31_reg\n```",
+    "isVerified": true,
+    "objectiveMd": "Dựng Private Registry `registry:2` có lưu trữ bền vững, build một custom Nginx image, đẩy lên Private Registry, xóa sạch image cục bộ để chứng minh `docker pull` kéo về thành công từ Registry riêng.",
+    "verifyMd": "- `curl -s http://localhost:5051/v2/_catalog` chứa `\"team/custom-nginx\"`.\n- Sau khi `docker rmi`, `docker run` vẫn pull về thành công và `curl http://localhost:8094` trả về `<h1>Served from Private Registry</h1>`."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Thực hành docker tag và đẩy image lên Registry",
+      "promptMd": "Tải image `busybox:1.36`, đổi tag sang `localhost:5052/demo/busybox:v1`, đẩy lên một `registry:2` chạy tạm ở cổng `5052`, kiểm tra danh sách tag qua API `/v2/demo/busybox/tags/list` rồi dọn sạch.",
+      "hint1": "`docker tag` không nhân đôi dung lượng file trên đĩa — nó chỉ tạo thêm con trỏ tên mới tới cùng Image ID.",
+      "hint2": "Dùng `curl -s http://localhost:5052/v2/demo/busybox/tags/list`.",
+      "solutionMd": "```bash\ndocker run -d --name r-ex1 -p 5052:5000 registry:2\ndocker pull busybox:1.36\ndocker tag busybox:1.36 localhost:5052/demo/busybox:v1\ndocker push localhost:5052/demo/busybox:v1\ncurl -s http://localhost:5052/v2/demo/busybox/tags/list\ndocker rmi localhost:5052/demo/busybox:v1\ndocker rm -f r-ex1\n```",
+      "explanationMd": "Nhờ Docker Image có định danh nội dung (content-addressable), nếu registry đã có sẵn các layer gốc của `busybox`, những lần push phiên bản mới chỉ đẩy thêm các layer thay đổi.",
+      "alternativeMd": "Gắn nhiều tag cho 1 lần build: `docker build -t ...:1.0.0 -t ...:latest .`.",
+      "extensionMd": "Push thêm tag `:latest` lên cùng repo và kiểm tra lại `/tags/list`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `docker tag` và `docker push`.",
+        "Kiểm tra API `/tags/list`."
+      ],
+      "verifyMd": "`curl` trả về `{\"name\":\"demo/busybox\",\"tags\":[\"v1\"]}`.",
+      "pitfallsMd": "Quên đổi tag có tiền tố `localhost:5052/...` nên `docker push busybox:v1` cố đẩy lên Docker Hub và báo `denied`."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Đọc hiểu và cấu hình insecure-registries trong /etc/docker/daemon.json",
+      "promptMd": "Theo `07 - Docker Checklist`, khi triển khai Nexus Docker Repository nội bộ chạy HTTP (không có chứng chỉ TLS) tại `192.168.56.20:8083`, bạn cần cấu hình file `/etc/docker/daemon.json` trên máy client/Jenkins như thế nào và chạy lệnh gì để áp dụng?",
+      "hint1": "Key trong `daemon.json` là `\"insecure-registries\"` (dạng mảng chuỗi).",
+      "hint2": "Chỉ dùng `insecure-registries` trong mạng LAN nội bộ tin cậy; trên Internet luôn phải bọc HTTPS bằng Nginx/Traefik + TLS.",
+      "solutionMd": "```bash\nsudo tee /etc/docker/daemon.json > /dev/null <<'EOF'\n{\n  \"insecure-registries\": [\"192.168.56.20:8083\"]\n}\nEOF\nsudo systemctl restart docker\ndocker info | grep -A 3 \"Insecure Registries\"\n```",
+      "explanationMd": "Docker Daemon mặc định từ chối giao tiếp HTTP thuần với mọi registry (trừ `localhost` / `127.0.0.1`) để tránh lộ mật khẩu `docker login` trên mạng.",
+      "alternativeMd": "Cấu hình Nginx Reverse Proxy có TLS phía trước Nexus (cách làm chuẩn cho Production).",
+      "extensionMd": "Kiểm tra JSON hợp lệ trước khi restart Docker bằng `jq . /etc/docker/daemon.json`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Viết đúng JSON hợp lệ cho `/etc/docker/daemon.json`.",
+        "Nêu lệnh `systemctl restart docker`."
+      ],
+      "verifyMd": "`docker info` hiển thị `192.168.56.20:8083` dưới mục `Insecure Registries`.",
+      "pitfallsMd": "Ghi thừa `http://` bên trong mảng `\"insecure-registries\"` hoặc viết sai cú pháp JSON (dư dấu phẩy cuối) khiến Docker Daemon không khởi động được!"
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Đăng nhập và đẩy Image lên AWS ECR (Elastic Container Registry)",
+      "promptMd": "Viết chuỗi lệnh chuẩn để: (1) đăng nhập Docker vào AWS ECR tại region `ap-southeast-1`, account `111122223333`; (2) gắn tag cho image `myapp:1.0` trỏ tới repository `backend-api`; (3) đẩy image lên ECR.",
+      "hint1": "Không dùng `$(aws ecr get-login)` cũ của AWS CLI v1; AWS CLI v2 dùng `get-login-password`.",
+      "hint2": "Dùng `--password-stdin` để không lộ mật khẩu trong danh sách tiến trình `ps`.",
+      "solutionMd": "```bash\nECR_URL=\"111122223333.dkr.ecr.ap-southeast-1.amazonaws.com\"\naws ecr get-login-password --region ap-southeast-1 | docker login --username AWS --password-stdin \"$ECR_URL\"\ndocker tag myapp:1.0 \"${ECR_URL}/backend-api:1.0\"\ndocker push \"${ECR_URL}/backend-api:1.0\"\n```",
+      "explanationMd": "Mật khẩu đăng nhập ECR là token tạm thời có hạn 12 giờ, rất phù hợp để chạy tự động trong Jenkins/GitLab CI thông qua IAM Role hoặc Credentials.",
+      "alternativeMd": "Bật tính năng `Immutable tags` và `Scan on push` trên ECR repository.",
+      "extensionMd": "Viết thêm lệnh tạo ECR repository bằng AWS CLI: `aws ecr create-repository --repository-name backend-api`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `aws ecr get-login-password` pipe sang `docker login --username AWS --password-stdin`.",
+        "Đúng định dạng URI `<account>.dkr.ecr.<region>.amazonaws.com/<repo>:<tag>`."
+      ],
+      "verifyMd": "`docker push` hoàn tất không lỗi `no basic auth credentials`.",
+      "pitfallsMd": "Quên tạo sẵn ECR Repository `backend-api` trên AWS trước khi `docker push` (ECR không tự động tạo repo khi push như Docker Hub!)."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Bảo mật Local Registry với htpasswd (Basic Authentication)",
+      "promptMd": "Mặc định `registry:2` cho phép bất kỳ ai truy cập vào cổng 5000 đều push/pull tự do. Hãy viết lệnh tạo file `htpasswd` (bằng image `httpd:2-alpine`) cho user `ciuser` mật khẩu `StrongPass`, chạy `registry:2` bật xác thực `REGISTRY_AUTH=htpasswd`, rồi kiểm chứng `docker push` chưa login bị từ chối và sau khi `docker login` thì push thành công.",
+      "hint1": "Chạy `docker run --rm --entrypoint htpasswd httpd:2-alpine -Bbn ciuser StrongPass > auth/htpasswd`.",
+      "hint2": "Đăng xuất sau khi test bằng `docker logout localhost:5053`.",
+      "solutionMd": "```bash\nmkdir -p auth\ndocker run --rm --entrypoint htpasswd httpd:2-alpine -Bbn ciuser StrongPass > auth/htpasswd\n\ndocker run -d --name auth-reg -p 5053:5000 \\\n  -v \"$(pwd)/auth:/auth:ro\" \\\n  -e REGISTRY_AUTH=htpasswd \\\n  -e REGISTRY_AUTH_HTPASSWD_REALM=\"Registry Realm\" \\\n  -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd \\\n  registry:2\n\ndocker tag alpine:3.20 localhost:5053/sec/alpine:v1\n# Push khi chưa login -> bị từ chối\ndocker push localhost:5053/sec/alpine:v1 || echo \"Blocked without auth as expected\"\n\n# Login và push thành công\necho \"StrongPass\" | docker login localhost:5053 -u ciuser --password-stdin\ndocker push localhost:5053/sec/alpine:v1\n\ndocker logout localhost:5053\ndocker rmi localhost:5053/sec/alpine:v1\ndocker rm -f auth-reg && rm -rf auth\n```",
+      "explanationMd": "Bật Basic Auth (kết hợp TLS ở reverse proxy) là mức bảo vệ tối thiểu cần có khi tự vận hành Docker Registry nội bộ.",
+      "alternativeMd": "Dùng **Sonatype Nexus** hoặc **Harbor** (tích hợp sẵn RBAC, UI, quét lỗ hổng Trivy và Garbage Collection).",
+      "extensionMd": "Tìm hiểu `docker login` lưu thông tin xác thực mã hóa base64 ở đâu (`~/.docker/config.json` hoặc credential helper).",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Tạo file `htpasswd` dùng bcrypt (`-Bbn`).",
+        "Truyền biến `REGISTRY_AUTH`, `REGISTRY_AUTH_HTPASSWD_REALM`, `REGISTRY_AUTH_HTPASSWD_PATH`."
+      ],
+      "verifyMd": "Lần push đầu báo `no basic auth credentials`; lần push sau `docker login` thành công.",
+      "pitfallsMd": "Quên cờ `-B` (bcrypt) khi tạo `htpasswd` (image `registry:2` bắt buộc dùng bcrypt, không nhận MD5)."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Sử dụng Docker Context để quản lý Remote Docker Engine an toàn qua SSH",
+      "promptMd": "Thay vì mở cổng TCP `2375` không mã hóa trên server Docker từ xa (rất nguy hiểm!), hãy viết lệnh sử dụng **`docker context`** kết nối tới Docker Engine trên server `192.168.56.10` (user `deploy`) thông qua giao thức SSH an toàn, chuyển context, kiểm tra `docker ps` từ xa, rồi quay lại context `default`.",
+      "hint1": "Hoặc chạy nhanh 1 lệnh bằng `docker -H ssh://deploy@192.168.56.10 ps`.",
+      "hint2": "Quay về máy local bằng `docker context use default`.",
+      "solutionMd": "```bash\ndocker context create staging-vm --docker \"host=ssh://deploy@192.168.56.10\"\ndocker context ls\ndocker context use staging-vm\ndocker ps\ndocker context use default\n```",
+      "explanationMd": "Dùng `ssh://` tận dụng sẵn SSH Key và mã hóa của SSH, không phải mở thêm port `2375/2376` hay quản lý TLS client certificates phức tạp.",
+      "alternativeMd": "Truyền cờ `--context staging-vm` cho từng lệnh lẻ (`docker --context staging-vm ps`) để không phải chuyển ngữ cảnh toàn cục.",
+      "extensionMd": "Mở port `2375` công khai không TLS là lỗ hổng nghiêm trọng hay bị bot đào coin chiếm quyền root cả server — luôn nhớ tránh xa!",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `docker context create ... --docker \"host=ssh://deploy@192.168.56.10\"`.",
+        "Dùng `docker context use` và quay lại `default`."
+      ],
+      "verifyMd": "`docker context ls` liệt kê `staging-vm` và `default`.",
+      "pitfallsMd": "Quên chuyển về `docker context use default` rồi chạy `docker rm` tưởng trên máy mình nhưng lại xóa nhầm container trên Staging!"
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Lưu & Tải Image Offline dưới dạng file .tar (docker save vs docker load)",
+      "promptMd": "Khi triển khai lên một hệ thống mạng nội bộ cách ly hoàn toàn (Air-gapped, không có Internet và chưa có Private Registry), bạn cần mang image `nginx:1.27-alpine` từ máy có mạng sang máy offline bằng USB/SCP. Hãy viết lệnh đóng gói image thành file `.tar` trên máy nguồn và nạp lại trên máy đích, kèm giải thích ngắn sự khác biệt với `docker export` / `docker import`.",
+      "hint1": "`save`/`load` làm việc với **Image**; `export`/`import` làm việc với **Container**.",
+      "hint2": "Có thể pipe qua `gzip` để giảm dung lượng khi copy.",
+      "solutionMd": "```bash\n# Trên máy có mạng:\ndocker save -o nginx-1.27-alpine.tar nginx:1.27-alpine\n# (Hoặc nén nhỏ hơn: docker save nginx:1.27-alpine | gzip > nginx.tar.gz)\n\n# Chuyển sang máy offline rồi nạp lại:\ndocker load -i nginx-1.27-alpine.tar\ndocker images nginx:1.27-alpine\nrm -f nginx-1.27-alpine.tar\n```\n**Khác biệt:** `docker save/load` thao tác trên **Image** nên giữ nguyên toàn bộ lịch sử layers, `ENV`, `EXPOSE`, `CMD`, `ENTRYPOINT` và tag. Còn `docker export/import` xuất filesystem phẳng của một **Container**, làm mất hết metadata `CMD`/`ENV`.",
+      "explanationMd": "Kỹ năng `save/load` cực kỳ hữu ích khi triển khai phần mềm vào môi trường ngân hàng/quân đội không kết nối Internet.",
+      "alternativeMd": "Dựng một Private Registry nội bộ (`registry:2` hoặc Nexus) trong vùng mạng Air-gapped.",
+      "extensionMd": "Gom nhiều image cùng lúc vào 1 file tar: `docker save -o bundle.tar img1:v1 img2:v2`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `docker save -o ...` và `docker load -i ...`.",
+        "Phân biệt `save/load` (cho Image, giữ nguyên layers/ENV/CMD) vs `export/import` (cho Container filesystem, mất metadata)."
+      ],
+      "verifyMd": "Chạy `docker rmi nginx:1.27-alpine`, rồi `docker load -i nginx-1.27-alpine.tar` thấy image và tag xuất hiện nguyên vẹn.",
+      "pitfallsMd": "Dùng `docker export` rồi khi `docker import` lại không hiểu sao `docker run` báo thiếu `CMD`."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Docker Swarm: Khởi tạo Cluster & Rolling Update Service với --replicas",
+      "promptMd": "Dựa theo `Mumshad slides 115-134`, viết chuỗi lệnh trên Manager Node để: (1) khởi tạo Docker Swarm (`docker swarm init`); (2) tạo một service tên `web-swarm` chạy `nginx:1.27-alpine` với `3` replicas mở cổng `8095:80`; (3) mở rộng lên `5` replicas (`docker service scale`); (4) thực hiện cập nhật phiên bản image mới không gián đoạn (`--update-parallelism 1 --update-delay 5s`).",
+      "hint1": "Nếu máy có nhiều IP, `docker swarm init --advertise-addr <IP>`.",
+      "hint2": "Thoát chế độ swarm sau khi test bằng `docker swarm leave --force`.",
+      "solutionMd": "```bash\ndocker swarm init\ndocker service create --name web-swarm --replicas 3 -p 8095:80 nginx:1.27-alpine\ndocker service ls\ndocker service ps web-swarm\n\n# Scale lên 5 bản sao\ndocker service scale web-swarm=5\n\n# Rolling update từng replica cách nhau 5 giây\ndocker service update --image nginx:1.27-alpine --update-parallelism 1 --update-delay 5s web-swarm\n\n# Dọn dẹp\ndocker service rm web-swarm\ndocker swarm leave --force\n```",
+      "explanationMd": "Docker Swarm cung cấp sẵn cơ chế Routing Mesh (cổng 8095 nhận request trên mọi node), self-healing (tự tạo replica mới nếu 1 task chết) và rolling update tích hợp sẵn trong Docker Engine.",
+      "alternativeMd": "Triển khai từ `compose.yaml` lên Swarm bằng `docker stack deploy -c compose.yaml mystack`.",
+      "extensionMd": "Tìm hiểu vì sao doanh nghiệp lớn chọn **Kubernetes** thay vì Swarm (hệ sinh thái Helm, CRD, Operator, Auto-scaling HPA/VPA phong phú hơn).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đủ `swarm init`, `service create`, `service scale`, `service update`.",
+        "Có thông số rolling update."
+      ],
+      "verifyMd": "`docker service ps web-swarm` liệt kê đủ 5 task đang `Running`.",
+      "pitfallsMd": "Quên `docker swarm leave --force` sau khi test trên laptop nếu không muốn giữ chế độ Swarm."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Dọn dẹp Image cũ trong Private Registry (Garbage Collection)",
+      "promptMd": "Khi bạn xóa tag hoặc ghi đè tag `:latest` trên `registry:2` qua API, các blob dữ liệu layer cũ vẫn nằm trên ổ đĩa chứ không tự mất đi! Hãy trình bày quy trình 2 bước để xóa một image manifest cũ trên `registry:2` và chạy **Garbage Collection** (`registry garbage-collect`) để thu hồi dung lượng đĩa thật sự.",
+      "hint1": "Khi chạy garbage-collect trên Production, nên đặt registry ở chế độ read-only tạm thời để tránh race condition khi có ai đang `docker push`.",
+      "hint2": "Có thể thêm cờ `--dry-run` vào `garbage-collect` để xem trước những blob nào sẽ bị xóa.",
+      "solutionMd": "1. Khởi chạy `registry:2` có bật phép xóa: `-e REGISTRY_STORAGE_DELETE_ENABLED=true`.\n2. Xóa manifest theo digest qua API (`DELETE /v2/<repo>/manifests/<digest>`).\n3. Chạy Garbage Collection bên trong container registry để giải phóng ổ đĩa các blob không còn tham chiếu:\n```bash\ndocker exec my-registry bin/registry garbage-collect /etc/docker/registry/config.yml --delete-untagged\n```",
+      "explanationMd": "Nếu không chạy Garbage Collection (hoặc Cleanup Policy trên Nexus/ECR), dung lượng ổ cứng lưu trữ Docker Registry sẽ tăng không ngừng mỗi ngày theo các bản build CI/CD.",
+      "alternativeMd": "Trên Sonatype Nexus, cấu hình **Cleanup Policy** + Task *Docker - Delete unused manifests and images* + *Admin - Compact blob store* (học ở Ngày 34).",
+      "extensionMd": "Tìm hiểu Lifecycle Policy trên AWS ECR để tự động giữ chỉ 10 image gần nhất.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Bật `REGISTRY_STORAGE_DELETE_ENABLED=true` trên container `registry:2`.",
+        "Chạy `docker exec <reg> bin/registry garbage-collect /etc/docker/registry/config.yml`."
+      ],
+      "verifyMd": "Output `garbage-collect` thống kê số lượng blob và manifest đã đánh dấu xóa, dung lượng volume giảm xuống.",
+      "pitfallsMd": "Tưởng `docker rmi` trên máy client sẽ xóa được image đang nằm trên Private Registry."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi 'http: server gave HTTP response to HTTPS client' khi push lên Nexus/Registry nội bộ",
+      "promptMd": "Trên máy CI Jenkins vừa cài đặt, khi pipeline chạy `docker push 192.168.56.20:8083/myapp:1.0`, Docker báo lỗi:\n```text\nGet \"https://192.168.56.20:8083/v2/\": http: server gave HTTP response to HTTPS client\n```\nHãy giải thích nguyên nhân và cách khắc phục (cả cách dùng `daemon.json` cho mạng nội bộ và cách chuẩn HTTPS cho Production).",
+      "hint1": "Nexus connector cổng `8083` mặc định chạy HTTP thuần.",
+      "hint2": "Kiểm tra lại file `/etc/docker/daemon.json`.",
+      "solutionMd": "**Nguyên nhân:** Docker Engine bắt buộc mọi registry khác `localhost`/`127.0.0.1` phải dùng giao thức HTTPS có chứng chỉ tin cậy. Khi bạn đẩy qua IP `192.168.56.20:8083` chạy HTTP thuần, Docker gọi `https://...` và nhận phản hồi HTTP nên báo lỗi trên.\n\n**Cách khắc phục:**\n- **Cách 1 (Mạng LAN/Lab nội bộ):** Thêm IP:port vào `/etc/docker/daemon.json` trên **mọi máy** có `docker push`/`pull` tới Nexus:\n```json\n{\n  \"insecure-registries\": [\"192.168.56.20:8083\"]\n}\n```\nSau đó `sudo systemctl restart docker`.\n- **Cách 2 (Chuẩn Production):** Đặt Nginx/Traefik có chứng chỉ SSL/TLS (Let's Encrypt hoặc CA nội bộ) đứng trước Nexus để truy cập qua `https://docker.company.com`.",
+      "explanationMd": "Đây là lỗi phổ biến nhất khi tích hợp Docker + Nexus trong bài học `07 - Docker Checklist`.",
+      "alternativeMd": "Nếu dùng chứng chỉ tự ký (self-signed CA), chép file `ca.crt` vào `/etc/docker/certs.d/<domain>:<port>/ca.crt` thay vì bật `insecure-registries`.",
+      "extensionMd": "Kiểm tra lại xem Docker Daemon có nhận `daemon.json` không bằng `docker info`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích Docker Client mặc định ép dùng HTTPS cho mọi địa chỉ khác `localhost`.",
+        "Nêu cách thêm `insecure-registries` + restart Docker, và cách chuẩn dựng Reverse Proxy TLS."
+      ],
+      "verifyMd": "Sau khi cấu hình và restart Docker, `docker login 192.168.56.20:8083` và `docker push` thành công.",
+      "pitfallsMd": "Chỉ cấu hình `daemon.json` trên máy build Jenkins mà quên cấu hình trên các máy server Production (nơi chạy `docker pull`)!"
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Lỗi 'denied: requested access to the resource is denied' khi docker push",
+      "promptMd": "Một học viên build image bằng lệnh `docker build -t my-app:v1 .` rồi gõ `docker push my-app:v1`, Docker báo lỗi:\n```text\nThe push refers to repository [docker.io/library/my-app]\ndenied: requested access to the resource is denied\n```\nHãy giải thích vì sao Docker lại đẩy vào `docker.io/library/` và sửa lại cho đúng.",
+      "hint1": "Chỉ các Official Images (`nginx`, `ubuntu`, `alpine`) mới nằm ở namespace `library/`.",
+      "hint2": "Tên image đẩy lên Docker Hub phải là `<dockerhub-username>/my-app:v1`.",
+      "solutionMd": "**Nguyên nhân:** Tên tag `my-app:v1` không có `<registry>` và không có `<username>/`, nên Docker mặc định hiểu đầy đủ là `docker.io/library/my-app:v1` — vốn là kho Official Images của Docker Hub mà bạn không có quyền ghi (hoặc bạn chưa chạy `docker login`).\n\n**Cách sửa đúng:**\n```bash\ndocker login\ndocker tag my-app:v1 <dockerhub-username>/my-app:v1\ndocker push <dockerhub-username>/my-app:v1\n```",
+      "explanationMd": "Quy tắc đặt tên tag chuẩn `<registry>/<namespace>/<name>:<tag>` quyết định 100% nơi Docker sẽ `push` tới.",
+      "alternativeMd": "Build trực tiếp với tên đầy đủ ngay từ đầu: `docker build -t <username>/my-app:v1 .`.",
+      "extensionMd": "Kiểm tra bạn đang đăng nhập user nào trên Docker Hub bằng `docker info | grep Username`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích do thiếu `<username>` hoặc `<registry-host>` trong tên tag nên Docker hiểu nhầm là repo chính thức `library/` của Docker Hub.",
+        "Viết lệnh `docker login`, `docker tag` đúng chuẩn."
+      ],
+      "verifyMd": "`docker push` hiển thị `Pushed` tới đúng namespace `<username>` hoặc Private Registry của bạn.",
+      "pitfallsMd": "Quên chạy `docker login` trước khi `push` (hoặc token Docker Hub đã hết hạn)."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Chiến lược gắn Tag Image trong CI/CD — Tại sao cấm dùng :latest trên Production?",
+      "promptMd": "Team hiện tại mỗi lần CI build xong đều gắn tag `myapp:latest` và đẩy lên Registry, rồi Production chỉ chạy `docker pull myapp:latest`. Hôm nay bản `:latest` mới bị lỗi nghiêm trọng khiến cả team không biết làm sao rollback về bản chạy ổn hôm qua, và một số node vẫn giữ cache `:latest` cũ không pull bản mới! Hãy giải thích rủi ro của `:latest` và đề xuất chiến lược Tag chuẩn CI/CD.",
+      "hint1": "Tag `:latest` có tính chất **mutable** (bị ghi đè liên tục).",
+      "hint2": "Kết hợp Semantic Version hoặc Git Commit SHA ngắn (`myapp:1.4.2-a1b2c3d`) + bật `Immutable Tags` trên Registry.",
+      "solutionMd": "**3 rủi ro lớn của `:latest` trên Production:**\n1. **Không truy xuất được nguồn gốc:** Nhìn `myapp:latest` trên server không biết đang chạy từ commit Git nào.\n2. **Rollback khó khăn:** Khi bản mới lỗi, bản `:latest` cũ trên Registry đã bị ghi đè mất.\n3. **Lệch phiên bản giữa các node:** Node A kéo `:latest` lúc 9h, Node B auto-scale lúc 10h kéo `:latest` mới → chạy 2 phiên bản khác nhau dưới cùng 1 tên tag!\n\n**Chiến lược Tag chuẩn CI/CD:**\n- Mỗi lần build tạo **tag bất biến (immutable)** gắn với **SemVer + Build/Git SHA**, ví dụ `myapp:1.2.0-8f3a1c` (hoặc `myapp:${BUILD_NUMBER}-${GIT_COMMIT_SHORT}`).\n- Bật tính năng **Tag Immutability** trên ECR/Nexus để không bao giờ ghi đè tag đã phát hành.\n- Khi cần rollback, chỉ cần trỏ Compose/Kubernetes về tag cũ `myapp:1.1.9-4d2e0b`.",
+      "explanationMd": "Sử dụng Immutable Tags kết hợp Git SHA là nền tảng cho Continuous Delivery an toàn và khả năng rollback trong tích tắc.",
+      "alternativeMd": "Gắn đồng thời 2 tag: tag bất biến `:1.2.0-abc` cho deploy thật và `:latest` chỉ để tham khảo ở môi trường dev.",
+      "extensionMd": "Tìm hiểu khái niệm tham chiếu theo **Image Digest** (`@sha256:...`) để đảm bảo tính toàn vẹn tuyệt đối 100%.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Nêu 3 rủi ro của `:latest` (không biết phiên bản đang chạy là commit nào, không rollback dễ dàng, cache lệch giữa các node).",
+        "Đề xuất gắn tag bất biến (`vX.Y.Z`, `git-sha`, `build-number`)."
+      ],
+      "verifyMd": "Mọi container chạy trên Production đều mang tag phiên bản cụ thể trùng khớp với commit Git.",
+      "pitfallsMd": "Dùng tag `:prod` hoặc `:latest` ghi đè đi ghi đè lại trong pipeline."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Module 8: End-to-End Dockerized App + Private Registry + Compose Stack",
+      "promptMd": "Tổng hợp toàn bộ Module 8 (Ngày 27-31): Thực hiện trọn vẹn quy trình sau trên Docker local:\n1. Bật Private Registry `registry:2` trên cổng `5054` (volume `m08_reg`).\n2. Tạo ứng dụng Python HTTP API đơn giản (có endpoint `/health` và `/info`), viết `.dockerignore` và `Dockerfile` Multi-stage chạy dưới **non-root user** + `HEALTHCHECK`.\n3. Build image với tag bất biến `localhost:5054/devops/m08-app:1.0.0` và `docker push` lên Private Registry.\n4. Xóa image vừa build ở local (`docker rmi`) để giả lập deploy sang máy chủ mới.\n5. Viết file `compose.yaml` pull chính image `localhost:5054/devops/m08-app:1.0.0` từ Private Registry, kết hợp một service `redis:7-alpine` (Named Volume) trong cùng network, giới hạn RAM `128m`, mở cổng `8096:8000` và kiểm chứng `curl http://localhost:8096/health`.",
+      "hint1": "Trong `compose.yaml`, service `app` dùng `image: localhost:5054/devops/m08-app:1.0.0` (không dùng `build:`) để Docker tự pull từ registry!",
+      "hint2": "Đặt `mem_limit: 128m` (hoặc `deploy.resources.limits.memory: 128M`).",
+      "solutionMd": "```bash\nmkdir -p m08-final/app && cd m08-final\ndocker run -d --name m08-reg -p 5054:5000 -v m08_reg:/var/lib/registry registry:2\n\ncat <<'EOF' > app/.dockerignore\n.git\n__pycache__\nEOF\n\ncat <<'EOF' > app/app.py\nfrom http.server import HTTPServer, BaseHTTPRequestHandler\nimport json, os\n\nclass H(BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200)\n        self.send_header(\"Content-Type\", \"application/json\")\n        self.end_headers()\n        self.wfile.write(json.dumps({\"path\": self.path, \"status\": \"ok\", \"version\": \"1.0.0\"}).encode())\n\nHTTPServer((\"0.0.0.0\", 8000), H).serve_forever()\nEOF\n\ncat <<'EOF' > app/Dockerfile\nFROM python:3.11-alpine\nRUN adduser -D -H appuser\nWORKDIR /app\nCOPY app.py .\nUSER appuser\nEXPOSE 8000\nHEALTHCHECK --interval=10s --timeout=3s --retries=3 \\\n  CMD python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\" || exit 1\nCMD [\"python\", \"app.py\"]\nEOF\n\ndocker build -t localhost:5054/devops/m08-app:1.0.0 ./app\ndocker push localhost:5054/devops/m08-app:1.0.0\ndocker rmi localhost:5054/devops/m08-app:1.0.0\n\ncat <<'EOF' > compose.yaml\nservices:\n  redis:\n    image: redis:7-alpine\n    volumes:\n      - m08_redis:/data\n  app:\n    image: localhost:5054/devops/m08-app:1.0.0\n    ports:\n      - \"8096:8000\"\n    mem_limit: 128m\n    depends_on:\n      - redis\nvolumes:\n  m08_redis:\nEOF\n\ndocker compose up -d\nsleep 4\ndocker compose ps\ncurl -s http://localhost:8096/health\n\n# Dọn dẹp\ndocker compose down -v\ndocker rmi localhost:5054/devops/m08-app:1.0.0\ndocker rm -f m08-reg && docker volume rm m08_reg\n```",
+      "explanationMd": "Mini-project tái hiện trọn vẹn vòng đời container hiện đại: Build an toàn → Đẩy lên Private Registry với tag bất biến → Pull & Triển khai trên hạ tầng đích qua Docker Compose.",
+      "alternativeMd": "Thay `registry:2` bằng **Sonatype Nexus** Docker Hosted Repo (sẽ thực hành cài Nexus ở Module 9).",
+      "extensionMd": "Kiểm tra `whoami` bên trong container `app` là `appuser`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Đủ Private Registry, Multi-stage non-root Dockerfile, Immutable tag push, `docker rmi` kiểm chứng pull từ registry, và `compose.yaml` chạy thành công.",
+        "Dọn sạch tài nguyên sau khi kiểm chứng."
+      ],
+      "verifyMd": "`curl -s http://localhost:8096/health` trả về `{\"path\": \"/health\", \"status\": \"ok\", \"version\": \"1.0.0\"}`.",
+      "pitfallsMd": "Quên xóa image local (`docker rmi`) trước `docker compose up` khiến không kiểm chứng được bước kéo từ Private Registry."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Immutable Artifacts & Tagging — Đừng bao giờ tin tưởng :latest",
+      "scenarioMd": "Mọi bản build đều đẩy đè lên `:latest` khiến đội vận hành không biết server đang chạy commit nào và không thể rollback.",
+      "reflectionMd": "Vì sao nguyên tắc Immutable Image Tag lại sống còn trong CI/CD?",
+      "suggestedAnswerMd": "Mỗi bản build phải có mã định danh duy nhất không đổi (`1.2.3-gitsha`). Nhờ vậy bạn luôn biết chính xác phiên bản code trên từng môi trường, đảm bảo Staging và Production chạy cùng một binary đã test, và rollback tức thì bằng cách đổi số tag."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Bảo mật chuỗi cung ứng Container (Registry & Scan)",
+      "scenarioMd": "Bạn lấy ngẫu nhiên một image từ người lạ trên Docker Hub về chạy trên server công ty.",
+      "reflectionMd": "Rủi ro của việc dùng image không rõ nguồn gốc và giải pháp kiểm soát bằng Private Registry là gì?",
+      "suggestedAnswerMd": "Image không rõ nguồn gốc có thể chứa mã độc đào coin hoặc backdoor. Doanh nghiệp luôn dùng Official/Verified base image, scan CVE bằng Trivy/ECR, rồi lưu bản image đã duyệt vào **Private Registry** nội bộ (Nexus, ECR, Harbor) có xác thực và phân quyền."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Biết giới hạn của Single-Host Docker & Thời điểm chuyển sang Kubernetes",
+      "scenarioMd": "Docker Compose rất tuyệt trên 1 máy chủ, nhưng khi hệ thống cần chạy trên 10 máy chủ với Auto-healing, Auto-scaling và Zero-downtime Rolling Update giữa các máy, Compose không còn đáp ứng được.",
+      "reflectionMd": "Container Orchestrator (Swarm / Kubernetes) giải quyết khoảng trống nào so với Docker Compose?",
+      "suggestedAnswerMd": "Orchestrator quản lý cả cụm nhiều node như một khối thống nhất: tự lập lịch đặt container vào máy còn trống RAM/CPU, tự khởi động lại ở máy khác nếu 1 node sập, tự cân bằng tải dịch vụ và cập nhật cuốn chiếu không gián đoạn."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Image Docker chính thức nhẹ nhất dùng để dựng một Private Docker Registry cục bộ nhanh chóng trên cổng `5000` là gì?",
+      "payload": {
+        "options": [
+          "docker/hub:latest",
+          "registry:2",
+          "nginx:registry",
+          "etcd:2"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`registry:2` là Docker Distribution registry chính thức lắng nghe mặc định ở cổng `5000`.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Nếu muốn đẩy image `my-api:1.0` lên Private Registry tại `nexus.lab.local:8083` dưới repo `backend`, bạn phải chạy `docker tag` như thế nào?",
+      "payload": {
+        "options": [
+          "docker tag my-api:1.0 backend/my-api:1.0",
+          "docker tag my-api:1.0 nexus.lab.local:8083/backend/my-api:1.0",
+          "docker tag nexus.lab.local:8083 my-api:1.0",
+          "docker push my-api:1.0 --registry nexus.lab.local:8083"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Định dạng tag đầy đủ là `<registry-host>:<port>/<namespace>/<image>:<tag>`.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Khi cấu hình Sonatype Nexus làm Private Docker Registry chạy HTTP ở `10.0.0.20:8083`, để Docker client không báo lỗi `http: server gave HTTP response to HTTPS client`, cần thêm cấu hình nào vào `/etc/docker/daemon.json`?",
+      "payload": {
+        "options": [
+          "\"allow-http\": [\"10.0.0.20:8083\"]",
+          "\"insecure-registries\": [\"10.0.0.20:8083\"]",
+          "\"disable-tls\": true",
+          "\"nexus-port\": 8083"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Tham số chuẩn trong `/etc/docker/daemon.json` là `\"insecure-registries\": [\"...\"]`.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Đúng hay Sai: Trên AWS ECR, bạn có thể chạy thẳng `docker push` một image với tên repository hoàn toàn mới mà không cần tạo Repository đó trên ECR trước.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Khác với Docker Hub, AWS ECR bắt buộc phải tạo sẵn Repository (`aws ecr create-repository` hoặc qua Terraform/Console) trước khi `docker push`.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Để đăng nhập Docker vào AWS ECR an toàn bằng AWS CLI v2 (không lộ mật khẩu trên dòng lệnh `ps`), ta dùng: `aws ecr get-login-password --region ap-southeast-1 | docker login --username AWS --______ <ecr-url>`.",
+      "payload": {
+        "acceptedAnswers": [
+          "password-stdin"
+        ]
+      },
+      "explanationMd": "Cờ `--password-stdin` đọc mật khẩu từ pipe `stdin` thay vì truyền qua đối số `-p`.",
+      "type": "fill",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Sự khác biệt giữa `docker save` và `docker export` là gì?",
+      "payload": {
+        "options": [
+          "`docker save` xuất **Image** (giữ nguyên layers, ENV, CMD, ENTRYPOINT); `docker export` xuất filesystem phẳng của một **Container** (mất metadata)",
+          "`docker export` giữ nguyên nhiều layer hơn `docker save`",
+          "Hai lệnh giống hệt nhau",
+          "`docker save` chỉ dùng cho Windows"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Để mang Image sang môi trường offline dùng `docker save` + `docker load`.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Chọn TẤT CẢ các lý do vì sao KHÔNG NÊN dùng tag `:latest` để triển khai lên Production:",
+      "payload": {
+        "options": [
+          "Tag `:latest` bị ghi đè liên tục nên khó biết chính xác commit/phiên bản nào đang chạy",
+          "Rất khó rollback về bản ổn định trước đó khi bản mới lỗi",
+          "Các node khác nhau có thể cache phiên bản `:latest` khác nhau cùng lúc",
+          "Docker không cho phép push tag `:latest` lên ECR"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Luôn dùng tag bất biến (Immutable tag như SemVer + Git SHA) cho môi trường Production.",
+      "type": "multi",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Cách nào sau đây AN TOÀN NHẤT để điều khiển một Docker Engine đang chạy trên Linux server từ xa?",
+      "payload": {
+        "options": [
+          "Mở cổng TCP 2375 không TLS cho mọi IP",
+          "Dùng SSH context (`docker context create ... --docker \"host=ssh://user@server\"`)",
+          "Tắt firewall trên server",
+          "Chia sẻ file `/var/run/docker.sock` qua HTTP"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Dùng `ssh://` vừa được mã hóa hoàn toàn vừa tận dụng xác thực SSH Key sẵn có.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Ghép mỗi lệnh Docker Swarm với đúng chức năng:",
+      "payload": {
+        "pairs": {
+          "docker swarm init": "Khởi tạo cụm Swarm và biến node hiện tại thành Manager",
+          "docker swarm join": "Gắn thêm Worker/Manager node vào cụm Swarm",
+          "docker service create --replicas 3": "Triển khai dịch vụ duy trì 3 bản sao container trên cụm",
+          "docker stack deploy": "Triển khai toàn bộ ứng dụng nhiều service từ Compose file lên Swarm"
+        }
+      },
+      "explanationMd": "Các lệnh cốt lõi của Docker Swarm trong tài liệu Mumshad.",
+      "type": "match",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Sắp xếp đúng thứ tự đẩy một Docker Image vừa build cục bộ lên Private Registry `localhost:5050` và chạy lại trên máy khác:",
+      "payload": {
+        "items": [
+          "docker push localhost:5050/app:1.0.0",
+          "docker tag app:1.0.0 localhost:5050/app:1.0.0",
+          "docker login localhost:5050 (nếu registry có bật xác thực)",
+          "docker pull localhost:5050/app:1.0.0 (trên máy đích)"
+        ],
+        "correctOrder": [
+          "docker login localhost:5050 (nếu registry có bật xác thực)",
+          "docker tag app:1.0.0 localhost:5050/app:1.0.0",
+          "docker push localhost:5050/app:1.0.0",
+          "docker pull localhost:5050/app:1.0.0 (trên máy đích)"
+        ]
+      },
+      "explanationMd": "Login → Tag theo địa chỉ Registry → Push → Pull trên máy đích.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Đúng hay Sai: Trong Sonatype Nexus, để Docker client đăng nhập và push/pull được vào Docker Hosted Repository, bạn cần kích hoạt **Docker Bearer Token Realm** trong phần Realms của Nexus.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng (theo `07 - Docker Checklist`). Thiếu Docker Bearer Token Realm sẽ khiến `docker login` hoặc `docker pull/push` bị lỗi xác thực.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Trên `registry:2`, sau khi xóa tag/manifest cũ qua HTTP API, bước nào thực sự giải phóng dung lượng các layer blob không còn được tham chiếu trên ổ cứng?",
+      "payload": {
+        "options": [
+          "Chạy `docker rmi` trên máy laptop",
+          "Chạy `registry garbage-collect` trên container registry",
+          "Restart lại trình duyệt",
+          "Chạy `docker ps -a`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`bin/registry garbage-collect` quét và xóa các blob mồ côi khỏi storage của registry.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Để kiểm tra danh sách các repository đang có trên Private Registry `localhost:5050` bằng HTTP API, endpoint đúng là gì?",
+      "payload": {
+        "options": [
+          "GET /api/images",
+          "GET /v2/_catalog",
+          "GET /v1/repos",
+          "GET /registry/list"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Docker Registry HTTP API v2 cung cấp endpoint `/v2/_catalog` và `/v2/<name>/tags/list`.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Khi tạo file `htpasswd` để bảo mật `registry:2`, tại sao phải truyền cờ `-B` (ví dụ `htpasswd -Bbn user pass`)?",
+      "payload": {
+        "options": [
+          "Để mã hóa mật khẩu bằng thuật toán **bcrypt** mà `registry:2` yêu cầu",
+          "Để lưu mật khẩu dạng plain-text",
+          "Để tạo 2 user cùng lúc",
+          "Để nén file htpasswd"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`registry:2` chỉ hỗ trợ hàm băm **bcrypt** (`-B`) cho `htpasswd`.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Trong Docker Registry HTTP API v2, endpoint liệt kê toàn bộ các tag của image `devops/app` là `/v2/devops/app/______/list`.",
+      "payload": {
+        "acceptedAnswers": [
+          "tags"
+        ]
+      },
+      "explanationMd": "`/v2/<repository>/tags/list` trả về JSON danh sách các tag của repository đó.",
+      "type": "fill",
+      "level": "remember"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "Định dạng Docker Image Tag đầy đủ",
+      "back": "<registry-host>:<port>/<namespace>/<image>:<tag> (bỏ qua registry mặc định là docker.io)."
+    },
+    {
+      "front": "Nexus Docker Repo Checklist",
+      "back": "Tạo Docker (hosted) repo -> mở connector port (8083) -> bật Docker Bearer Token Realm -> cấu hình insecure-registries nếu dùng HTTP."
+    },
+    {
+      "front": "AWS ECR Login CLI",
+      "back": "aws ecr get-login-password --region <r> | docker login --username AWS --password-stdin <account>.dkr.ecr.<r>.amazonaws.com"
+    },
+    {
+      "front": "docker save/load vs export/import",
+      "back": "save/load dùng cho Image (giữ nguyên layers, ENV, CMD); export/import dùng cho Container filesystem (mất metadata)."
+    },
+    {
+      "front": "Tại sao tránh :latest trên Production?",
+      "back": "Dễ bị ghi đè, không rõ commit nguồn, khó rollback, các node có thể cache khác bản; hãy dùng Immutable Tag (SemVer + Git SHA)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Làm thế nào để đẩy và kéo Docker Image từ Private Registry (Nexus hoặc AWS ECR) trong quy trình CI/CD?",
+      "sampleAnswer": "Với AWS ECR: CI runner dùng IAM Role gọi `aws ecr get-login-password | docker login --username AWS --password-stdin <ecr-uri>`, gắn tag theo ECR URI + immutable tag (`${BUILD}-${GIT_SHA}`) và `docker push`. Với Nexus: cấu hình Docker Hosted Repo (port 8083), bật Docker Bearer Token Realm, đăng nhập bằng Credentials của CI và `docker push`."
+    },
+    {
+      "question": "Vì sao không nên dùng tag `:latest` để deploy Production?",
+      "sampleAnswer": "`:latest` là mutable tag — mỗi lần push mới sẽ ghi đè bản cũ. Điều này khiến bạn không biết container đang chạy commit nào, không rollback nhanh được và các server khác nhau có thể kéo nhầm phiên bản khác nhau. Production nên dùng tag bất biến (như `v1.4.2-a1b2c3d`)."
+    },
+    {
+      "question": "Cách bạn di chuyển một Docker Image sang máy chủ hoàn toàn không có Internet (Air-gapped)?",
+      "sampleAnswer": "Trên máy có mạng chạy `docker save -o app-v1.tar my-app:1.0` (có thể nén `.tar.gz`), copy file sang máy offline qua kênh truyền nội bộ, rồi chạy `docker load -i app-v1.tar` để nạp nguyên vẹn image cùng các layer và metadata (`CMD`, `ENV`)."
+    }
+  ],
+  "resources": [
+    {
+      "title": "Lesson 6: Docker Registries, Engine & Swarm (Mumshad slides 91-134)",
+      "sourcePath": "Lesson 6. Docker/Docker+for+Beginners-Mumshad+Mannambeth.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "NEW Checklists: 07 - Docker Checklist (Nexus & ECR)",
+      "sourcePath": "NEW handouts + checklists/07 -Docker Checklist.pdf",
+      "resourceType": "pdf"
+    }
+  ]
+}

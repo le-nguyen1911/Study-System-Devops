@@ -1,0 +1,528 @@
+{
+  "dayNumber": 49,
+  "moduleCode": "M12",
+  "title": "Ôn tập & Kiểm tra tổng hợp Tuần 7 (AWS CLI & Kubernetes Core + EKS)",
+  "type": "review",
+  "week": 7,
+  "durationMinutes": 240,
+  "objectives": [
+    "Hệ thống hóa toàn bộ kiến thức Tuần 7: AWS CLI (Ngày 43) và Kubernetes Core + Amazon EKS (Ngày 44–48)",
+    "Thành thạo chẩn đoán lỗi K8s thực tế (`Pending`, `ImagePullBackOff`, `CrashLoopBackOff`, `CreateContainerConfigError`, `Endpoints: <none>`)",
+    "Tự đánh giá qua bộ 8 bài tập tổng hợp và 18 câu trắc nghiệm Tuần 7"
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 43–48 (Tuần 7)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Ngày ôn tập Tuần 7 thực hành trên Minikube/local YAML và kiểm tra cú pháp AWS CLI `--dry-run`. Nếu có bật EKS thật để ôn tập, nhớ chạy `eksctl delete cluster` sau khi xong.",
+  "theoryMd": "## Tổng kết kiến thức Tuần 7 (Ngày 43–48)\n\n1. **AWS CLI (Ngày 43):** `aws sts get-caller-identity`, `--profile` / `AWS_PROFILE`, `--filters` (server-side) vs `--query` JMESPath (client-side), `--output text`, `--dry-run`, `aws ec2 wait`.\n2. **Kubernetes Core (Ngày 44):** Control Plane (`apiserver`, `etcd`, `scheduler`, `controller-manager`) vs Worker Node (`kubelet`, `kube-proxy`, `containerd`), Pod vs ReplicaSet vs Deployment (Rolling Update & Rollback), `resources.requests/limits`.\n3. **Networking & Config (Ngày 45):** Namespace & FQDN (`<svc>.<ns>.svc.cluster.local`), `ClusterIP`/`NodePort`/`LoadBalancer`/`Headless`, Ingress (Layer 7 routing), ConfigMap & Secret (Base64).\n4. **Storage & Packaging (Ngày 46):** `PV`/`PVC`/`StorageClass` (`RWO` vs `RWX`, `Retain` vs `Delete`, `WaitForFirstConsumer`), `StatefulSet` (`pod-0`, `volumeClaimTemplates`, Headless Service), Helm Charts & Helmfile.\n5. **Security & Production (Ngày 47):** `imagePullSecrets`, Operators/CRDs, RBAC (`ServiceAccount`, `Role`, `ClusterRole`, `RoleBinding`, `kubectl auth can-i`), `startupProbe`/`readinessProbe`/`livenessProbe`, `securityContext` non-root, `NetworkPolicy`, `HPA`.\n6. **Kubernetes trên AWS (Ngày 48):** ECS vs Fargate vs EKS, `eksctl`, `aws eks update-kubeconfig`, EKS Access Entries, IRSA (OIDC), Jenkins CD (`helm upgrade --install --atomic`) và quản lý chi phí EKS ($0.10/h Control Plane).",
+  "walkthroughMd": "## Bảng tra cứu nhanh Debug Kubernetes (Troubleshooting Matrix)\n\n| Triệu chứng (`kubectl get pods/svc`) | Lệnh kiểm tra đầu tiên | Nguyên nhân phổ biến |\n|---|---|---|\n| Pod `Pending` | `kubectl describe pod <p>` | Thiếu CPU/RAM, PVC chưa `Bound`, node taint/affinity, EKS hết IP VPC CNI |\n| Pod `ImagePullBackOff` | `kubectl describe pod <p>` | Sai tên/tag image, thiếu `imagePullSecrets`, EKS Node thiếu quyền ECR |\n| Pod `CrashLoopBackOff` | `kubectl logs <p> --previous` | Lỗi app/CMD thoát ngay, `OOMKilled` (137), `livenessProbe` fail quá sớm |\n| Pod `CreateContainerConfigError` | `kubectl describe pod <p>` | Thiếu ConfigMap/Secret hoặc sai tên key / sai namespace |\n| Service `Endpoints: <none>` | `kubectl describe svc <s>` | `selector` không khớp Pod labels hoặc Pod fail `readinessProbe` |",
+  "summaryMd": "- Tuần 7 hoàn thiện năng lực điều phối container từ **Minikube/K8s chuẩn** đến **Amazon EKS** tích hợp **AWS CLI & Jenkins CD**.\n- Chuẩn bị nền tảng vững chắc để tuần sau tự động hóa tạo toàn bộ hạ tầng AWS + EKS bằng **Terraform (M13)**.",
+  "nextDayNoteMd": "Tuần sau (Ngày 50) chúng ta bước sang **Module 13: Infrastructure as Code với Terraform** — bắt đầu từ Terraform Core, State, Providers, Resources vs Data Sources.",
+  "lab": {
+    "title": "Lab Tổng hợp Tuần 7: Triển khai & Kiểm toán Stack Microservice chuẩn Production trên Minikube",
+    "objectiveMd": "Ghép nối toàn bộ kiến thức M12 trong một bài lab tổng hợp: Namespace, RBAC ServiceAccount, ConfigMap/Secret, Deployment (Probes + SecurityContext + Resources), ClusterIP Service, Ingress và kiểm tra bằng `kubectl auth can-i`.",
+    "requirementsMd": "1. Tạo namespace `week7-review` và ServiceAccount `app-sa` kèm Role chỉ đọc `configmaps`.\n2. Tạo ConfigMap `app-cfg` (`APP_ENV=staging`) và Deployment `review-api` (`nginxinc/nginx-unprivileged:1.27-alpine`, `replicas: 2`, port `8080`, gắn `app-sa`, `runAsNonRoot: true`, `readinessProbe`, `resources`).\n3. Expose qua ClusterIP Service `review-api-svc` và kiểm tra `kubectl get endpoints` + `kubectl auth can-i`.",
+    "verifyMd": "- `kubectl get deploy review-api -n week7-review` đạt `2/2`.\n- `kubectl get endpoints review-api-svc -n week7-review` có đủ 2 IP Pod.\n- `kubectl auth can-i get configmaps --as=system:serviceaccount:week7-review:app-sa -n week7-review` trả về `yes`.",
+    "solutionMd": "```yaml\n# week7-review-all.yaml\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: week7-review\n---\napiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: app-sa\n  namespace: week7-review\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: read-cm\n  namespace: week7-review\nrules:\n  - apiGroups: [\"\"]\n    resources: [\"configmaps\"]\n    verbs: [\"get\", \"list\"]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: app-sa-read-cm\n  namespace: week7-review\nsubjects:\n  - kind: ServiceAccount\n    name: app-sa\n    namespace: week7-review\nroleRef:\n  kind: Role\n  name: read-cm\n  apiGroup: rbac.authorization.k8s.io\n---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: app-cfg\n  namespace: week7-review\ndata:\n  APP_ENV: staging\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: review-api\n  namespace: week7-review\nspec:\n  replicas: 2\n  selector:\n    matchLabels: { app: review-api }\n  template:\n    metadata:\n      labels: { app: review-api }\n    spec:\n      serviceAccountName: app-sa\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 101\n      containers:\n        - name: nginx\n          image: nginxinc/nginx-unprivileged:1.27-alpine\n          ports: [{ containerPort: 8080 }]\n          envFrom:\n            - configMapRef: { name: app-cfg }\n          resources:\n            requests: { cpu: \"50m\", memory: \"64Mi\" }\n            limits: { cpu: \"150m\", memory: \"128Mi\" }\n          readinessProbe:\n            httpGet: { path: /, port: 8080 }\n            periodSeconds: 5\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: review-api-svc\n  namespace: week7-review\nspec:\n  selector: { app: review-api }\n  ports: [{ port: 80, targetPort: 8080 }]\n```",
+    "isVerified": false
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Tổng hợp AWS CLI: Trích xuất EKS/EC2 bằng JMESPath & Kết nối EKS",
+      "promptMd": "Viết chuỗi lệnh AWS CLI để: (1) liệt kê danh sách tên các cụm EKS hiện có ở `ap-southeast-1` dạng text, (2) cập nhật kubeconfig cho cụm tên `staging-eks`, (3) kiểm tra danh sách EC2 thuộc node group đó có tag `eks:cluster-name=staging-eks` và in ra `[InstanceId, PrivateIpAddress]`.",
+      "criteria": [
+        "Dùng `aws eks list-clusters`, `aws eks update-kubeconfig`, và `aws ec2 describe-instances` với `--filters` + `--query`."
+      ],
+      "hint1": "`aws eks list-clusters --query 'clusters[]' --output text`.",
+      "hint2": "EKS tự gắn tag `eks:cluster-name` lên mọi EC2 trong Managed Node Group.",
+      "solutionMd": "```bash\naws eks list-clusters --region ap-southeast-1 --query 'clusters[]' --output text\naws eks update-kubeconfig --region ap-southeast-1 --name staging-eks\naws ec2 describe-instances --region ap-southeast-1 \\\n  --filters \"Name=tag:eks:cluster-name,Values=staging-eks\" \"Name=instance-state-name,Values=running\" \\\n  --query 'Reservations[].Instances[].[InstanceId, PrivateIpAddress]' --output table\n```",
+      "explanationMd": "Kết hợp AWS CLI (Ngày 43) và EKS (Ngày 48) giúp kiểm tra nhanh cả tầng K8s lẫn tầng EC2 bên dưới.",
+      "verifyMd": "In ra danh sách cluster và bảng InstanceId + PrivateIP.",
+      "pitfallsMd": "Quên `--region ap-southeast-1` khi chạy trên máy đang cấu hình default region khác.",
+      "alternativeMd": "Dùng `eksctl get nodegroup --cluster staging-eks`.",
+      "extensionMd": "Kiểm tra `kubectl get nodes -o wide` để đối chiếu PrivateIP với output của `aws ec2 describe-instances`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Tổng hợp K8s Core: Rolling Update & Rollback không downtime",
+      "promptMd": "Cho Deployment `web` chạy `nginx:1.26-alpine` với `replicas: 4`. Viết cấu hình `strategy` trong YAML để đảm bảo luôn có ít nhất `4` Pod chạy sẵn sàng trong lúc nâng cấp (`maxUnavailable: 0`, `maxSurge: 1`), sau đó viết lệnh cập nhật lên `nginx:1.27-alpine` và rollback nếu lỗi.",
+      "criteria": [
+        "Khai báo đúng `spec.strategy.rollingUpdate`.",
+        "Dùng `kubectl set image`, `kubectl rollout status`, `kubectl rollout undo`."
+      ],
+      "hint1": "`maxUnavailable: 0` đảm bảo không tắt Pod cũ nào trước khi Pod mới Ready.",
+      "hint2": "`maxSurge: 1` cho phép tạo tối đa 1 Pod mới vượt số replicas mục tiêu trong lúc rollout.",
+      "solutionMd": "```yaml\nspec:\n  replicas: 4\n  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n      maxUnavailable: 0\n      maxSurge: 1\n```\n```bash\nkubectl set image deployment/web nginx=nginx:1.27-alpine\nkubectl rollout status deployment/web\nkubectl rollout undo deployment/web\n```",
+      "explanationMd": "Kết hợp `maxUnavailable: 0` + `readinessProbe` chuẩn giúp đạt Zero-Downtime Deployment thực sự trên Kubernetes.",
+      "verifyMd": "`kubectl describe deploy web` hiển thị `RollingUpdateStrategy: 0 max unavailable, 1 max surge`.",
+      "pitfallsMd": "Đặt `maxUnavailable: 0` nhưng lại thiếu `readinessProbe` — K8s coi Pod mới Ready ngay lập tức và tắt Pod cũ dù app chưa kịp khởi động!",
+      "alternativeMd": "Dùng Argo Rollouts nếu cần chiến lược Canary hoặc Blue/Green nâng cao.",
+      "extensionMd": "Thử `kubectl rollout pause` và `kubectl rollout resume`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "medium",
+      "title": "Tổng hợp Storage & Helm: Tạo Helm Chart có PVC và StorageClass tùy chọn",
+      "promptMd": "Trong Helm Chart `./charts/db-app`, làm thế nào để trong `templates/pvc.yaml` chỉ thêm dòng `storageClassName: {{ .Values.persistence.storageClass }}` NẾU người dùng có truyền giá trị `persistence.storageClass` (khác rỗng), còn nếu không truyền thì bỏ qua để dùng StorageClass mặc định của cluster? Viết đoạn template Go chuẩn.",
+      "criteria": [
+        "Dùng khối `{{- if .Values.persistence.storageClass }}`."
+      ],
+      "hint1": "Đặt `{{- if .Values.persistence.storageClass }}` ngay bên trong `spec:` của PVC.",
+      "hint2": "Dùng `| quote` hoặc in trực tiếp tên StorageClass.",
+      "solutionMd": "```yaml\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: {{ .Release.Name }}-data\nspec:\n  accessModes:\n    - ReadWriteOnce\n  {{- if .Values.persistence.storageClass }}\n  storageClassName: {{ .Values.persistence.storageClass | quote }}\n  {{- end }}\n  resources:\n    requests:\n      storage: {{ .Values.persistence.size | default \"1Gi\" }}\n```",
+      "explanationMd": "Kỹ thuật này giúp cùng một Helm Chart chạy được cả trên Minikube (dùng StorageClass mặc định `standard`) lẫn AWS EKS (truyền `--set persistence.storageClass=gp3`).",
+      "verifyMd": "`helm template db ./charts/db-app` không in `storageClassName`, còn truyền `--set persistence.storageClass=gp3` sẽ in ra `storageClassName: \"gp3\"`.",
+      "pitfallsMd": "Viết `storageClassName: \"\"` (chuỗi rỗng) — trong K8s chuỗi rỗng `\"\"` có nghĩa là **tắt Dynamic Provisioning**, hoàn toàn khác với việc không khai báo trường này!",
+      "alternativeMd": "Dùng `{{- with .Values.persistence.storageClass }}` kết hợp `{{ . }}`.",
+      "extensionMd": "Áp dụng tương tự cho `imagePullSecrets` chỉ render khi `.Values.imagePullSecrets` không rỗng.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Tổng hợp RBAC & IRSA: Phân biệt quyền trong Kubernetes và quyền trên AWS",
+      "promptMd": "Một Pod ứng dụng chạy trên Amazon EKS cần đồng thời 2 quyền:\n1. Liệt kê các ConfigMap trong namespace `orders` của Kubernetes.\n2. Đọc file từ AWS S3 bucket `orders-invoices`.\nHãy chỉ rõ cần tạo những đối tượng gì cho từng yêu cầu (không dùng Access Key tĩnh và không dùng `cluster-admin`).",
+      "criteria": [
+        "Yêu cầu 1 dùng K8s RBAC (`ServiceAccount` + `Role` + `RoleBinding`).",
+        "Yêu cầu 2 dùng **IRSA** (IAM Role gắn OIDC Trust Policy liên kết với chính `ServiceAccount` đó)."
+      ],
+      "hint1": "Cùng một `ServiceAccount` `orders-sa` có thể vừa được gắn K8s `RoleBinding`, vừa có annotation `eks.amazonaws.com/role-arn` cho IRSA!",
+      "hint2": "K8s RBAC quản lý quyền gọi `kube-apiserver`; AWS IAM (IRSA) quản lý quyền gọi AWS API (S3).",
+      "solutionMd": "- **Chung:** Tạo 1 `ServiceAccount` tên `orders-sa` trong namespace `orders` và gắn `serviceAccountName: orders-sa` vào Pod.\n- **Cho yêu cầu 1 (Quyền trong K8s):** Tạo `Role` trong namespace `orders` với `resources: [\"configmaps\"], verbs: [\"get\", \"list\"]` và `RoleBinding` nối với `orders-sa`.\n- **Cho yêu cầu 2 (Quyền AWS S3):** Tạo IAM Role có policy `s3:GetObject` trên `arn:aws:s3:::orders-invoices/*` với OIDC Trust Policy cho `system:serviceaccount:orders:orders-sa`, rồi gắn annotation `eks.amazonaws.com/role-arn` lên `orders-sa` (hoặc dùng `eksctl create iamserviceaccount`).",
+      "explanationMd": "Tách bạch rõ 2 mặt phẳng phân quyền (Kubernetes Control Plane vs AWS Cloud API) thông qua một danh tính chung là `ServiceAccount`.",
+      "verifyMd": "`kubectl auth can-i list configmaps --as=system:serviceaccount:orders:orders-sa -n orders` trả về `yes`; trong Pod có biến `AWS_ROLE_ARN`.",
+      "pitfallsMd": "Nhầm lẫn gắn quyền S3 vào K8s `Role` (K8s RBAC không biết gì về S3!).",
+      "alternativeMd": "Dùng **EKS Pod Identity** thay cho OIDC IRSA cho yêu cầu 2.",
+      "extensionMd": "Viết `kubectl describe sa orders-sa -n orders` để kiểm tra annotation IRSA.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "debug",
+      "title": "Debug tổng hợp: Ingress trả về `503 Service Temporarily Unavailable` hoặc `502 Bad Gateway`",
+      "promptMd": "Người dùng truy cập `https://api.shop.local/orders` qua NGINX Ingress thì nhận lỗi `503 Service Temporarily Unavailable` (lúc khác lại nhận `502 Bad Gateway`). Hãy giải thích nguyên nhân đặc trưng của `503` vs `502` từ NGINX Ingress Controller và các lệnh `kubectl` để tìm ra lỗi.",
+      "criteria": [
+        "Phân biệt đúng `503` (Service không có Endpoints khỏe) vs `502` (kết nối tới Pod bị lỗi/sai port/app crash).",
+        "Nêu đúng lệnh kiểm tra (`get endpoints`, `describe svc`, `logs` ingress & pod)."
+      ],
+      "hint1": "NGINX Ingress kết nối thẳng tới Pod IPs trong **Endpoints** của Service!",
+      "hint2": "Nếu `Endpoints` trống `<none>` → NGINX trả `503`. Nếu `Endpoints` có IP nhưng Pod từ chối port hoặc ngắt kết nối → `502`.",
+      "solutionMd": "- **`503 Service Temporarily Unavailable`:** Service `orders-svc` **không có bất kỳ Pod nào Ready trong Endpoints** (do sai `selector`, tất cả Pod đang `CrashLoopBackOff`, hoặc tất cả Pod đang fail `readinessProbe`, hoặc Ingress viết sai tên Service).\n  - *Kiểm tra:* `kubectl get endpoints orders-svc -n <ns>` và `kubectl get pods`.\n- **`502 Bad Gateway`:** NGINX tìm thấy IP Pod trong Endpoints nhưng **không kết nối được hoặc Pod đóng kết nối bất thường** (thường do `targetPort` trỏ sai port, app chỉ lắng nghe `127.0.0.1` thay vì `0.0.0.0`, hoặc app crash giữa lúc xử lý request / TLS backend mismatch).\n  - *Kiểm tra:* `kubectl describe svc orders-svc`, `kubectl logs <pod>`, và `kubectl logs -n ingress-nginx deploy/ingress-nginx-controller`.",
+      "explanationMd": "Phân biệt `503` (no upstream endpoints) và `502` (upstream connection refused/reset) giúp định vị ngay lỗi ở Ingress/Service hay ở trong Container.",
+      "verifyMd": "`kubectl get endpoints orders-svc` có IP:Port khớp đúng cổng container đang listen `0.0.0.0`.",
+      "pitfallsMd": "Cứ thấy lỗi Ingress là xóa Ingress tạo lại mà không kiểm tra `kubectl get endpoints`.",
+      "alternativeMd": "Test trực tiếp Service nội bộ bằng `kubectl run curl --rm -it --image=curlimages/curl -- curl -i http://orders-svc/orders` để loại trừ tầng Ingress.",
+      "extensionMd": "Kiểm tra thêm trường `pathType: Prefix` vs `rewrite-target` nếu app trả `404 Not Found`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "debug",
+      "title": "Debug tổng hợp: StatefulSet `pg-1` không lên được vì PVC kẹt `Pending`",
+      "promptMd": "Cụm StatefulSet PostgreSQL có `replicas: 2` (`pg-0`, `pg-1`) trên AWS EKS. `pg-0` chạy `Running` bình thường, nhưng `pg-1` mãi không được tạo (thậm chí không thấy Pod `pg-1` hoặc `pg-1` kẹt `Pending`). Chạy `kubectl get pvc` thấy `data-pg-0` là `Bound`, còn `data-pg-1` là `Pending`. Tại sao `pg-1` chưa lên và cách xử lý?",
+      "criteria": [
+        "Giải thích cơ chế tuần tự của StatefulSet (`pg-0` phải Ready, rồi mới tạo `pg-1`).",
+        "Giải thích nguyên nhân PVC `data-pg-1` kẹt `Pending` (EBS CSI, quota, hoặc hết node/AZ)."
+      ],
+      "hint1": "StatefulSet tạo `pg-1` sau khi `pg-0` Ready; ở đây `pg-0` đã Ready nhưng PVC `data-pg-1` bị `Pending`.",
+      "hint2": "Chạy `kubectl describe pvc data-pg-1` để xem Event của CSI provisioner.",
+      "solutionMd": "**Nguyên nhân:** StatefulSet chỉ khởi chạy `pg-1` sau khi `pg-0` Ready, và Pod `pg-1` không thể chạy nếu PVC `data-pg-1` chưa `Bound` (hoặc đang chờ Node với `WaitForFirstConsumer`). PVC `data-pg-1` bị `Pending` thường do:\n1. Với `WaitForFirstConsumer`: Pod `pg-1` bị `Pending` do **Node hết CPU/RAM/IP** nên Scheduler không chọn được Node → PVC cũng chờ `Pending` theo!\n2. Hết hạn mức tạo EBS volume trên AWS hoặc lỗi EBS CSI Driver IAM Role.\n\n**Cách kiểm tra & sửa:**\nChạy song song `kubectl describe pod pg-1` và `kubectl describe pvc data-pg-1`. Nếu Pod `pg-1` báo `Insufficient cpu/memory`, hãy scale thêm Worker Node cho EKS Node Group.",
+      "explanationMd": "Khi dùng `WaitForFirstConsumer`, lỗi thiếu tài nguyên Node trên Pod sẽ làm PVC cũng hiển thị `Pending` — phải kiểm tra `describe pod` trước!",
+      "verifyMd": "Sau khi thêm Node hoặc sửa CSI, `data-pg-1` chuyển `Bound` và `pg-1` chuyển `1/1 Running`.",
+      "pitfallsMd": "Thấy `data-pg-1` `Pending` liền xóa StorageClass tạo lại (vô ích nếu nguyên nhân gốc là thiếu Node để schedule `pg-1`).",
+      "alternativeMd": "Kiểm tra `kubectl get events --sort-by='.lastTimestamp'` để thấy bức tranh toàn cảnh lỗi trong namespace.",
+      "extensionMd": "Kiểm tra `podManagementPolicy: OrderedReady` vs `Parallel` trong StatefulSet.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "scenario",
+      "title": "Tình huống tổng hợp: Lập kế hoạch chuyển đổi Monolith trên EC2 sang Microservices trên EKS",
+      "promptMd": "Một công ty đang chạy hệ thống trên 2 EC2 (theo mô hình M11) và muốn chuyển dần lên Amazon EKS (M12). Hãy đề xuất lộ trình 4 bước chuyển đổi an toàn (không 'đập đi xây lại' một lần gây downtime lớn), tận dụng các công cụ đã học (Docker, ECR, Helm, Ingress, RDS, Jenkins).",
+      "criteria": [
+        "Lộ trình theo từng bước (phased migration).",
+        "Giữ Database an toàn (RDS ngoài EKS), đóng gói Helm, chạy song song/cắt traffic qua Load Balancer/DNS."
+      ],
+      "hint1": "Không nên dồn cả Database vào StatefulSet EKS ngay trong đợt đầu chuyển đổi.",
+      "hint2": "Dùng Strangler Fig Pattern: tách từng module/service lên EKS trước, giữ kết nối tới RDS chung.",
+      "solutionMd": "**Lộ trình 4 bước an toàn:**\n1. **Chuẩn hóa Container & ECR (M08/M11):** Đảm bảo app đã đóng gói Docker chuẩn 12-factor (đọc config qua env, log ra stdout/stderr, có `/health` endpoint) và đẩy lên AWS ECR.\n2. **Dựng EKS & Hạ tầng nền (M12):** Tạo EKS trong cùng VPC (hoặc peering) với AWS RDS hiện tại; cài Ingress Controller, metrics-server, EBS CSI Driver; tách Namespace `staging` và `prod`.\n3. **Đóng gói Helm Chart & Pipeline Jenkins CD (M10/M12):** Viết Helm Chart có `resources`, `probes`, `securityContext`, `HPA`; cập nhật `Jenkinsfile` dùng `helm upgrade --install --atomic`.\n4. **Chuyển traffic dần (Canary/Weighted DNS):** Cho 1–2 service không chứa state (stateless) chạy trên EKS trỏ về RDS qua Security Group; dùng Route53 Weighted Routing chuyển 10% → 50% → 100% traffic sang Ingress EKS trước khi tắt EC2 cũ.",
+      "explanationMd": "Di cư từng bước (incremental migration) và giữ nguyên tầng Database ổn định trên RDS giúp giảm tối đa rủi ro gián đoạn kinh doanh.",
+      "verifyMd": "Cả hệ thống mới (EKS) và cũ (EC2) có thể chạy song song trong giai đoạn chuyển giao để rollback DNS ngay nếu có sự cố.",
+      "pitfallsMd": "Cố gắng chuyển đồng thời cả App lẫn Database từ EC2/RDS vào trong StatefulSet EKS trong một đêm bảo trì.",
+      "alternativeMd": "Dùng **Terraform** (học ở M13) để quản lý toàn bộ VPC + RDS + EKS đồng bộ ngay từ bước 2.",
+      "extensionMd": "Thiết lập Prometheus & Grafana (học ở M14) trước bước 4 để theo dõi latency và error rate khi chuyển traffic.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "project",
+      "title": "Mini-Project Tuần 7: Script kiểm tra sức khỏe Cluster & Tài nguyên trước khi Deploy",
+      "promptMd": "Viết một script Bash `k8s_preflight.sh` chạy trước bước deploy trong Jenkins CD: nhận tham số `$1` là `namespace` (mặc định `default`), kiểm tra: (1) `kubectl cluster-info` kết nối được không, (2) tất cả các Node đều có trạng thái `Ready`, (3) kiểm tra có Pod nào đang ở trạng thái lỗi (`CrashLoopBackOff`, `ImagePullBackOff`, `ErrImagePull`, `CreateContainerConfigError`) trong namespace đó không, (4) in tóm tắt và thoát `0` nếu ổn hoặc `1` nếu Node chưa Ready.",
+      "criteria": [
+        "Kiểm tra kết nối cluster và trạng thái tất cả Node.",
+        "Lọc Pod lỗi trong namespace đích bằng `kubectl get pods`.",
+        "Trả exit code chính xác."
+      ],
+      "hint1": "Lấy trạng thái Ready của Node bằng `kubectl get nodes --no-headers | awk '{print $2}' | grep -v '^Ready$'`.",
+      "hint2": "Dùng `kubectl get pods -n \"$NS\" --no-headers | grep -E 'CrashLoopBackOff|ImagePullBackOff|ErrImagePull|CreateContainerConfigError' || true`.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nNS=\"${1:-default}\"\necho \"=== K8s Pre-flight Check (Namespace: $NS) ===\"\n\nif ! kubectl cluster-info >/dev/null 2>&1; then\n  echo \"ERROR: Khong ket noi duoc toi Kubernetes API Server!\"\n  exit 1\nfi\n\nNOT_READY=$(kubectl get nodes --no-headers | awk '$2 !~ /^Ready/ {print $1}')\nif [ -n \"$NOT_READY\" ]; then\n  echo \"ERROR: Co Worker Node chua Ready: $NOT_READY\"\n  exit 1\nfi\necho \"Nodes: ALL READY\"\n\nBAD_PODS=$(kubectl get pods -n \"$NS\" --no-headers 2>/dev/null | grep -E 'CrashLoopBackOff|ImagePullBackOff|ErrImagePull|CreateContainerConfigError' || true)\nif [ -n \"$BAD_PODS\" ]; then\n  echo \"WARNING: Phat hien Pod dang loi trong namespace $NS:\"\n  echo \"$BAD_PODS\"\nelse\n  echo \"Pods in $NS: CLEAN\"\nfi\n```",
+      "explanationMd": "Pre-flight check giúp phát hiện cluster đang có sự cố node trước khi Jenkins thực hiện rollout phiên bản mới.",
+      "verifyMd": "Chạy `bash -n k8s_preflight.sh` không lỗi; chạy thử trên Minikube in `Nodes: ALL READY`.",
+      "pitfallsMd": "Quên `|| true` sau `grep` khi không có Pod lỗi (vì `grep` trả về exit code `1` khi không tìm thấy dòng nào, kết hợp `set -e` sẽ làm script thoát nhầm!).",
+      "alternativeMd": "Dùng `--jsonpath` thay cho `awk` để parse trạng thái Node chính xác hơn.",
+      "extensionMd": "Thêm bước kiểm tra `kubectl auth can-i create deployments -n \"$NS\"` để xác nhận CI bot có đủ quyền deploy.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Sau Tuần 7 (AWS CLI + Kubernetes + EKS), bạn nhận ra điểm yếu lớn nhất nếu chỉ tạo VPC, EC2, EKS bằng thao tác tay trên Console hoặc `aws` CLI rời rạc là gì?",
+      "suggestedAnswerMd": "Thao tác tay và Bash script `aws` CLI mang tính **imperative** — rất khó theo dõi hạ tầng hiện tại khác gì so với lúc đầu (drift), khó nhân bản chính xác cụm Staging giống hệt Production, và dễ sót tài nguyên khi xóa. Đó chính là lý do Tuần 8 chúng ta học **Terraform (Infrastructure as Code)**."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi vận hành Kubernetes ở Production, tại sao kỹ năng **Observability & Troubleshooting** (đọc Events, Logs, Endpoints, RBAC) quan trọng ngang bằng kỹ năng viết YAML?",
+      "suggestedAnswerMd": "Viết YAML hay cài Helm chỉ chiếm ~20% thời gian; 80% thời gian thực tế của kỹ sư DevOps/SRE là chẩn đoán nhanh khi hệ thống gặp sự cố (`503`, `CrashLoopBackOff`, `Pending`, `OOMKilled`) để khôi phục dịch vụ trong thời gian ngắn nhất (giảm MTTR)."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong kiến trúc Kubernetes, thành phần duy nhất giao tiếp trực tiếp với cơ sở dữ liệu `etcd` là thành phần nào?",
+      "payload": {
+        "options": ["kubelet", "kube-scheduler", "kube-apiserver", "kube-proxy"],
+        "correctIndex": 2
+      },
+      "explanationMd": "Mọi thành phần (`scheduler`, `controller-manager`, `kubelet`, `kubectl`) đều phải đi qua `kube-apiserver`; chỉ `kube-apiserver` đọc/ghi trực tiếp `etcd`.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Lệnh `aws ec2 describe-instances` sử dụng cờ nào để trích xuất dữ liệu JSON phía client bằng JMESPath?",
+      "payload": {
+        "options": ["--filters", "--query", "--extract", "--jq"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`--filters` lọc ở phía server AWS; `--query` lọc/biến đổi JSON ở phía client bằng JMESPath.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Khi dùng `envsubst '$APP_IMAGE' < deploy.yaml`, việc đặt tên biến trong dấu nháy đơn là để Bash không tự thay thế `$APP_IMAGE` thành giá trị trước khi truyền cho `envsubst`.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Nếu dùng nháy kép `\"$APP_IMAGE\"`, Bash sẽ mở rộng biến thành chuỗi giá trị khiến `envsubst` không nhận diện được tên biến cần thay.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Để thực hiện Rolling Update cho Deployment mà KHÔNG bao giờ giảm số lượng Pod khả dụng xuống dưới mức `replicas` hiện tại, bạn cấu hình `rollingUpdate` như thế nào?",
+      "payload": {
+        "options": [
+          "maxUnavailable: 1, maxSurge: 0",
+          "maxUnavailable: 0, maxSurge: 1",
+          "maxUnavailable: 50%, maxSurge: 0",
+          "type: Recreate"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`maxUnavailable: 0` giữ nguyên 100% Pod cũ cho tới khi Pod mới (`maxSurge: 1`) vượt qua `readinessProbe`.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Pod ở namespace `web` muốn kết nối tới Service `redis` ở namespace `cache` port `6379`. Địa chỉ DNS chuẩn trong cluster là gì?",
+      "payload": {
+        "options": [
+          "redis:6379",
+          "redis.cache.svc.cluster.local:6379",
+          "cache.redis.cluster.local:6379",
+          "redis.web.svc.cluster.local:6379"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Cú pháp DNS liên namespace là `<service>.<namespace>.svc.cluster.local`.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "NGINX Ingress trả về lỗi `503 Service Temporarily Unavailable`. Nguyên nhân khả dĩ nhất là gì?",
+      "payload": {
+        "options": [
+          "Service backend không có Pod nào Ready trong `Endpoints` (hoặc sai tên Service trong Ingress)",
+          "Chứng chỉ TLS bị hết hạn",
+          "Worker Node thiếu ổ cứng",
+          "ConfigMap bị sai chính tả"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Khi Service có `Endpoints: <none>`, NGINX Ingress không có upstream Pod nào để chuyển request nên trả `503`.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Loại Kubernetes Service nào có `clusterIP: None` và được dùng bắt buộc cùng với `StatefulSet`?",
+      "payload": {
+        "options": ["NodePort", "LoadBalancer", "Headless Service", "ExternalName"],
+        "correctIndex": 2
+      },
+      "explanationMd": "Headless Service (`clusterIP: None`) trả thẳng DNS record tới từng Pod (`pod-0.svc`, `pod-1.svc`).",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `StorageClass`, vì sao nên đặt `reclaimPolicy: Retain` cho các PVC chứa dữ liệu Database quan trọng?",
+      "payload": {
+        "options": [
+          "Để tăng tốc độ đọc/ghi IOPS",
+          "Để giữ lại PV và ổ đĩa vật lý (EBS) nếu người dùng vô tình chạy `kubectl delete pvc`",
+          "Để nhiều Pod cùng ghi vào 1 ổ EBS",
+          "Để miễn phí dung lượng EBS"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`Retain` bảo vệ dữ liệu trên ổ đĩa vật lý khi PVC bị xóa nhầm.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trong Helm, cờ giúp `helm upgrade --install` tự động rollback về phiên bản trước nếu quá trình triển khai bị lỗi hoặc hết thời gian chờ là `--______`.",
+      "payload": {
+        "acceptedAnswers": ["atomic"]
+      },
+      "explanationMd": "`--atomic` tự động rollback nếu upgrade thất bại (và tự động gỡ bỏ nếu install lần đầu thất bại), tránh trạng thái kẹt `pending-upgrade`.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Một Pod Java khởi động mất 45s bị `kubelet` restart liên tục mỗi 30s với thông báo `Liveness probe failed: connection refused`. Cách sửa chuẩn nhất là gì?",
+      "payload": {
+        "options": [
+          "Xóa bỏ `livenessProbe`",
+          "Thêm `startupProbe` để cho app đủ thời gian khởi động trước khi `livenessProbe` bắt đầu kiểm tra",
+          "Tăng RAM lên 16GB",
+          "Đổi `ClusterIP` thành `NodePort`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`startupProbe` tạm hoãn `livenessProbe` và `readinessProbe` cho tới khi app boot xong.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Sự khác biệt giữa `readinessProbe` fail và `livenessProbe` fail là gì?",
+      "payload": {
+        "options": [
+          "`readinessProbe` fail sẽ rút Pod khỏi Service Endpoints; `livenessProbe` fail sẽ khiến kubelet restart container",
+          "`livenessProbe` fail chỉ rút Pod khỏi Service; `readinessProbe` fail sẽ xóa Deployment",
+          "Cả hai đều restart container ngay lập tức",
+          "Không có sự khác biệt"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Readiness điều khiển lưu lượng Service; Liveness điều khiển việc khởi động lại container.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những thành phần nào tham gia vào mô hình phân quyền RBAC trong Kubernetes?",
+      "payload": {
+        "options": ["Role / ClusterRole", "RoleBinding / ClusterRoleBinding", "ServiceAccount", "IngressClass"],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "`IngressClass` thuộc cấu hình Ingress Networking, không thuộc RBAC.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để kiểm tra xem ServiceAccount `jenkins` trong namespace `prod` có quyền `create deployments` hay không, ta chạy lệnh nào?",
+      "payload": {
+        "options": [
+          "kubectl auth can-i create deployments --as=system:serviceaccount:prod:jenkins -n prod",
+          "kubectl rbac check jenkins create deployments",
+          "kubectl describe role jenkins -n prod",
+          "kubectl get sa jenkins --permissions"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`kubectl auth can-i ... --as=system:serviceaccount:<ns>:<sa>` kiểm tra chính xác quyền RBAC.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Tính năng **IRSA (IAM Roles for Service Accounts)** trên Amazon EKS dùng để làm gì?",
+      "payload": {
+        "options": [
+          "Tự động tạo Ingress HTTPS",
+          "Cấp quyền AWS IAM (ví dụ truy cập S3/DynamoDB) tới riêng từng Kubernetes ServiceAccount qua OIDC",
+          "Thay thế hoàn toàn AWS VPC",
+          "Giảm giá EKS Control Plane xuống $0"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "IRSA tuân thủ Least Privilege ở cấp Pod thay vì gắn quyền rộng lên EC2 Worker Node Role.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Trên cụm EKS dùng node `t3.small`, CPU/RAM mới dùng 30% nhưng Pod mới báo `Pending` (`Too many pods` / hết IP). Nguyên nhân là gì?",
+      "payload": {
+        "options": [
+          "AWS VPC CNI cấp 1 IP VPC thật cho mỗi Pod và `t3.small` bị giới hạn số lượng ENI/IP (~11 Pods/node)",
+          "EKS chỉ cho chạy tối đa 5 Pods mỗi namespace",
+          "Helm bị lỗi version",
+          "Thiếu `imagePullSecrets`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Cần nâng instance type lớn hơn hoặc bật Prefix Delegation cho AWS VPC CNI.",
+      "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Lệnh AWS CLI nào cập nhật file `~/.kube/config` để `kubectl` làm việc với cụm Amazon EKS tên `my-eks`?",
+      "payload": {
+        "options": [
+          "aws eks update-kubeconfig --region <region> --name my-eks",
+          "aws eks connect --cluster my-eks",
+          "eksctl config use my-eks",
+          "kubectl config set-eks my-eks"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`aws eks update-kubeconfig` cấu hình endpoint và IAM token authenticator cho `kubectl`.",
+      "error": null
+    },
+    {
+      "orderIndex": 17,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự chẩn đoán khi một Pod mới tạo bị kẹt và Service không truy cập được:",
+      "payload": {
+        "items": [
+          "Nếu Pod `Running` nhưng Service không vào được, chạy `kubectl get endpoints <svc>`",
+          "Chạy `kubectl get pods` để xem trạng thái (`Pending`, `ImagePullBackOff`, `CrashLoopBackOff`)",
+          "Nếu `CrashLoopBackOff`, chạy `kubectl logs <pod> --previous`",
+          "Nếu `Pending` hoặc `ImagePullBackOff`, chạy `kubectl describe pod <pod>` xem `Events`"
+        ],
+        "correctOrder": [
+          "Chạy `kubectl get pods` để xem trạng thái (`Pending`, `ImagePullBackOff`, `CrashLoopBackOff`)",
+          "Nếu `Pending` hoặc `ImagePullBackOff`, chạy `kubectl describe pod <pod>` xem `Events`",
+          "Nếu `CrashLoopBackOff`, chạy `kubectl logs <pod> --previous`",
+          "Nếu Pod `Running` nhưng Service không vào được, chạy `kubectl get endpoints <svc>`"
+        ]
+      },
+      "explanationMd": "Quy trình triage chuẩn giúp khoanh vùng lỗi K8s chỉ trong vài phút.",
+      "error": null
+    },
+    {
+      "orderIndex": 18,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi công cụ/đối tượng Tuần 7 với chức năng đúng của nó:",
+      "payload": {
+        "pairs": {
+          "eksctl": "CLI khởi tạo và xóa cụm Amazon EKS nhanh chóng",
+          "Helmfile": "Quản lý và đồng bộ nhiều Helm releases trong 1 file YAML",
+          "NetworkPolicy": "Kiểm soát luồng mạng Ingress/Egress giữa các Pod",
+          "StatefulSet": "Quản lý ứng dụng có trạng thái với tên Pod và PVC cố định"
+        }
+      },
+      "explanationMd": "4 công cụ và khái niệm trọng tâm của Tuần 7.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "5 bước kiểm tra nhanh khi debug Kubernetes Pod & Service?",
+      "backMd": "1. `kubectl get pods` (xem status)\n2. `Pending`/`ImagePullBackOff` → `kubectl describe pod`\n3. `CrashLoopBackOff` → `kubectl logs --previous`\n4. Service không vào được → `kubectl get endpoints`\n5. Thiếu quyền → `kubectl auth can-i`"
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Phân biệt `maxUnavailable: 0` và `maxSurge: 1` trong RollingUpdate?",
+      "backMd": "`maxUnavailable: 0`: không tắt Pod cũ nào trước khi Pod mới Ready.\n`maxSurge: 1`: cho phép tạo tối đa 1 Pod mới vượt số `replicas` trong lúc cập nhật."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Khi nào chọn **AWS Fargate** trên EKS/ECS?",
+      "backMd": "Khi muốn chạy container serverless không cần quản trị/vá lỗi EC2 Worker Nodes, hoặc cho các batch job chạy ngắn không đều."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Thứ tự xóa tài nguyên EKS tránh bị kẹt VPC/ELB?",
+      "backMd": "1. `kubectl delete ingress` & `kubectl delete svc` (`LoadBalancer`) & `pvc`\n2. `eksctl delete cluster --wait`\n3. Kiểm tra lại EC2 Console (ELB, NAT Gateway, EBS)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Một Service trên Kubernetes đột ngột trả về `503` qua Ingress trong khi deployment vẫn tồn tại. Bạn điều tra theo thứ tự nào?",
+      "answerMd": "1. `kubectl get ingress` kiểm tra host/path và tên service backend.\n2. `kubectl get endpoints <svc>` xem có IP Pod nào không. Nếu `<none>`, kiểm tra `selector` của Service so với `labels` của Pod và kiểm tra `kubectl get pods`.\n3. Nếu Pod đang `Running` nhưng `0/1 Ready`, chạy `kubectl describe pod` xem `readinessProbe` fail vì lý do gì.\n4. Kiểm tra logs của `ingress-nginx-controller`."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Tại sao trong thực tế người ta thường kết hợp **Terraform** (quản lý VPC + EKS) với **Helm/Helmfile** (quản lý ứng dụng trên K8s) thay vì dùng một công cụ làm tất cả?",
+      "answerMd": "**Terraform** (M13) vượt trội trong quản lý hạ tầng Cloud có state lâu dài (VPC, Subnets, IAM, RDS, EKS Control Plane/NodeGroup). **Helm/Helmfile** (M12) vượt trội trong đóng gói, templating và rollback ứng dụng trên Kubernetes. Tách ranh giới rõ ràng giữa Infra Layer (Terraform) và App/Workload Layer (Helm/GitOps) giúp hệ thống dễ bảo trì và ít rủi ro xung đột state."
+    }
+  ],
+  "resources": [
+    {
+      "title": "10 - Kubernetes Handout & Checklist",
+      "sourcePath": "NEW handouts + checklists/10 - Kubernetes Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "11 - K8s on AWS Handout & Checklist",
+      "sourcePath": "NEW handouts + checklists/11 - K8s on AWS Handout.pdf",
+      "resourceType": "handout"
+    }
+  ]
+}

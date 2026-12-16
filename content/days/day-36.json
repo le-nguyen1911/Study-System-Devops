@@ -1,0 +1,580 @@
+{
+  "dayNumber": 36,
+  "moduleCode": "M10",
+  "title": "Jenkins Architecture, Cài đặt (Docker & OS), Docker-in-Jenkins & Freestyle Jobs",
+  "type": "learn",
+  "week": 6,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hiểu vai trò của Jenkins trong tự động hóa CI/CD ('release early and often'), kiến trúc Controller–Agent và phân quyền Jenkins Admin vs Jenkins User.",
+    "Cài đặt Jenkins bằng Docker (`jenkins/jenkins:lts` với volume `jenkins_home`, lấy `initialAdminPassword`) hoặc trực tiếp trên Linux OS.",
+    "Cấu hình Build Tools trong Jenkins (Maven/JDK qua Global Tool Configuration hoặc cài đặt trong container) và thiết lập **Docker-in-Jenkins** (mount `/var/run/docker.sock`, cấp quyền, cấu hình `daemon.json` cho Nexus).",
+    "Tạo và chạy **Freestyle Job** kết nối Git, chạy build/test và hiểu giới hạn của Freestyle so với Pipeline as Code."
+  ],
+  "prerequisites": [
+    "Hoàn thành Module 8-9: Docker, Docker Compose, Build Tools (Maven/Gradle/npm) và Sonatype Nexus."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Jenkins Architecture & Vai trò Admin vs User\n**Jenkins** là máy chủ tự động hóa CI/CD mã nguồn mở phổ biến nhất (viết bằng Java), hỗ trợ hàng nghìn plugin kết nối Git, Maven, Gradle, Docker, Kubernetes, Ansible, Terraform.\n\n```mermaid\nflowchart LR\n    Git[\"Git Repo (GitHub / GitLab)\"] -->|\"Webhook / Poll\"| JC[\"Jenkins Controller\\n(Web UI :8080, Lịch trình, Credentials)\"]\n    JC -->|\"Điều phối job\"| JA1[\"Agent / Docker Container\\n(Maven / Node / Docker CLI)\"]\n    JA1 -->|\"Push Artifact / Image\"| NX[\"Nexus / ECR\"]\n```\n\n- **Jenkins Admin:** Cài đặt Jenkins, nâng cấp/quản lý Plugins, cấu hình Global Tools (JDK, Maven, Node), quản lý Credentials hệ thống và phân quyền Users.\n- **Jenkins User (Developer/DevOps):** Tạo và chạy Jobs/Pipelines, xem console output và kết quả test.\n\n---\n\n## 2. Hai cách cài đặt Jenkins (`08 - Jenkins Handout` & `Checklist`)\n### Cách 1: Chạy bằng Docker (Khuyên dùng cho lab & container hóa)\n```bash\ndocker volume create jenkins_home\ndocker run -d --name jenkins \\\n  -p 8080:8080 -p 50000:50000 \\\n  -v jenkins_home:/var/jenkins_home \\\n  jenkins/jenkins:lts-jdk17\n\n# Lấy mật khẩu mở khóa lần đầu:\ndocker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword\n```\n- Cổng **`8080`**: Web UI & REST API.\n- Cổng **`50000`**: kết nối JNLP inbound tới Jenkins Agents.\n\n### Cách 2: Cài trực tiếp trên Linux OS (Ubuntu / RHEL)\n- Cài Java (JDK 17), thêm repo chính thức `pkg.jenkins.io`, cài `jenkins`, mở port `8080` trên firewall (`ufw`/`firewall-cmd`), quản lý bằng `systemctl enable --now jenkins`.\n\n---\n\n## 3. Docker-in-Jenkins (Build Docker Image từ bên trong Jenkins Container)\nKhi Jenkins chạy trong container và cần chạy lệnh `docker build` / `docker push`, có 2 việc bắt buộc:\n1. **Mount Docker Socket & Binary** (mô hình *Docker-out-of-Docker* — chia sẻ Docker Daemon của máy Host, an toàn và nhanh hơn Docker-in-Docker lồng nhau):\n```bash\ndocker run -d --name jenkins \\\n  -p 8080:8080 -p 50000:50000 \\\n  -v jenkins_home:/var/jenkins_home \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -v $(which docker):/usr/bin/docker \\\n  jenkins/jenkins:lts-jdk17\n```\n2. **Cấp quyền cho user `jenkins` truy cập `/var/run/docker.sock`:** `docker exec -u root jenkins chmod 666 /var/run/docker.sock` (hoặc thêm user `jenkins` vào đúng GID của group `docker` trên host — chuẩn Production hơn!).\n3. Nếu đẩy lên Nexus HTTP nội bộ (`192.168.56.20:8083`), cấu hình `insecure-registries` trong `/etc/docker/daemon.json` trên **máy Host**.\n\n---\n\n## 4. Freestyle Jobs vs Pipeline\n- **Freestyle Job:** Cấu hình toàn bộ bằng giao diện click chuột (Source Code Management → Build Triggers → Build Steps → Post-build Actions).\n- **Nhược điểm Freestyle:** Không lưu được cấu hình dưới dạng code trong Git (khó review, khó nhân bản cho 20 microservice), không hỗ trợ luồng rẽ nhánh/song song phức tạp → Đó là lý do **Pipeline as Code (`Jenkinsfile`)** ra đời (Ngày 37).",
+  "walkthroughMd": "## Walkthrough: Khởi chạy Jenkins Container với Docker Socket & Lấy Initial Password\n\n### Bước 1: Tạo volume và khởi chạy Jenkins LTS\n```bash\ndocker volume create jenkins_home\ndocker run -d --name jenkins-lab \\\n  -p 8089:8080 -p 50000:50000 \\\n  -v jenkins_home:/var/jenkins_home \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  jenkins/jenkins:lts-jdk17\n```\n*(Lưu ý: Dùng cổng `8089` nếu `8080` đã có dịch vụ khác chiếm).*\n\n### Bước 2: Theo dõi log khởi động và lấy mật khẩu Admin ban đầu\n```bash\nsleep 20\ndocker logs --tail 25 jenkins-lab\ndocker exec jenkins-lab cat /var/jenkins_home/secrets/initialAdminPassword\n```\n\n### Bước 3: Kiểm tra quyền Docker bên trong Jenkins (nếu mount docker binary hoặc cài `docker-ce-cli`)\n```bash\ndocker exec -u root jenkins-lab ls -l /var/run/docker.sock\n```\n\n### Bước 4: Dọn dẹp sau khi thử nghiệm (hoặc giữ lại để học tiếp Ngày 37-39)\n```bash\n# docker rm -f jenkins-lab && docker volume rm jenkins_home\n```",
+  "summaryMd": "## Tóm tắt Ngày 36\n- **Jenkins:** Máy chủ CI/CD Controller–Agent; cổng UI `8080`, cổng Agent `50000`, dữ liệu nằm ở `/var/jenkins_home`.\n- **Docker-in-Jenkins:** Mount `/var/run/docker.sock` + cài Docker CLI trong Jenkins container + cấp quyền socket để Jenkins build/push Docker image trực tiếp trên Host Daemon.\n- **Freestyle Job:** Dễ làm quen qua UI nhưng khó bảo trì ở quy mô lớn — làm nền để chuyển sang `Jenkinsfile` (Ngày 37).",
+  "nextDayNoteMd": "Ngày mai (Ngày 37) chúng ta sẽ học **Pipeline as Code (`Jenkinsfile`)** — viết quy trình CI/CD bằng Groovy Declarative Syntax với `stages`, `post`, `when`, `environment`, `parameters` và `input`.",
+  "lab": {
+    "title": "Lab Chính: Dựng Jenkins LTS với Docker Socket & Tạo Custom Jenkins Image có Docker CLI",
+    "requirementsMd": "- Docker Engine đã cài đặt.",
+    "problemMd": "1. Tạo `Dockerfile` kế thừa `jenkins/jenkins:lts-jdk17`, chuyển sang `USER root`, cài `docker.io` (hoặc `docker-ce-cli`) + `curl` + `jq`, rồi chuyển lại `USER jenkins`.\n2. Build image `my-jenkins:lts`.\n3. Khởi chạy container `jenkins-dood` map cổng `8089:8080`, mount volume `jenkins_lab_home:/var/jenkins_home` và `-v /var/run/docker.sock:/var/run/docker.sock`.\n4. Cấp quyền truy cập socket và chạy `docker exec jenkins-dood docker ps` để xác nhận Jenkins điều khiển được Docker Engine.",
+    "solutionMd": "```bash\nmkdir -p lab36-jenkins && cd lab36-jenkins\ncat <<'EOF' > Dockerfile\nFROM jenkins/jenkins:lts-jdk17\nUSER root\nRUN apt-get update && \\\n    apt-get install -y --no-install-recommends docker.io jq && \\\n    rm -rf /var/lib/apt/lists/*\nUSER jenkins\nEOF\n\ndocker build -t my-jenkins:lts .\ndocker volume create jenkins_lab_home\ndocker run -d --name jenkins-dood \\\n  -p 8089:8080 -p 50000:50000 \\\n  -v jenkins_lab_home:/var/jenkins_home \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  my-jenkins:lts\n\nsleep 15\ndocker exec -u root jenkins-dood chmod 666 /var/run/docker.sock\ndocker exec jenkins-dood docker version\ndocker exec jenkins-dood cat /var/jenkins_home/secrets/initialAdminPassword\n\n# Dọn dẹp nếu không giữ lab:\n# docker rm -f jenkins-dood && docker volume rm jenkins_lab_home && docker rmi my-jenkins:lts\n```",
+    "isVerified": false,
+    "objectiveMd": "Xây dựng một `Dockerfile` tùy biến từ `jenkins/jenkins:lts-jdk17` cài sẵn `docker-ce-cli` (hoặc `docker.io`) để tránh lỗi thiếu binary khi mount `/var/run/docker.sock`, khởi chạy và kiểm chứng Jenkins chạy được `docker version` bên trong.",
+    "verifyMd": "- `docker exec jenkins-dood cat /var/jenkins_home/secrets/initialAdminPassword` trả về chuỗi 32 ký tự.\n- `docker exec jenkins-dood docker version` hiển thị cả Client và Server Engine."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Khởi chạy Jenkins Docker với Persistent Volume và lấy Initial Password",
+      "promptMd": "Viết lệnh Docker tạo Named Volume `jenkins_data`, chạy `jenkins/jenkins:lts-jdk17` ở cổng `8082:8080` và `50000:50000`, và lấy mật khẩu đăng nhập Admin ban đầu.",
+      "hint1": "Đợi 10-20 giây sau `docker run` để file `initialAdminPassword` được sinh ra.",
+      "hint2": "Nếu muốn chạy Jenkins nền ổn định, thêm `--restart=unless-stopped`.",
+      "solutionMd": "```bash\ndocker volume create jenkins_data\ndocker run -d --name jenkins-ex1 -p 8082:8080 -p 50000:50000 -v jenkins_data:/var/jenkins_home jenkins/jenkins:lts-jdk17\nsleep 15\ndocker exec jenkins-ex1 cat /var/jenkins_home/secrets/initialAdminPassword\n```",
+      "explanationMd": "Mọi cấu hình Job, Plugins, Credentials và lịch sử build của Jenkins đều nằm trong `/var/jenkins_home`; gắn Named Volume giúp nâng cấp image Jenkins mà không mất dữ liệu.",
+      "alternativeMd": "Đọc mật khẩu trực tiếp từ `docker logs jenkins-ex1`.",
+      "extensionMd": "Kiểm tra kích thước volume sau khi cài plugin mặc định.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Mount `-v jenkins_data:/var/jenkins_home`.",
+        "Đọc `/var/jenkins_home/secrets/initialAdminPassword`."
+      ],
+      "verifyMd": "In ra chuỗi mật khẩu 32 ký tự hex.",
+      "pitfallsMd": "Quên gắn volume `/var/jenkins_home` làm mất sạch toàn bộ Job và Plugin khi xóa container."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Cài đặt Jenkins trực tiếp trên Ubuntu Linux OS",
+      "promptMd": "Dựa theo `08 - Jenkins Handout`, viết các lệnh cài đặt Jenkins trực tiếp trên Ubuntu 22.04 (cài Java 17, thêm key & APT repository `pkg.jenkins.io`, cài `jenkins`, bật systemd service và mở cổng `8080/tcp` trên UFW).",
+      "hint1": "Jenkins 2.357+ yêu cầu tối thiểu Java 11 hoặc Java 17.",
+      "hint2": "Thư mục home khi cài OS nằm ở `/var/lib/jenkins` (khác `/var/jenkins_home` của Docker).",
+      "solutionMd": "```bash\nsudo apt-get update && sudo apt-get install -y fontconfig openjdk-17-jre curl\ncurl -fsSL https://pkg.jenkins.io/debian-stable/jenkins.io-2023.key | sudo tee /usr/share/keyrings/jenkins-keyring.asc > /dev/null\necho \"deb [signed-by=/usr/share/keyrings/jenkins-keyring.asc] https://pkg.jenkins.io/debian-stable binary/\" | sudo tee /etc/apt/sources.list.d/jenkins.list > /dev/null\nsudo apt-get update && sudo apt-get install -y jenkins\nsudo systemctl enable --now jenkins\nsudo ufw allow 8080/tcp\nsudo cat /var/lib/jenkins/secrets/initialAdminPassword\n```",
+      "explanationMd": "Khi cài trực tiếp trên OS, Jenkins chạy dưới user hệ thống `jenkins` và dữ liệu lưu tại `/var/lib/jenkins`.",
+      "alternativeMd": "Trên RHEL/Rocky dùng `dnf install -y jenkins` từ `pkg.jenkins.io/redhat-stable`.",
+      "extensionMd": "Thêm user `jenkins` vào group `docker` bằng `sudo usermod -aG docker jenkins && sudo systemctl restart jenkins`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Cài `fontconfig openjdk-17-jre`.",
+        "Thêm repo `pkg.jenkins.io` và cài `jenkins`.",
+        "Bật `systemctl enable --now jenkins` và mở port `8080`."
+      ],
+      "verifyMd": "`systemctl is-active jenkins` trả về `active`.",
+      "pitfallsMd": "Quên cài Java trước khi khởi động service `jenkins`."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Thiết lập Freestyle Job kết nối Git và chạy Build Step",
+      "promptMd": "Mô tả chi tiết 4 mục cần cấu hình trên giao diện Jenkins Web UI để tạo một **Freestyle Project** tên `hello-freestyle` tự động clone repo Git (`https://github.com/...`), chạy `mvn clean test` (hoặc `npm ci && npm test`), và lưu trữ file kết quả `target/*.jar`.",
+      "hint1": "Trong Post-build Actions, dùng **Archive the artifacts** với mẫu `target/*.jar`.",
+      "hint2": "Có thể chọn **Publish JUnit test result report** (`**/target/surefire-reports/*.xml`).",
+      "solutionMd": "1. **Source Code Management:** Chọn **Git**, dán Repository URL và chỉ định Branch Specifier `*/main` (thêm Credentials nếu repo private).\n2. **Build Triggers:** Chọn *Poll SCM* (VD `H/5 * * * *`) hoặc *GitHub hook trigger for GITScm polling*.\n3. **Build Steps:** Chọn *Execute shell* (hoặc *Invoke top-level Maven targets*): `mvn clean test package`.\n4. **Post-build Actions:**\n   - *Publish JUnit test result report*: `**/target/surefire-reports/*.xml`\n   - *Archive the artifacts*: `target/*.jar`",
+      "explanationMd": "Hiểu cấu trúc Freestyle Job giúp bạn dễ dàng đọc hiểu và bảo trì các job cũ tại doanh nghiệp trước khi nâng cấp chúng lên `Jenkinsfile`.",
+      "alternativeMd": "Chuyển sang **Pipeline** (`Jenkinsfile`) để lưu toàn bộ 4 bước trên vào Git.",
+      "extensionMd": "Thêm bước xóa workspace cũ (*Delete workspace before build starts*).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Nêu đủ 4 mục: Source Code Management, Build Triggers, Build Steps, Post-build Actions."
+      ],
+      "verifyMd": "Bấm **Build Now**, build hoàn tất màu xanh (Success) và hiện link tải file `.jar` ở trang kết quả build.",
+      "pitfallsMd": "Quên cấu hình `H/5 * * * *` (nhớ dùng chữ `H` của Jenkins để rải đều tải thay vì `*/5` khiến mọi job chạy cùng giây!)."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Xử lý quyền /var/run/docker.sock đúng chuẩn Group ID (Không dùng chmod 666)",
+      "promptMd": "Dùng `chmod 666 /var/run/docker.sock` trong lab rất nhanh nhưng lại mở quyền đọc/ghi Docker cho MỌI user trên hệ thống (rủi ro bảo mật leo thang quyền root!). Hãy viết lệnh cấp quyền chuẩn Production cho container Jenkins sử dụng đúng **Group ID (GID)** của group `docker` trên máy Host (`--group-add`).",
+      "hint1": "Cờ `--group-add` của `docker run` cho phép user `jenkins` trong container mang thêm GID phụ khớp với GID sở hữu `docker.sock` trên Host.",
+      "hint2": "Trên Ubuntu Host, chỉ cần chạy `DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)`.",
+      "solutionMd": "```bash\nDOCKER_GID=$(stat -c '%g' /var/run/docker.sock)\ndocker run -d --name jenkins-prod \\\n  -p 8080:8080 -p 50000:50000 \\\n  --group-add \"$DOCKER_GID\" \\\n  -v jenkins_home:/var/jenkins_home \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  my-jenkins:lts\n```",
+      "explanationMd": "Dùng `--group-add` giữ nguyên quyền `660` (`root:docker`) an toàn của `/var/run/docker.sock` trên máy Host mà user `jenkins` trong container vẫn chạy được `docker`.",
+      "alternativeMd": "Cài Jenkins trực tiếp trên OS và chạy `sudo usermod -aG docker jenkins`.",
+      "extensionMd": "Khai báo `group_add: [\"${DOCKER_GID}\"]` trong `compose.yaml` khi dựng Jenkins bằng Docker Compose.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Lấy GID của `/var/run/docker.sock` trên host bằng `stat -c '%g' /var/run/docker.sock`.",
+        "Truyền `--group-add <GID>` vào `docker run`."
+      ],
+      "verifyMd": "`docker exec jenkins-prod id` hiển thị GID của group `docker` trong danh sách `groups=`, và `docker exec jenkins-prod docker ps` chạy thành công không cần `chmod 666`.",
+      "pitfallsMd": "Dùng `chmod 666` trên server thật làm bất kỳ tài khoản user thường nào trên máy cũng có thể `docker run -v /:/host` chiếm quyền `root`!"
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Dựng Stack Jenkins + Nexus trong cùng Docker Compose Network",
+      "promptMd": "Viết một file `compose.yaml` khởi chạy đồng thời `jenkins` (`my-jenkins:lts`, cổng `8080`) và `nexus` (`sonatype/nexus3`, cổng `8081`, thu gọn JVM `1024m`) trong cùng network `ci-net` để Jenkins pipeline có thể gọi thẳng `http://nexus:8081` mà không cần biết IP host.",
+      "hint1": "Đặt `INSTALL4J_ADD_VM_PARAMS: \"-Xms1024m -Xmx1024m -XX:MaxDirectMemorySize=1024m\"` cho `nexus`.",
+      "hint2": "Bên trong Jenkins, các job gọi Nexus qua hostname `http://nexus:8081`.",
+      "solutionMd": "```yaml\nservices:\n  jenkins:\n    image: jenkins/jenkins:lts-jdk17\n    ports:\n      - \"8080:8080\"\n      - \"50000:50000\"\n    volumes:\n      - jenkins_home:/var/jenkins_home\n      - /var/run/docker.sock:/var/run/docker.sock\n    networks: [ci-net]\n\n  nexus:\n    image: sonatype/nexus3\n    ports:\n      - \"8081:8081\"\n      - \"8083:8083\"\n    environment:\n      INSTALL4J_ADD_VM_PARAMS: \"-Xms1024m -Xmx1024m -XX:MaxDirectMemorySize=1024m\"\n    volumes:\n      - nexus_data:/nexus-data\n    networks: [ci-net]\n\nvolumes:\n  jenkins_home:\n  nexus_data:\n\nnetworks:\n  ci-net:\n```",
+      "explanationMd": "Chạy chung trong một Docker Compose network giúp Jenkins và Nexus phân giải tên nhau ổn định (`http://nexus:8081`) và dễ dựng lại toàn bộ môi trường CI lab chỉ bằng 1 lệnh.",
+      "alternativeMd": "Tách 2 máy VM riêng bằng Vagrant nếu muốn mô phỏng nhiều server độc lập.",
+      "extensionMd": "Thêm `mem_limit` hợp lý cho cả `jenkins` và `nexus`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đủ 2 service `jenkins` và `nexus` trong cùng network.",
+        "Có Named Volume cho cả hai.",
+        "Mount `/var/run/docker.sock` cho `jenkins`."
+      ],
+      "verifyMd": "`docker compose config` hợp lệ; từ container `jenkins` có thể `curl -I http://nexus:8081`.",
+      "pitfallsMd": "Quên mở thêm cổng `8083:8083` cho Nexus nếu muốn dùng Nexus làm Docker Hosted Registry."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Cấu hình Build Tools trong Jenkins (Global Tool Configuration vs Container)",
+      "promptMd": "Theo `08 - Jenkins Handout`, giải thích 2 cách cung cấp công cụ build (`Maven`, `Gradle`, `NodeJS`, `JDK`) cho Jenkins Jobs: (1) Qua **Manage Jenkins → Tools (Global Tool Configuration)**; (2) Qua **Docker Build Agents** hoặc cài trực tiếp. Nêu ưu/nhược điểm của từng cách.",
+      "hint1": "Global Tool Configuration cho phép cài nhiều phiên bản Maven/Node cùng lúc (VD `maven-3.9`, `node-20`) và gọi qua khối `tools { ... }` trong `Jenkinsfile`.",
+      "hint2": "Docker Agent (`agent { docker { image 'node:20-alpine' } }`) không cần cài đặt trước bất kỳ tool nào trong Jenkins UI.",
+      "solutionMd": "1. **Jenkins Global Tool Configuration (`Manage Jenkins → Tools`):**\n   - *Cách làm:* Cài plugin (như NodeJS Plugin) rồi khai báo tên tool (`maven-3.9`, `node-20`) kèm tùy chọn *Install automatically*.\n   - *Ưu điểm:* Tiện lợi cho Freestyle Job và Jenkins chạy trực tiếp trên VM không có Docker.\n   - *Nhược điểm:* Tốn dung lượng `/var/jenkins_home/tools/` và phụ thuộc vào cấu hình UI của Jenkins Admin.\n2. **Docker Build Agents (`agent { docker { ... } }`):**\n   - *Cách làm:* Chạy trực tiếp `node:20-alpine` hoặc `maven:3.9-eclipse-temurin-17` làm agent cho stage.\n   - *Ưu điểm:* Không cần cài sẵn tool trên Jenkins, cách ly hoàn toàn giữa các dự án, phiên bản tool được khai báo như code ngay trong `Jenkinsfile`.",
+      "explanationMd": "Trong thực tế hiện đại, đội ngũ ưu tiên Docker Build Agents (hoặc Wrapper `./gradlew`, `./mvnw`) để giảm phụ thuộc vào cấu hình tay trên Jenkins UI.",
+      "alternativeMd": "Dùng **Jenkins Configuration as Code (JCasC)** để lưu cấu hình Tools & Plugins thành file YAML.",
+      "extensionMd": "Tìm hiểu plugin `Jenkins Configuration as Code (JCasC)`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "So sánh rõ 2 cách cấu hình Tool.",
+        "Nêu ví dụ plugin tương ứng (VD: `NodeJS` plugin, `Maven` auto-install)."
+      ],
+      "verifyMd": "Hiểu rõ cả 2 phương án để áp dụng linh hoạt theo hạ tầng công ty.",
+      "pitfallsMd": "Cài Node.js hoặc Maven bằng tay trong container Jenkins (`docker exec -u root ... apt install`) mà không tạo `Dockerfile` — khi nâng cấp Jenkins image sẽ mất hết!"
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Sao lưu và Di chuyển dữ liệu Jenkins (/var/jenkins_home)",
+      "promptMd": "Sau 1 năm vận hành, Jenkins của công ty có 80 jobs, hàng chục credentials và plugin. Sếp yêu cầu lập quy trình sao lưu toàn bộ cấu hình Jenkins (không cần lưu các file build log nặng nề hay `workspace/` tạm) để có thể khôi phục nhanh lên một server mới khi máy chủ hiện tại hỏng. Hãy trình bày các thư mục quan trọng cần backup trong `JENKINS_HOME` và lệnh backup.",
+      "hint1": "Tuyệt đối phải sao lưu cả thư mục `secrets/` đi kèm `credentials.xml` — nếu thiếu `secrets/`, mọi mật khẩu trong `credentials.xml` sẽ không thể giải mã được trên máy mới!",
+      "hint2": "Có thể dùng plugin **ThinBackup** hoặc tar Named Volume `jenkins_home`.",
+      "solutionMd": "**Các thành phần sống còn trong `$JENKINS_HOME`:**\n- `config.xml`: cấu hình tổng thể Jenkins.\n- `credentials.xml` **+ toàn bộ thư mục `secrets/`** (chứa master key để giải mã credentials — thiếu `secrets/` là mất hết mật khẩu!).\n- `jobs/`: cấu hình từng job (`config.xml`).\n- `plugins/` & `users/`.\n*(Có thể loại trừ `workspace/*` và `caches/` cho nhẹ).* \n\n**Lệnh backup nhanh Named Volume `jenkins_home`:**\n```bash\ndocker run --rm -v jenkins_home:/src:ro -v \"$(pwd):/backup\" alpine:3.20 \\\n  tar --exclude='./workspace' --exclude='./caches' -czf \"/backup/jenkins-bak-$(date +%F).tar.gz\" -C /src .\n```",
+      "explanationMd": "Rất nhiều admin chỉ copy `credentials.xml` mà quên thư mục `secrets/`, khiến khi restore sang server mới mọi token đều bị lỗi giải mã.",
+      "alternativeMd": "Dùng plugin **ThinBackup** lập lịch tự động ngay trên UI Jenkins, hoặc tốt nhất là dùng **Pipeline as Code (`Jenkinsfile`) + JCasC** để mọi thứ đều nằm trong Git!",
+      "extensionMd": "Kiểm thử restore file `.tar.gz` vào một volume `jenkins_restore_test` và chạy thử trên cổng `8088`.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Liệt kê các thành phần quan trọng (`config.xml`, `jobs/*/config.xml`, `credentials.xml`, `secrets/`, `users/`, `plugins/`).",
+        "Loại trừ `workspace/` và lịch sử build cũ nặng nề nếu cần nhẹ."
+      ],
+      "verifyMd": "Restore file `.tar.gz` sang một container Jenkins mới vẫn giữ nguyên Jobs, Plugins và giải mã được Credentials.",
+      "pitfallsMd": "Quên thư mục `secrets/` hoặc không loại trừ `workspace/` làm file backup nặng hàng chục GB."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Kết nối Jenkins Agent (Inbound JNLP / SSH Agent) để chia tải Build",
+      "promptMd": "Không nên chạy mọi build nặng (compile Java, build Docker image) trực tiếp trên **Jenkins Controller** (Built-in Node) vì có thể làm treo Web UI và lộ `JENKINS_HOME`/Credentials. Hãy trình bày kiến trúc **Controller + Dedicated Build Agent** (kết nối qua SSH hoặc Inbound Agent cổng `50000`) và cách đặt số executor của Built-in Node về `0`.",
+      "hint1": "Nếu chạy build trên Built-in Node, mã độc trong một PR bất kỳ có thể đọc trực tiếp `/var/jenkins_home/secrets/`!",
+      "hint2": "Trên Agent dùng image `jenkins/inbound-agent` hoặc kết nối SSH tới một Linux VM.",
+      "solutionMd": "**Quy tắc bảo mật & hiệu năng Jenkins:**\n1. Trên Jenkins UI → *Manage Jenkins → Nodes → Built-In Node → Configure*: đặt **Number of executors = `0`** để Controller chỉ làm nhiệm vụ điều phối UI/Lịch trình/Credentials, không chạy build trực tiếp.\n2. Tạo **Build Agent** riêng biệt:\n   - **SSH Agent:** Controller kết nối SSH vào một Linux VM chuyên build (chỉ cần cài Java + Docker trên VM đó).\n   - **Docker Inbound Agent (`jenkins/inbound-agent`):** Container agent kết nối ngược về Controller qua cổng `50000` (hoặc WebSocket) với secret token riêng.\n3. Gắn **Labels** cho Agent (VD `linux`, `docker-builder`) để `Jenkinsfile` chọn đúng máy chạy.",
+      "explanationMd": "Tách Controller và Build Agents là tiêu chuẩn bắt buộc của Jenkins Production (cả về bảo mật lẫn khả năng mở rộng nhiều máy build song song).",
+      "alternativeMd": "Dùng **Jenkins Kubernetes Plugin** để tự động sinh Pod Agent cho mỗi lần build rồi xóa ngay sau khi xong (tối ưu tài nguyên nhất).",
+      "extensionMd": "Tìm hiểu `jenkins/inbound-agent` trong tài liệu Docker Hub chính thức.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Nêu lý do đặt `Number of executors = 0` trên Built-in Node.",
+        "Nêu 2 cách gắn Agent (SSH Agent vs Inbound WebSocket/TCP 50000)."
+      ],
+      "verifyMd": "Built-in Node có `0 executors`, các job tự động chạy trên Agent có label `docker-builder`.",
+      "pitfallsMd": "Để mặc định Built-in Node chạy tất cả job nặng dẫn đến hết RAM/CPU làm sập luôn giao diện Jenkins."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi 'Got permission denied while trying to connect to the Docker daemon socket' trong Jenkins",
+      "promptMd": "Khi Jenkins pipeline chạy lệnh `docker build .`, build fail ngay lập tức với lỗi:\n```text\npermission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock\n```\nHãy nêu nguyên nhân và cách sửa cho cả 2 trường hợp cài Jenkins (cài trên Docker container vs cài trực tiếp trên Ubuntu OS).",
+      "hint1": "User `jenkins` không phải `root`, nên mặc định không nằm trong group `docker` sở hữu `/var/run/docker.sock`.",
+      "hint2": "Sau khi chạy `usermod -aG docker jenkins` trên OS, **bắt buộc** phải `systemctl restart jenkins` để tiến trình nhận group mới!",
+      "solutionMd": "**Nguyên nhân:** File socket `/var/run/docker.sock` thuộc quyền `root:docker` (quyền `660`). User `jenkins` chưa có quyền đọc/ghi vào socket này.\n\n**Cách sửa:**\n- **Nếu Jenkins chạy trực tiếp trên Ubuntu/Linux OS:**\n```bash\nsudo usermod -aG docker jenkins\nsudo systemctl restart jenkins\n```\n- **Nếu Jenkins chạy trong Docker container (mount `-v /var/run/docker.sock:/var/run/docker.sock`):**\n  - *Cách chuẩn:* Tìm GID của group `docker` trên host (`stat -c '%g' /var/run/docker.sock`) và chạy container với cờ `--group-add <GID>`.\n  - *Cách nhanh trong lab:* `docker exec -u root jenkins chmod 666 /var/run/docker.sock`.",
+      "explanationMd": "Đây là lỗi kinh điển số 1 được nhắc trực tiếp trong `08 -Jenkins Checklist` khi cấu hình Docker-in-Jenkins.",
+      "alternativeMd": "Chạy Docker Rootless hoặc dùng Kaniko/Buildah để build image mà không cần mount `docker.sock`.",
+      "extensionMd": "Tìm hiểu công cụ **Kaniko** cho phép build Docker image không cần Docker daemon (an toàn cho Kubernetes).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Trường hợp Docker container: `--group-add <DOCKER_GID>` (hoặc tạm `chmod 666 /var/run/docker.sock` trong lab).",
+        "Trường hợp OS: `sudo usermod -aG docker jenkins && sudo systemctl restart jenkins`."
+      ],
+      "verifyMd": "Pipeline chạy `docker info` và `docker build` thành công.",
+      "pitfallsMd": "Quên `systemctl restart jenkins` sau khi thêm group trên Linux OS, khiến Jenkins vẫn báo permission denied."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Jenkins báo lỗi 'docker: not found' hoặc mất hết cấu hình sau khi nâng cấp container",
+      "promptMd": "Một admin gặp 2 sự cố:\n1. Mount `-v /var/run/docker.sock:/var/run/docker.sock` vào `jenkins/jenkins:lts-jdk17`, nhưng khi chạy job vẫn báo `docker: command not found`.\n2. Khi xóa container cũ để nâng cấp lên bản `jenkins/jenkins:lts` mới hơn, toàn bộ Jobs và Plugins bị mất sạch.\nHãy giải thích và khắc phục cả 2 lỗi.",
+      "hint1": "`docker.sock` chỉ là kênh giao tiếp tới Daemon; vẫn cần chương trình `docker` CLI để gửi lệnh qua socket đó!",
+      "hint2": "Dữ liệu Jenkins nằm ở `/var/jenkins_home`.",
+      "solutionMd": "**Lỗi 1 (`docker: command not found`):**\n- *Nguyên nhân:* Mount `/var/run/docker.sock` chỉ nối đường ống giao tiếp tới Docker Daemon trên Host, nhưng bên trong image `jenkins/jenkins:lts` không có sẵn file thực thi `docker` CLI.\n- *Khắc phục:* Build custom image từ `jenkins/jenkins:lts-jdk17` cài thêm `docker.io` (hoặc `docker-ce-cli`), hoặc mount `-v $(which docker):/usr/bin/docker` (nếu tương thích thư viện).\n\n**Lỗi 2 (Mất cấu hình khi nâng cấp):**\n- *Nguyên nhân:* Không gắn Named Volume vào `-v jenkins_home:/var/jenkins_home`.\n- *Khắc phục:* Luôn tạo và mount Named Volume `jenkins_home:/var/jenkins_home`. Khi nâng cấp, chỉ cần `docker rm -f jenkins` rồi `docker run` image mới gắn lại đúng volume `jenkins_home` cũ.",
+      "explanationMd": "Phân biệt rõ **Docker CLI** (client binary) vs **Docker Socket** (kênh tới daemon) và vai trò của `/var/jenkins_home`.",
+      "alternativeMd": "Dùng Docker Compose để quản lý cấu hình volume và custom build `Dockerfile` cho Jenkins.",
+      "extensionMd": "Kiểm tra `docker volume inspect jenkins_home`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Lỗi 1: Image `jenkins/jenkins:lts` không cài sẵn Docker CLI (`docker` binary); phải cài `docker.io`/`docker-ce-cli` trong custom Dockerfile hoặc mount binary.",
+        "Lỗi 2: Quên gắn Named Volume vào `/var/jenkins_home`."
+      ],
+      "verifyMd": "`which docker` trả về `/usr/bin/docker` và các job vẫn còn nguyên khi recreate container.",
+      "pitfallsMd": "Cài `docker` CLI bằng tay bằng `docker exec -u root ... apt install` thay vì đóng gói vào `Dockerfile` — khi nâng cấp container lại bị mất `docker` CLI."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Chuyển đổi 15 Freestyle Jobs rời rạc sang Pipeline as Code",
+      "promptMd": "Công ty bạn hiện có 15 Freestyle Jobs được tạo thủ công trên giao diện Jenkins. Khi có thay đổi quy trình (VD thêm bước quét bảo mật Trivy), bạn phải bấm chuột vào từng job trong 15 job đó để sửa rất dễ sai sót, và không có lịch sử xem ai đã sửa cấu hình job hôm qua. Hãy đề xuất lộ trình chuyển đổi sang **Pipeline as Code (`Jenkinsfile`) + Shared Library**.",
+      "hint1": "Với `Jenkinsfile`, cấu hình CI/CD nằm ngay trong repo Git của ứng dụng, được review qua Pull Request.",
+      "hint2": "Phần logic lặp lại của 15 service giống nhau được rút gọn vào **Jenkins Shared Library** (Ngày 38).",
+      "solutionMd": "**Lộ trình chuyển đổi 3 bước:**\n1. **Chuẩn hóa template `Jenkinsfile`:** Chuyển các Build Steps và Post-build Actions của 1 Freestyle Job đại diện thành Declarative `Jenkinsfile` đặt ở gốc repo Git tương ứng.\n2. **Rút gọn phần chung vào Shared Library:** Đưa các bước dùng chung cho cả 15 service (Build Docker, Trivy Scan, Push Nexus/ECR, Slack Notify) vào một Git repo Shared Library riêng để mỗi `Jenkinsfile` chỉ còn vài dòng khai báo ngắn gọn.\n3. **Chuyển đổi cuốn chiếu & Xóa Freestyle cũ:** Tạo **Multibranch Pipeline** cho từng repo, chạy song song kiểm chứng kết quả giống hệt Freestyle cũ rồi vô hiệu hóa (Disable) các Freestyle Job cũ trước khi xóa hẳn.",
+      "explanationMd": "Pipeline as Code biến quy trình CI/CD thành mã nguồn có thể review, kiểm toán lịch sử Git và tái sử dụng cho hàng trăm dịch vụ.",
+      "alternativeMd": "Dùng Job DSL plugin nếu cần sinh hàng loạt job tự động từ code.",
+      "extensionMd": "Tìm hiểu `Jenkins Configuration as Code (JCasC)` để quản lý luôn cả cấu hình hệ thống Jenkins bằng YAML.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Nêu nhược điểm của Freestyle (không version control, không code review, khó nhân bản).",
+        "Nêu lộ trình chuyển đổi từng bước sang `Jenkinsfile` lưu trong Git."
+      ],
+      "verifyMd": "Mọi thay đổi quy trình CI đều đi qua Git PR/MR thay vì chỉnh tay trên Jenkins UI.",
+      "pitfallsMd": "Xóa ngay Freestyle Job cũ trước khi Pipeline mới chạy ổn định."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Dựng cụm Jenkins + Private Registry sẵn sàng CI/CD bằng Docker Compose",
+      "promptMd": "Xây dựng bộ file `compose.yaml` + `jenkins/Dockerfile` để dựng hoàn chỉnh môi trường thực hành CI/CD cục bộ cho cả Module 10:\n1. `jenkins/Dockerfile`: kế thừa `jenkins/jenkins:lts-jdk17`, cài sẵn `docker.io`, `jq`, `curl`, `git`, `python3` và chuyển về `USER jenkins`.\n2. `compose.yaml`: gồm service `jenkins` (cổng `8089:8080`, `50000:50000`, volume `jenkins_home`, mount `/var/run/docker.sock`) và service `registry` (`registry:2`, cổng `5056:5000`, volume `reg_data`) trong cùng network `jenkins-net`.\n3. Kiểm chứng `docker compose config`, build image và kiểm tra `docker exec` bên trong container `jenkins` gọi được `docker version` và `curl http://registry:5000/v2/_catalog`.",
+      "hint1": "Nhớ truyền `group_add` hoặc chạy `chmod 666 /var/run/docker.sock` trên lab để user `jenkins` gọi được `docker`.",
+      "hint2": "Dùng cổng `8089` để không đụng các dịch vụ khác trên máy.",
+      "solutionMd": "```bash\nmkdir -p m10-day36-env/jenkins && cd m10-day36-env\ncat <<'EOF' > jenkins/Dockerfile\nFROM jenkins/jenkins:lts-jdk17\nUSER root\nRUN apt-get update && \\\n    apt-get install -y --no-install-recommends docker.io jq curl git python3 && \\\n    rm -rf /var/lib/apt/lists/*\nUSER jenkins\nEOF\n\ncat <<'EOF' > compose.yaml\nservices:\n  registry:\n    image: registry:2\n    ports:\n      - \"5056:5000\"\n    volumes:\n      - reg_data:/var/lib/registry\n    networks: [jenkins-net]\n\n  jenkins:\n    build: ./jenkins\n    ports:\n      - \"8089:8080\"\n      - \"50000:50000\"\n    volumes:\n      - jenkins_home:/var/jenkins_home\n      - /var/run/docker.sock:/var/run/docker.sock\n    networks: [jenkins-net]\n    depends_on:\n      - registry\n\nvolumes:\n  jenkins_home:\n  reg_data:\n\nnetworks:\n  jenkins-net:\nEOF\n\ndocker compose config\n# Khi chạy lab thật:\n# docker compose up -d --build\n# docker compose exec -u root jenkins chmod 666 /var/run/docker.sock\n# docker compose exec jenkins docker version\n# docker compose exec jenkins curl -s http://registry:5000/v2/_catalog\n```",
+      "explanationMd": "Môi trường Docker Compose này là bệ phóng nhẹ nhàng (< 500MB RAM) giúp bạn thực hành mọi bài tập `Jenkinsfile`, Docker build & push Private Registry ở Ngày 37–39.",
+      "alternativeMd": "Thay `registry:2` bằng `sonatype/nexus3` nếu máy có từ 8GB+ RAM.",
+      "extensionMd": "Thêm dịch vụ `gitea` hoặc `gitlab-ce` vào Compose nếu muốn test webhook hoàn toàn offline.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Đủ `jenkins/Dockerfile` và `compose.yaml`.",
+        "Jenkins container gọi được `docker` và kết nối tới `registry:5000` qua Docker DNS."
+      ],
+      "verifyMd": "`docker compose config` hợp lệ; khi chạy thật `curl -s http://registry:5000/v2/_catalog` từ trong `jenkins` trả về `{\"repositories\":[]}`.",
+      "pitfallsMd": "Cố dùng `registry:5056` từ bên trong container `jenkins` thay vì `registry:5000` (giữa các container trong cùng network phải dùng **container port `5000`**!)."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "CI Server là 'Nhà máy tự động', không phải chỗ chạy tay",
+      "scenarioMd": "Mỗi khi cần deploy, dev vẫn SSH vào Jenkins server chạy tay vài lệnh bash vì lười cấu hình job.",
+      "reflectionMd": "Vì sao mọi thao tác build/deploy đều phải thực hiện thông qua Jenkins Job/Pipeline có log và kiểm toán?",
+      "suggestedAnswerMd": "Chạy qua Job/Pipeline tạo ra bản ghi minh bạch (ai chạy, lúc nào, từ commit nào, log thành công/lỗi), áp dụng đồng nhất các bước test/lint/scan và đảm bảo tính lặp lại thay vì phụ thuộc trí nhớ cá nhân."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Cô lập Controller và Build Agents (Zero Executors on Built-in Node)",
+      "scenarioMd": "Mọi job của 10 team đều chạy trực tiếp trên Jenkins Controller với quyền truy cập thẳng vào `/var/jenkins_home`.",
+      "reflectionMd": "Rủi ro bảo mật và ổn định lớn nhất của cấu hình này là gì?",
+      "suggestedAnswerMd": "Một script lỗi hoặc mã độc trong PR có thể đọc trực tiếp `secrets/` & `credentials.xml` của toàn công ty, hoặc một job build Java nặng làm hết RAM khiến cả giao diện Jenkins sập theo. Luôn đặt executor của Built-in Node về `0` và chạy build trên các Agent cô lập."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Everything as Code: Từ Freestyle sang Jenkinsfile",
+      "scenarioMd": "Một admin chỉnh sửa trực tiếp Freestyle Job trên UI làm hỏng quy trình deploy của cả team mà không ai biết đã sửa dòng nào.",
+      "reflectionMd": "Pipeline as Code (`Jenkinsfile`) giải quyết triệt để vấn đề này ra sao?",
+      "suggestedAnswerMd": "Khi quy trình build nằm trong `Jenkinsfile` thuộc Git repo, mọi thay đổi quy trình CI/CD đều có lịch sử `git log`, có Pull Request review và tự động đồng bộ theo từng nhánh code."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Khi chạy Jenkins bằng Docker (`jenkins/jenkins:lts-jdk17`), dữ liệu cấu hình Jobs, Plugins và Credentials được lưu bên trong thư mục nào của container?",
+      "payload": {
+        "options": [
+          "/var/lib/jenkins",
+          "/var/jenkins_home",
+          "/opt/jenkins",
+          "/etc/jenkins"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Trong Docker image chính thức, `JENKINS_HOME` là `/var/jenkins_home` (còn khi cài gói `.deb`/`.rpm` trên OS là `/var/lib/jenkins`).",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Hai cổng mặc định của container `jenkins/jenkins:lts` là `8080` và `50000`. Cổng `50000` dùng để làm gì?",
+      "payload": {
+        "options": [
+          "Giao diện Web UI",
+          "Giao tiếp kết nối JNLP inbound từ Jenkins Build Agents tới Controller",
+          "Đẩy Docker image",
+          "Truy cập Database PostgreSQL"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`8080` cho Web UI/API; `50000` cho inbound Jenkins Agents.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Khi thiết lập **Docker-in-Jenkins** (cho phép Jenkins container build Docker image trên Docker Daemon của Host), file socket nào phải được mount vào Jenkins container?",
+      "payload": {
+        "options": [
+          "/etc/docker/daemon.json",
+          "/var/run/docker.sock",
+          "/usr/bin/dockerd",
+          "/var/lib/docker/volumes"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Mount `-v /var/run/docker.sock:/var/run/docker.sock` (cùng Docker CLI binary) cho phép Jenkins gọi Docker Daemon của máy Host.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Đúng hay Sai: Nếu bạn chạy `docker run -v /var/run/docker.sock:/var/run/docker.sock jenkins/jenkins:lts-jdk17`, bạn KHÔNG cần cài thêm Docker CLI bên trong container Jenkins vì image chính thức đã cài sẵn `docker`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Image `jenkins/jenkins:lts-jdk17` KHÔNG có sẵn Docker CLI; bạn phải cài `docker.io`/`docker-ce-cli` trong Dockerfile hoặc mount binary `docker`.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "File chứa mật khẩu mở khóa Admin ban đầu khi cài đặt Jenkins mới trong `/var/jenkins_home/secrets/` có tên là `______`.",
+      "payload": {
+        "acceptedAnswers": [
+          "initialAdminPassword"
+        ]
+      },
+      "explanationMd": "`/var/jenkins_home/secrets/initialAdminPassword` (hoặc `/var/lib/jenkins/secrets/initialAdminPassword` trên OS).",
+      "type": "fill",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Khi cài Jenkins trực tiếp trên Ubuntu OS và gặp lỗi `permission denied` với `/var/run/docker.sock`, lệnh nào giải quyết đúng chuẩn bảo mật?",
+      "payload": {
+        "options": [
+          "sudo chmod 777 /var/run/docker.sock",
+          "sudo usermod -aG docker jenkins && sudo systemctl restart jenkins",
+          "Đổi Jenkins chạy dưới quyền root",
+          "Tắt dịch vụ docker"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Thêm user `jenkins` vào group `docker` và khởi động lại dịch vụ `jenkins` để áp dụng group mới.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Chọn TẤT CẢ các nhược điểm của **Freestyle Job** so với **Pipeline as Code (`Jenkinsfile`)**:",
+      "payload": {
+        "options": [
+          "Cấu hình bằng click chuột trên UI, không lưu được lịch sử thay đổi trong Git cùng mã nguồn",
+          "Khó review quy trình CI/CD qua Pull Request",
+          "Khó tái sử dụng và nhân bản đồng bộ cho hàng chục dự án",
+          "Không thể clone Git repository"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Freestyle vẫn clone Git và chạy shell được, nhưng thiếu tính version-control, review và linh hoạt của `Jenkinsfile`.",
+      "type": "multi",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Khi sao lưu thư mục `JENKINS_HOME`, nếu bạn copy file `credentials.xml` sang server mới nhưng QUÊN copy thư mục `secrets/`, điều gì sẽ xảy ra?",
+      "payload": {
+        "options": [
+          "Jenkins mới sẽ không thể giải mã các mật khẩu/token đã lưu trong `credentials.xml`",
+          "Tất cả mật khẩu tự động reset về rỗng",
+          "Jenkins vẫn dùng bình thường không vấn đề gì",
+          "Plugins tự động bị xóa"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`secrets/` chứa khóa mã hóa master của Jenkins để giải mã `credentials.xml`.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Ghép mỗi vai trò hoặc thành phần Jenkins với đúng chức năng:",
+      "payload": {
+        "pairs": {
+          "Jenkins Admin": "Quản lý Plugins, Global Tools, Credentials hệ thống và phân quyền Users",
+          "Jenkins Controller": "Điều phối lịch trình, giao diện Web UI và lưu trạng thái job",
+          "Jenkins Build Agent": "Máy/container thực thi trực tiếp các bước compile, test, docker build",
+          "Built-in Node (0 executors)": "Cấu hình an toàn giúp Controller không chạy build trực tiếp"
+        }
+      },
+      "explanationMd": "Phân tách rõ vai trò giúp hệ thống Jenkins an toàn và dễ mở rộng.",
+      "type": "match",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Sắp xếp đúng thứ tự cài đặt và cấu hình Jenkins Docker-out-of-Docker lần đầu:",
+      "payload": {
+        "items": [
+          "Lấy initialAdminPassword và hoàn tất Setup Wizard trên cổng 8080",
+          "Build custom Jenkins image có cài docker-ce-cli / docker.io",
+          "Chạy container gắn volume jenkins_home, docker.sock và --group-add",
+          "Kiểm chứng Jenkins chạy được lệnh docker version"
+        ],
+        "correctOrder": [
+          "Build custom Jenkins image có cài docker-ce-cli / docker.io",
+          "Chạy container gắn volume jenkins_home, docker.sock và --group-add",
+          "Lấy initialAdminPassword và hoàn tất Setup Wizard trên cổng 8080",
+          "Kiểm chứng Jenkins chạy được lệnh docker version"
+        ]
+      },
+      "explanationMd": "Build image có Docker CLI → chạy gắn volume + socket + group → mở khóa UI → verify `docker version`.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Đúng hay Sai: Trong lịch trình Poll SCM của Jenkins, viết `H/5 * * * *` tốt hơn `*/5 * * * *` vì ký tự `H` (Hash) giúp Jenkins rải đều thời điểm chạy các job tránh dồn tải vào giây thứ 0.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. `H` là tính năng thông minh của Jenkins giúp cân bằng tải khi có hàng trăm job chạy định kỳ.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Trong container Jenkins chạy chung Docker Compose network với container `nexus` (mở cổng 8081 trên container và map `8085:8081` ra host), pipeline bên trong Jenkins phải gọi Nexus qua URL nào?",
+      "payload": {
+        "options": [
+          "http://localhost:8085",
+          "http://nexus:8081",
+          "http://nexus:8085",
+          "http://127.0.0.1:8081"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Giao tiếp giữa các container trong cùng Docker network luôn dùng **tên service (`nexus`) + cổng nội bộ container (`8081`)**.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Tại sao không nên chạy build các dự án phức tạp trực tiếp trên **Built-in Node (Jenkins Controller)**?",
+      "payload": {
+        "options": [
+          "Dễ gây quá tải làm sập Web UI và tiềm ẩn rủi ro bảo mật (job có thể truy cập trực tiếp `JENKINS_HOME/secrets`)",
+          "Built-in Node không chạy được lệnh `sh`",
+          "Built-in Node chỉ hỗ trợ Windows",
+          "Built-in Node không có kết nối mạng"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Nên đặt `Number of executors = 0` trên Built-in Node và điều phối build sang các Agent cô lập.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Khi chạy Jenkins trong Docker container và truyền `--group-add $(stat -c '%g' /var/run/docker.sock)`, mục đích của cờ `--group-add` là gì?",
+      "payload": {
+        "options": [
+          "Cấp cho user `jenkins` trong container quyền truy cập socket `/var/run/docker.sock` của Host mà không cần `chmod 666`",
+          "Tạo thêm 1 user admin trên giao diện web",
+          "Tăng số lượng CPU cho container",
+          "Mở thêm cổng 50000"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`--group-add` khớp GID của group `docker` trên Host vào tiến trình `jenkins` trong container.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Thư mục gốc lưu toàn bộ cấu hình, plugin, job và lịch sử build của Jenkins thường được gọi bằng tên biến `______`.",
+      "payload": {
+        "acceptedAnswers": [
+          "JENKINS_HOME"
+        ]
+      },
+      "explanationMd": "`JENKINS_HOME` là biến môi trường cốt lõi của Jenkins (`/var/jenkins_home` trong Docker).",
+      "type": "fill",
+      "level": "remember"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "Cổng 8080 vs 50000 của Jenkins",
+      "back": "8080: Web UI & REST API; 50000: kết nối inbound từ Jenkins Build Agents."
+    },
+    {
+      "front": "Docker-in-Jenkins (DooD)",
+      "back": "Cài Docker CLI trong Jenkins + mount /var/run/docker.sock + truyền --group-add <docker_gid> (hoặc usermod -aG docker jenkins trên OS)."
+    },
+    {
+      "front": "Freestyle vs Pipeline as Code",
+      "back": "Freestyle cấu hình qua UI (khó bảo trì/review); Pipeline lưu bằng Jenkinsfile trong Git (version-controlled, linh hoạt)."
+    },
+    {
+      "front": "Backup Jenkins sống còn",
+      "back": "Phải sao lưu cả credentials.xml VÀ thư mục secrets/ cùng config.xml, jobs/, plugins/."
+    },
+    {
+      "front": "Built-in Node Security",
+      "back": "Đặt Number of executors = 0 trên Controller để mọi build chạy trên Build Agent cô lập."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Làm thế nào để một Jenkins container có thể chạy `docker build` và `docker push`?",
+      "sampleAnswer": "Sử dụng mô hình **Docker-out-of-Docker (DooD)**: cài đặt `docker-ce-cli` (hoặc `docker.io`) bên trong Jenkins image, mount `-v /var/run/docker.sock:/var/run/docker.sock` từ máy Host vào container, và cấp quyền truy cập socket bằng `--group-add <GID của group docker trên host>`."
+    },
+    {
+      "question": "Tại sao trong thực tế người ta chuyển từ Jenkins Freestyle Job sang Pipeline (`Jenkinsfile`)?",
+      "sampleAnswer": "Freestyle Job cấu hình bằng click chuột trên UI nên không có lịch sử Git, không review được qua Pull Request, khó nhân bản cho hàng chục microservice và khó viết logic rẽ nhánh/song song. `Jenkinsfile` giải quyết toàn bộ nhờ đưa quy trình CI/CD thành code nằm chung trong repository dự án."
+    },
+    {
+      "question": "Kiến trúc Controller–Agent của Jenkins hoạt động thế nào và tại sao nên đặt executors trên Controller bằng 0?",
+      "sampleAnswer": "Controller quản lý Web UI, lịch trình, cấu hình và Credentials; Agent là các máy/container chuyên thực thi bước build. Đặt Built-in Node (Controller) về `0 executors` giúp bảo vệ Controller khỏi quá tải CPU/RAM và ngăn mã nguồn đang build truy cập trực tiếp vào `$JENKINS_HOME/secrets`."
+    }
+  ],
+  "resources": [
+    {
+      "title": "NEW Handouts: 08 - CI/CD with Jenkins (s1-16)",
+      "sourcePath": "NEW handouts + checklists/08 - Jenkins Handout.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "NEW Checklists: 08 - Jenkins Checklist (p1-5)",
+      "sourcePath": "NEW handouts + checklists/08 -Jenkins Checklist.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "Lesson 9: DevOps Introduction - Gradle & Jenkins (s16-24)",
+      "sourcePath": "Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf",
+      "resourceType": "pdf"
+    }
+  ]
+}

@@ -1,0 +1,583 @@
+{
+  "dayNumber": 23,
+  "moduleCode": "M06",
+  "title": "Python Modules, Virtual Environments, REST APIs (requests) & Boto3 AWS Basics",
+  "type": "learn",
+  "week": 4,
+  "durationMinutes": 270,
+  "objectives": [
+    "Quản lý môi trường ảo Python (`venv`), cài đặt thư viện ngoài bằng `pip` và đóng gói phụ thuộc qua `requirements.txt`.",
+    "Tổ chức mã nguồn thành Modules/Packages (`import`, `from ... import ...`) và làm việc với bảng tính Excel (`openpyxl`) / YAML (`PyYAML`) theo `13 - Programming`.",
+    "Gọi REST API bằng thư viện `requests` (GET/POST, headers, authentication token, kiểm tra `status_code`/`response.json()`), thực hành ví dụ GitLab API.",
+    "Khởi đầu tự động hóa AWS với SDK **`boto3`**: cấu hình credentials an toàn, tạo `boto3.client` vs `boto3.resource`, và truy vấn VPC/Subnets/EC2 cơ bản."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 22: nắm vững cú pháp Python, hàm, try/except, dict/list và OOP."
+  ],
+  "costWarningMd": "> [!NOTE]\n> Các bài tập `boto3` trong ngày học này ưu tiên đọc thông tin (`describe_vpcs`, `describe_instances`) hoặc test bằng **LocalStack** / `moto` (mock AWS miễn phí trên local). Nếu chạy trực tiếp trên tài khoản AWS thật, hãy đảm bảo không tạo tài nguyên tính phí hoặc xóa ngay sau khi test.",
+  "theoryMd": "## 1. Modules, Virtual Environments (`venv`) & `pip`\nKhông nên cài mọi thư viện Python vào hệ thống chung (`sudo pip install`) vì dễ xung đột phiên bản giữa các dự án. Luôn tạo **Virtual Environment** riêng cho từng dự án:\n```bash\npython3 -m venv .venv\nsource .venv/bin/activate     # Linux/macOS\n# .venv\\Scripts\\Activate.ps1  # Windows PowerShell\n\npip install requests boto3 openpyxl\npip freeze > requirements.txt\n# Máy khác chỉ cần:\npip install -r requirements.txt\n```\n- **Module & Package:** Mọi file `.py` đều là một module (`import helper`). Dùng `from helper import parse_data` để chỉ lấy hàm cần thiết.\n\n---\n\n## 2. Gọi REST API với `requests` (GitLab / GitHub API)\nThư viện `requests` là tiêu chuẩn vàng để giao tiếp với mọi API (GitLab, GitHub, Nexus, Jenkins, Slack).\n```python\nimport os\nimport requests\n\nTOKEN = os.environ.get(\"GITLAB_TOKEN\", \"\")\nurl = \"https://gitlab.com/api/v4/users/1/projects\"\nheaders = {\"PRIVATE-TOKEN\": TOKEN}\n\ntry:\n    resp = requests.get(url, headers=headers, timeout=10)\n    resp.raise_for_status()  # Ném HTTPError nếu status >= 400\n    projects = resp.json()\n    for p in projects:\n        print(p[\"name\"], p[\"http_url_to_repo\"])\nexcept requests.exceptions.RequestException as err:\n    print(f\"API Error: {err}\")\n```\n> **Best Practice:** Luôn truyền `timeout=10` để script không bị treo vô hạn nếu server API không phản hồi, và luôn đọc token từ biến môi trường (`os.environ`) thay vì hardcode.\n\n---\n\n## 3. Tự động hóa AWS với `boto3` (Client vs Resource)\n**`boto3`** là AWS SDK chính thức cho Python (đọc credentials từ `~/.aws/credentials`, biến môi trường `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_DEFAULT_REGION`, hoặc IAM Role trên EC2).\n\n```mermaid\nflowchart LR\n    Py[\"Python Script (boto3)\"] --> C[\"boto3.client('ec2')\\nLow-level API, trả về dict JSON\"]\n    Py --> R[\"boto3.resource('ec2')\\nHigh-level OOP (ít dịch vụ mới hỗ trợ)\"]\n    C -->|\"HTTPS API\"| AWS[\"AWS / LocalStack Endpoint\"]\n```\n\n### Ví dụ `boto3` đọc danh sách VPC & tạo VPC/Subnet (theo `14 - Automation Handout`)\n```python\nimport boto3\n\nec2_client = boto3.client(\"ec2\", region_name=\"ap-southeast-1\")\nvpcs = ec2_client.describe_vpcs()[\"Vpcs\"]\nfor vpc in vpcs:\n    print(vpc[\"VpcId\"], vpc[\"CidrBlock\"])\n```\n- **`boto3.client('ec2')`:** Ánh xạ 1-1 với mọi AWS REST API (hỗ trợ 100% dịch vụ và tính năng mới nhất), trả về dictionary.\n- **`boto3.resource('ec2')`:** Giao diện hướng đối tượng (VD `ec2.instances.all()`), dễ đọc hơn cho tác vụ đơn giản nhưng không hỗ trợ đầy đủ mọi dịch vụ mới.",
+  "walkthroughMd": "## Walkthrough: Tạo Virtualenv, gọi REST API an toàn và thử Boto3\n\n### Bước 1: Tạo môi trường ảo và cài `requests` + `boto3`\n```bash\nmkdir -p ~/py-day23 && cd ~/py-day23\npython3 -m venv .venv\nsource .venv/bin/activate\npip install requests boto3\n```\n\n### Bước 2: Viết script `gitlab_projects.py` gọi REST API\n```python\nimport requests\n\ndef fetch_public_repos(username: str) -> None:\n    url = f\"https://api.github.com/users/{username}/repos\"\n    try:\n        resp = requests.get(url, timeout=10)\n        resp.raise_for_status()\n        for repo in resp.json()[:5]:\n            print(f\"{repo['name']} -> {repo['html_url']}\")\n    except requests.exceptions.RequestException as err:\n        print(f\"Lỗi gọi API: {err}\")\n\nif __name__ == \"__main__\":\n    fetch_public_repos(\"octocat\")\n```\n\n### Bước 3: Kiểm tra cấu trúc gọi `boto3` (chạy thật với AWS hoặc LocalStack `--endpoint-url`)\n```python\nimport boto3\n\n# Nếu dùng LocalStack tại localhost:4566:\n# ec2 = boto3.client(\"ec2\", region_name=\"us-east-1\", endpoint_url=\"http://localhost:4566\")\nec2 = boto3.client(\"ec2\", region_name=\"ap-southeast-1\")\nprint(\"EC2 client ready:\", ec2.meta.region_name)\n```",
+  "summaryMd": "## Tóm tắt Ngày 23\n- **Virtualenv & Pip:** Cô lập thư viện từng dự án bằng `python3 -m venv .venv` và lưu phiên bản qua `pip freeze > requirements.txt`.\n- **REST API (`requests`):** Luôn đặt `timeout=`, gọi `resp.raise_for_status()`, đọc dữ liệu qua `resp.json()` và bọc trong `try/except RequestException`.\n- **AWS `boto3`:** Phân biệt `client` (low-level dict, hỗ trợ mọi API) vs `resource` (OOP); không bao giờ hardcode AWS Access Key trong code.",
+  "nextDayNoteMd": "Ngày mai (Ngày 24) chúng ta sẽ đi sâu vào **Boto3 tự động hóa thực chiến** (EC2 health/tagging, EKS info, EBS snapshot backup/cleanup/restore), **Website Monitoring & SSH bằng `paramiko`** và hoàn thành **Mini-Project Module 6**.",
+  "lab": {
+    "title": "Lab Chính: Script Python đồng bộ thông tin Repo từ GitLab/GitHub API & Tạo báo cáo",
+    "requirementsMd": "- Python 3, `pip`, thư viện `requests`.\n- Kết nối Internet (hoặc mock HTTP server local nếu offline).",
+    "problemMd": "1. Tạo môi trường ảo `.venv` và file `requirements.txt` chứa `requests`.\n2. Tạo module `api_client.py` chứa hàm `get_repos(base_url, token=None)` gọi API với `timeout=10` và `raise_for_status()`.\n3. Tạo `main.py` import `get_repos`, gọi API lấy danh sách dự án, xử lý ngoại lệ mạng/HTTP, đếm tổng số repo và lưu bản tóm tắt (`name`, `url`, `default_branch`) ra `repos_report.json`.",
+    "solutionMd": "```python\n# api_client.py\nimport requests\n\ndef get_gitlab_projects(user_or_group: str, token: str | None = None) -> list[dict]:\n    url = f\"https://gitlab.com/api/v4/users/{user_or_group}/projects\"\n    headers = {\"PRIVATE-TOKEN\": token} if token else {}\n    resp = requests.get(url, headers=headers, timeout=10)\n    resp.raise_for_status()\n    return resp.json()\n```\n```python\n# main.py\nimport json\nimport os\nfrom pathlib import Path\nimport requests\nfrom api_client import get_gitlab_projects\n\ndef main() -> None:\n    token = os.environ.get(\"GITLAB_TOKEN\")\n    target = os.environ.get(\"GITLAB_USER\", \"gitlab-org\")\n    try:\n        projects = get_gitlab_projects(target, token)\n    except requests.exceptions.RequestException as err:\n        print(f\"[ERROR] Failed to fetch GitLab projects: {err}\")\n        return\n\n    summary = [\n        {\n            \"name\": p.get(\"name\"),\n            \"url\": p.get(\"http_url_to_repo\"),\n            \"default_branch\": p.get(\"default_branch\"),\n        }\n        for p in projects\n    ]\n    Path(\"repos_report.json\").write_text(\n        json.dumps(summary, indent=2, ensure_ascii=False),\n        encoding=\"utf-8\",\n    )\n    print(f\"[OK] Exported {len(summary)} projects to repos_report.json\")\n\nif __name__ == \"__main__\":\n    main()\n```",
+    "isVerified": false,
+    "objectiveMd": "Tạo dự án Python có `venv`, `requirements.txt`, tách module `api_client.py` và `main.py` để truy vấn danh sách repository từ REST API (GitLab/GitHub), lọc theo số sao hoặc ngôn ngữ, và xuất báo cáo JSON/CSV.",
+    "verifyMd": "- `pip list` trong `.venv` chỉ chứa gói cần thiết.\n- Chạy `python main.py` sinh file `repos_report.json` hợp lệ và không hardcode token trong code."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Khởi tạo Virtual Environment và quản lý requirements.txt",
+      "promptMd": "Viết chuỗi lệnh trên Linux để: (1) tạo môi trường ảo tên `.venv`; (2) kích hoạt môi trường ảo đó; (3) cài đặt `requests` và `boto3`; (4) xuất danh sách phiên bản ra `requirements.txt`.",
+      "hint1": "Trên Ubuntu mới tinh có thể cần cài `sudo apt install -y python3-venv` trước.",
+      "hint2": "Kiểm tra `which python` sau khi activate sẽ trỏ vào `.venv/bin/python`.",
+      "solutionMd": "```bash\npython3 -m venv .venv\nsource .venv/bin/activate\npip install requests boto3\npip freeze > requirements.txt\ncat requirements.txt\n```",
+      "explanationMd": "`venv` cô lập toàn bộ gói Python theo từng thư mục dự án, giúp các dự án khác nhau dùng được các phiên bản thư viện khác nhau mà không xung đột.",
+      "alternativeMd": "Dùng `uv` hoặc `poetry` cho các dự án Python lớn cần lockfile chặt chẽ.",
+      "extensionMd": "Thêm `.venv/` vào `.gitignore` (chỉ commit `requirements.txt`).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `python3 -m venv .venv`.",
+        "Kích hoạt bằng `source .venv/bin/activate`.",
+        "Cài gói và `pip freeze > requirements.txt`."
+      ],
+      "verifyMd": "`which pip` trỏ tới `.../.venv/bin/pip` và `requirements.txt` liệt kê `boto3==...`, `requests==...`.",
+      "pitfallsMd": "Quên `source .venv/bin/activate` trước khi gõ `pip install`, dẫn tới cài nhầm ra global."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Tách hàm sang Module riêng và import sử dụng",
+      "promptMd": "Tạo file `net_utils.py` chứa hàm `is_valid_port(port: int) -> bool` (trả về `True` nếu `1 <= port <= 65535`). Sau đó tạo file `app.py` import hàm đó để kiểm tra danh sách `[22, 80, 0, 70000]`.",
+      "hint1": "Hai file nằm cùng thư mục để Python tự tìm thấy khi `import`.",
+      "hint2": "Chạy `python3 app.py` để kiểm chứng.",
+      "solutionMd": "```python\n# net_utils.py\ndef is_valid_port(port: int) -> bool:\n    return 1 <= port <= 65535\n```\n```python\n# app.py\nfrom net_utils import is_valid_port\n\nfor p in [22, 80, 0, 70000]:\n    print(f\"Port {p}: {is_valid_port(p)}\")\n```",
+      "explanationMd": "Tách các hàm tiện ích sang module riêng giúp tái sử dụng code và giữ `app.py` gọn gàng.",
+      "alternativeMd": "Gom nhiều module vào một thư mục package có file `__init__.py`.",
+      "extensionMd": "Thêm `if __name__ == \"__main__\":` vào `net_utils.py` để tự test nhanh module đó.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đúng 2 file `net_utils.py` và `app.py`.",
+        "Dùng `from net_utils import is_valid_port`."
+      ],
+      "verifyMd": "Output: `22: True`, `80: True`, `0: False`, `70000: False`.",
+      "pitfallsMd": "Đặt tên file trùng với thư viện chuẩn (ví dụ đặt tên file là `json.py` hoặc `requests.py`) gây lỗi `circular import`!"
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Gọi REST API với requests kèm timeout và kiểm tra status code",
+      "promptMd": "Viết hàm `check_api(url: str) -> dict | None` sử dụng `requests.get(url, timeout=5)`. Nếu status là 2xx thì trả về `resp.json()`, nếu lỗi HTTP (4xx/5xx) hoặc lỗi kết nối/timeout thì bắt `RequestException`, in lỗi và trả về `None`.",
+      "hint1": "`RequestException` là lớp cha của `Timeout`, `ConnectionError`, `HTTPError` trong `requests`.",
+      "hint2": "Gọi `resp.raise_for_status()` ngay sau `requests.get()`.",
+      "solutionMd": "```python\nimport requests\n\ndef check_api(url: str) -> dict | None:\n    try:\n        resp = requests.get(url, timeout=5)\n        resp.raise_for_status()\n        return resp.json()\n    except requests.exceptions.RequestException as err:\n        print(f\"Request failed for {url}: {err}\")\n        return None\n```",
+      "explanationMd": "Không đặt `timeout=` là lỗi production rất hay gặp khiến script automation bị treo vĩnh viễn khi một dịch vụ bên thứ 3 bị hang.",
+      "alternativeMd": "Dùng `requests.Session()` để tái sử dụng kết nối TCP/headers khi gọi hàng loạt API tới cùng host.",
+      "extensionMd": "Xử lý thêm `ValueError` (hoặc `requests.exceptions.JSONDecodeError`) nếu API trả 200 nhưng body là HTML thay vì JSON.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Có `timeout=5`.",
+        "Có `resp.raise_for_status()`.",
+        "Bắt `requests.exceptions.RequestException`."
+      ],
+      "verifyMd": "Thử gọi một URL trả 404 hoặc không tồn tại → hàm in thông báo lỗi và trả về `None` chứ không crash.",
+      "pitfallsMd": "Chỉ kiểm tra `if resp:` (lưu ý: `bool(resp)` trong `requests` trả `False` khi status >= 400, nhưng không tự bắt lỗi JSON hoặc timeout nếu thiếu `try/except`)."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Đọc và tổng hợp dữ liệu bảng tính Excel với openpyxl (Project 2 - Programming Handout)",
+      "promptMd": "Dựa theo Project 2 trong `13 - Programming Handout` (Spreadsheets): viết script dùng thư viện `openpyxl` tạo file mẫu `inventory.xlsx` (cột: `Product`, `Inventory`, `Price`, `Supplier`), sau đó đọc lại file này để tính tổng số lượng sản phẩm theo từng `Supplier` vào một dictionary và ghi cột `Total Value = Inventory * Price` vào cột thứ 5.",
+      "hint1": "Dùng `sheet.iter_rows(min_row=2, values_only=True)` hoặc duyệt `range(2, sheet.max_row + 1)`.",
+      "hint2": "Lưu file sau khi chỉnh sửa bằng `wb.save(\"inventory_updated.xlsx\")`.",
+      "solutionMd": "```python\nimport openpyxl\n\n# Tạo file mẫu\nwb = openpyxl.Workbook()\nws = wb.active\nws.append([\"Product\", \"Inventory\", \"Price\", \"Supplier\"])\nws.append([\"Server-A\", 5, 1000, \"Dell\"])\nws.append([\"Switch-B\", 10, 300, \"Cisco\"])\nws.append([\"Server-C\", 3, 1500, \"Dell\"])\nwb.save(\"inventory.xlsx\")\n\n# Đọc & xử lý\nwb2 = openpyxl.load_workbook(\"inventory.xlsx\")\nsheet = wb2.active\nsheet.cell(1, 5, \"Total Value\")\nsupplier_totals: dict[str, int] = {}\n\nfor row in range(2, sheet.max_row + 1):\n    inv = sheet.cell(row, 2).value\n    price = sheet.cell(row, 3).value\n    supplier = sheet.cell(row, 4).value\n    supplier_totals[supplier] = supplier_totals.get(supplier, 0) + inv\n    sheet.cell(row, 5, inv * price)\n\nwb2.save(\"inventory_updated.xlsx\")\nprint(\"Products per supplier:\", supplier_totals)\n```",
+      "explanationMd": "Tự động xử lý Excel báo cáo tài sản/hạ tầng bằng `openpyxl` giúp loại bỏ thao tác thủ công dễ sai sót.",
+      "alternativeMd": "Dùng `pandas` cho các bảng dữ liệu phân tích lớn hàng trăm nghìn dòng.",
+      "extensionMd": "Tìm hiểu `sheet.max_row` và thêm kiểm tra giá trị `None` ở các ô trống.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Tạo/đọc workbook bằng `openpyxl`.",
+        "Tính tổng sản phẩm theo `Supplier` và ghi thêm cột giá trị."
+      ],
+      "verifyMd": "In ra `{'Dell': 8, 'Cisco': 10}` và file `inventory_updated.xlsx` có thêm cột `Total Value`.",
+      "pitfallsMd": "Quên `min_row=2` hoặc `range(2, ...)` làm tính nhầm cả dòng tiêu đề chữ vào phép nhân."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Dùng boto3 liệt kê VPC và Subnets trong AWS Region",
+      "promptMd": "Dựa theo `14 - Automation Handout`: viết script sử dụng `boto3.client(\"ec2\", region_name=...)` (có hỗ trợ đọc biến môi trường `AWS_ENDPOINT_URL` nếu muốn test với LocalStack) để liệt kê toàn bộ VPC (`VpcId`, `CidrBlock`, `IsDefault`) và các Subnet thuộc từng VPC.",
+      "hint1": "Lọc subnet theo VPC bằng `Filters=[{\"Name\": \"vpc-id\", \"Values\": [vpc_id]}]`.",
+      "hint2": "Bắt `botocore.exceptions.ClientError` để xử lý lỗi quyền IAM hoặc sai region.",
+      "solutionMd": "```python\nimport os\nimport boto3\nfrom botocore.exceptions import ClientError\n\ndef list_vpcs_and_subnets(region: str = \"ap-southeast-1\") -> None:\n    endpoint = os.environ.get(\"AWS_ENDPOINT_URL\")\n    ec2 = boto3.client(\"ec2\", region_name=region, endpoint_url=endpoint)\n    try:\n        vpcs = ec2.describe_vpcs().get(\"Vpcs\", [])\n        for v in vpcs:\n            vpc_id = v[\"VpcId\"]\n            print(f\"VPC {vpc_id} | CIDR: {v['CidrBlock']} | Default: {v.get('IsDefault')}\")\n            subnets = ec2.describe_subnets(\n                Filters=[{\"Name\": \"vpc-id\", \"Values\": [vpc_id]}]\n            ).get(\"Subnets\", [])\n            for s in subnets:\n                print(f\"   -> Subnet {s['SubnetId']} ({s['AvailabilityZone']}): {s['CidrBlock']}\")\n    except ClientError as err:\n        print(f\"AWS Error: {err}\")\n\nif __name__ == \"__main__\":\n    list_vpcs_and_subnets()\n```",
+      "explanationMd": "`Filters` trong `describe_subnets` giúp AWS lọc dữ liệu ngay phía server thay vì tải toàn bộ về rồi lọc bằng Python.",
+      "alternativeMd": "Dùng `boto3.resource(\"ec2\").vpcs.all()` để duyệt theo hướng đối tượng.",
+      "extensionMd": "Lấy thêm tên từ danh sách `Tags` (key `\"Name\"`) của mỗi VPC.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `ec2.describe_vpcs()` và `ec2.describe_subnets(Filters=...)`.",
+        "Hỗ trợ `endpoint_url` tùy chọn qua biến môi trường."
+      ],
+      "verifyMd": "Chạy với tài khoản AWS hoặc LocalStack sẽ in ra danh sách VPC kèm các Subnet con tương ứng.",
+      "pitfallsMd": "Hardcode `aws_access_key_id` và `aws_secret_access_key` trực tiếp vào `boto3.client(...)`."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Dùng boto3 tạo mới VPC và Subnet có gắn Tag Name",
+      "promptMd": "Viết script Python dùng `boto3.resource(\"ec2\")` (hoặc `client`) tạo một VPC với dải CIDR `10.10.0.0/16`, gắn tag `Name=devops-python-vpc`, sau đó tạo 2 Subnet bên trong VPC đó (`10.10.1.0/24` và `10.10.2.0/24`). Kèm hàm dọn dẹp (`delete_subnet`, `delete_vpc`) để không để lại tài nguyên rác.",
+      "hint1": "Với `ec2_resource = boto3.resource(\"ec2\")`, có thể gọi `vpc = ec2_resource.create_vpc(CidrBlock=\"10.10.0.0/16\")` rồi `vpc.create_subnet(...)`.",
+      "hint2": "Phải xóa hết các Subnet trước khi gọi `vpc.delete()`.",
+      "solutionMd": "```python\nimport os\nimport boto3\n\nec2 = boto3.resource(\n    \"ec2\",\n    region_name=\"ap-southeast-1\",\n    endpoint_url=os.environ.get(\"AWS_ENDPOINT_URL\"),\n)\n\nvpc = ec2.create_vpc(CidrBlock=\"10.10.0.0/16\")\nvpc.create_tags(Tags=[{\"Key\": \"Name\", \"Value\": \"devops-python-vpc\"}])\nvpc.wait_until_available()\nprint(\"Created VPC:\", vpc.id)\n\ns1 = vpc.create_subnet(CidrBlock=\"10.10.1.0/24\")\ns2 = vpc.create_subnet(CidrBlock=\"10.10.2.0/24\")\nprint(\"Created Subnets:\", s1.id, s2.id)\n\n# Dọn dẹp sau khi thử nghiệm (xóa subnet trước, xóa VPC sau)\ns1.delete()\ns2.delete()\nvpc.delete()\nprint(\"Cleaned up VPC & Subnets\")\n```",
+      "explanationMd": "Gọi `vpc.wait_until_available()` (Waiter của `boto3`) đảm bảo VPC sẵn sàng trước khi thao tác tiếp. Lưu ý trong thực tế sản xuất, hạ tầng cố định như VPC nên quản lý bằng **Terraform** (Module 13), còn `boto3` dùng cho tự động hóa vận hành động.",
+      "alternativeMd": "Dùng `boto3.client(\"ec2\")` kết hợp `ec2.get_waiter(\"vpc_available\")`.",
+      "extensionMd": "Tạo thêm Internet Gateway (`create_internet_gateway`) và gắn vào VPC.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Tạo VPC + `create_tags(Tags=[{\"Key\": \"Name\", \"Value\": ...}])`.",
+        "Tạo 2 subnet từ `vpc.id`.",
+        "Có bước dọn dẹp sạch."
+      ],
+      "verifyMd": "Script tạo và dọn sạch VPC/Subnets không báo lỗi `DependencyViolation`.",
+      "pitfallsMd": "Cố gọi `vpc.delete()` khi vẫn còn Subnet bên trong làm AWS báo `DependencyViolation`."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Xử lý Pagination (Paginator) khi truy vấn hàng trăm EC2 Instances với Boto3",
+      "promptMd": "API `describe_instances` hoặc `list_objects_v2` (S3) của AWS mặc định chỉ trả về tối đa 1 trang kết quả (kèm `NextToken`). Nếu công ty có 500 EC2 hoặc 5.000 file S3 mà bạn chỉ gọi `describe_instances()` 1 lần thì sẽ bị sót dữ liệu! Hãy viết hàm dùng **Paginator** của `boto3` (`ec2.get_paginator(\"describe_instances\")`) để duyệt hết tất cả các trang và đếm tổng số instance theo trạng thái (`running`, `stopped`).",
+      "hint1": "Mỗi page từ `paginator.paginate()` có cấu trúc giống hệt kết quả trả về của `describe_instances()`.",
+      "hint2": "Trạng thái nằm ở `inst[\"State\"][\"Name\"]`.",
+      "solutionMd": "```python\nimport os\nimport boto3\n\ndef count_ec2_by_state(region: str = \"ap-southeast-1\") -> dict[str, int]:\n    ec2 = boto3.client(\n        \"ec2\",\n        region_name=region,\n        endpoint_url=os.environ.get(\"AWS_ENDPOINT_URL\"),\n    )\n    paginator = ec2.get_paginator(\"describe_instances\")\n    counts: dict[str, int] = {}\n\n    for page in paginator.paginate():\n        for reservation in page.get(\"Reservations\", []):\n            for inst in reservation.get(\"Instances\", []):\n                state = inst[\"State\"][\"Name\"]\n                counts[state] = counts.get(state, 0) + 1\n    return counts\n\nif __name__ == \"__main__\":\n    print(\"EC2 summary:\", count_ec2_by_state())\n```",
+      "explanationMd": "Dùng `get_paginator` là dấu hiệu phân biệt code `boto3` đạt chuẩn Production với code demo: nó tự động xử lý `NextToken` mà không cần viết vòng lặp `while` thủ công dễ sai.",
+      "alternativeMd": "Truyền `PaginationConfig={\"PageSize\": 100}` vào `paginate()` để điều chỉnh kích thước mỗi trang.",
+      "extensionMd": "Áp dụng tương tự `s3.get_paginator(\"list_objects_v2\")` cho một S3 bucket.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `client.get_paginator(\"describe_instances\")`.",
+        "Duyệt qua `paginator.paginate()` → `Reservations` → `Instances`."
+      ],
+      "verifyMd": "Hàm trả về tổng hợp đầy đủ mọi trang kết quả (VD `{'running': 12, 'stopped': 3}`).",
+      "pitfallsMd": "Gọi 1 lần `ec2.describe_instances()` không kiểm tra `NextToken` nên bị mất dữ liệu khi số lượng tài nguyên lớn."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Gọi REST API có phân trang (Pagination) & Retry tự động khi gặp HTTP 429/503",
+      "promptMd": "Khi gọi GitLab/GitHub REST API lấy toàn bộ danh sách commit hoặc project, API trả về theo trang (`?page=1&per_page=20`) và đôi khi bị giới hạn tốc độ (`429 Too Many Requests`) hoặc lỗi tạm thời (`503`). Hãy cấu hình `requests.Session()` gắn `HTTPAdapter` với `urllib3.util.retry.Retry` tự động thử lại tối đa 3 lần với `backoff_factor=1` cho các mã `[429, 500, 502, 503, 504]`.",
+      "hint1": "Import `from requests.adapters import HTTPAdapter` và `from urllib3.util.retry import Retry`.",
+      "hint2": "Dùng `session.mount(\"https://\", HTTPAdapter(max_retries=retry_strategy))`.",
+      "solutionMd": "```python\nimport requests\nfrom requests.adapters import HTTPAdapter\nfrom urllib3.util.retry import Retry\n\ndef create_resilient_session() -> requests.Session:\n    retry = Retry(\n        total=3,\n        backoff_factor=1,\n        status_forcelist=[429, 500, 502, 503, 504],\n        allowed_methods=[\"GET\", \"HEAD\"],\n    )\n    adapter = HTTPAdapter(max_retries=retry)\n    session = requests.Session()\n    session.mount(\"https://\", adapter)\n    session.mount(\"http://\", adapter)\n    return session\n\nif __name__ == \"__main__\":\n    s = create_resilient_session()\n    r = s.get(\"https://api.github.com/zen\", timeout=5)\n    print(r.status_code, r.text)\n```",
+      "explanationMd": "Exponential backoff (`backoff_factor=1` → chờ 1s, 2s, 4s) kết hợp `Session` giúp script automation không bị gãy trước các sự cố mạng chập chờn hoặc rate-limit.",
+      "alternativeMd": "Dùng thư viện `tenacity` cho cơ chế retry linh hoạt hơn.",
+      "extensionMd": "Viết vòng lặp đọc header `X-Next-Page` của GitLab API để lấy hết mọi trang project.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Cấu hình `Retry` với `total=3`, `backoff_factor=1`, `status_forcelist`.",
+        "Mount vào `requests.Session()` cho `https://`."
+      ],
+      "verifyMd": "Session gửi request thành công và tự động retry khi gặp các HTTP status lỗi tạm thời.",
+      "pitfallsMd": "Bật retry cho phương thức `POST` không idempotent (có thể tạo trùng tài nguyên nếu server đã xử lý nhưng timeout lúc trả response)."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi NoRegionError và NoCredentialsError khi chạy boto3",
+      "promptMd": "Một thành viên chạy script `boto3.client(\"ec2\").describe_vpcs()` trên server mới và gặp lần lượt 2 lỗi:\n1. `botocore.exceptions.NoRegionError: You must specify a region.`\n2. `botocore.exceptions.NoCredentialsError: Unable to locate credentials`\nHãy giải thích thứ tự tìm kiếm credentials/region của `boto3` và chỉ ra cách cấu hình đúng trên máy cá nhân lẫn trên EC2 Production.",
+      "hint1": "Chạy `aws configure` tạo ra `~/.aws/credentials` và `~/.aws/config`.",
+      "hint2": "Trên EC2 Production không bao giờ chép Access Key lên máy — hãy gắn **IAM Instance Profile (Role)**!",
+      "solutionMd": "**Nguyên nhân:** `boto3` cần biết cả AWS Region và Credentials theo thứ tự ưu tiên: tham số truyền trực tiếp → biến môi trường (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`) → file `~/.aws/credentials` & `~/.aws/config` → IAM Role (Instance Metadata trên EC2/ECS/EKS).\n\n**Cách khắc phục chuẩn:**\n- **Trên máy Dev / Local:** Chạy `aws configure` (hoặc đặt `export AWS_DEFAULT_REGION=ap-southeast-1`, `AWS_ACCESS_KEY_ID=...`, `AWS_SECRET_ACCESS_KEY=...`).\n- **Trên EC2 / EKS Production:** **Không tạo file `~/.aws/credentials`** — gắn một **IAM Role** có quyền tối thiểu (Least Privilege) trực tiếp vào EC2 Instance hoặc Pod ServiceAccount; `boto3` sẽ tự động lấy temporary credentials an toàn.",
+      "explanationMd": "Hiểu chuỗi tìm kiếm credentials giúp tránh lỗi deploy khi đưa code từ laptop lên EC2/Docker container.",
+      "alternativeMd": "Dùng `AWS_PROFILE=dev` khi máy cá nhân quản lý nhiều tài khoản AWS.",
+      "extensionMd": "Kiểm tra profile hiện tại bằng `aws sts get-caller-identity`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Nêu thứ tự tìm kiếm credentials của `boto3`.",
+        "Nêu cách fix cho máy local (`aws configure` / env vars) và cho EC2 Production (**IAM Role**)."
+      ],
+      "verifyMd": "`boto3.client(\"sts\").get_caller_identity()` trả về `Account` và `Arn` hợp lệ.",
+      "pitfallsMd": "Copy file `~/.aws/credentials` vào bên trong Docker image hoặc Git repo!"
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Lỗi ModuleNotFoundError dù đã pip install xong",
+      "promptMd": "Học viên gõ `pip install requests` thành công, nhưng ngay sau đó gõ `python3 myscript.py` lại báo `ModuleNotFoundError: No module named 'requests'`. Hãy giải thích 2 nguyên nhân phổ biến gây lệch môi trường này và cách sửa dứt điểm.",
+      "hint1": "`pip` có thể trỏ tới Python 3.10 còn `python3` trỏ tới Python 3.12, hoặc `pip` cài vào global còn bạn chạy trong `venv` (và ngược lại).",
+      "hint2": "Luôn dùng `python3 -m pip install <pkg>` để đảm bảo dùng đúng `pip` của chính trình thông dịch `python3` đang chạy!",
+      "solutionMd": "**2 nguyên nhân chính:**\n1. `pip` và `python3` đang trỏ tới **2 bản cài đặt Python khác nhau** trên hệ thống (kiểm tra bằng `which pip` vs `which python3`, hoặc `pip --version`).\n2. Đã tạo `.venv` nhưng quên `activate` trước khi chạy `pip` hoặc `python3`.\n\n**Cách sửa dứt điểm:**\n```bash\n# Kích hoạt đúng venv của dự án\nsource .venv/bin/activate\n\n# Luôn gọi pip thông qua chính python3 đang dùng\npython -m pip install requests\npython myscript.py\n```",
+      "explanationMd": "`python -m pip` đảm bảo 100% gói được cài vào đúng `site-packages` của chính binary `python` sẽ thực thi script.",
+      "alternativeMd": "Gọi trực tiếp `.venv/bin/python myscript.py` trong cron job để không phụ thuộc `activate`.",
+      "extensionMd": "Kiểm tra đường dẫn tìm module của Python bằng `python -c \"import sys; print(sys.path)\"`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích sự lệch giữa `pip` và `python3` (khác interpreter hoặc chưa kích hoạt `venv`).",
+        "Nêu lệnh chuẩn `python3 -m pip install ...`."
+      ],
+      "verifyMd": "`python -c \"import requests; print(requests.__file__)\"` trỏ vào bên trong `.venv/`.",
+      "pitfallsMd": "Cố sửa bằng `sudo pip install --break-system-packages` làm hỏng gói Python hệ thống của Ubuntu."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Dùng Boto3 tag hàng loạt EC2 không có chủ sở hữu để kiểm soát chi phí",
+      "promptMd": "Cuối tháng hóa đơn AWS tăng vọt vì nhiều người tự bật EC2 test rồi quên tắt, lại không gắn tag `Owner` hay `Environment`. Hãy viết một script Python `boto3` tự động quét toàn bộ EC2 đang `running` trong region, kiểm tra những máy nào **thiếu tag `Environment`**, ghi lại danh sách ID để báo cáo và gắn tạm tag `NeedsReview=true` (có hỗ trợ chế độ `--dry-run` chỉ in ra mà không sửa thật).",
+      "hint1": "Chuyển list `Tags` (`[{'Key': ..., 'Value': ...}]`) thành dict `{t['Key']: t['Value'] for t in inst.get('Tags', [])}` để tra cứu nhanh.",
+      "hint2": "Với `create_tags`, có thể truyền `DryRun=args.dry_run` hoặc tự bọc `if args.dry_run:`.",
+      "solutionMd": "```python\nimport argparse\nimport os\nimport boto3\n\ndef audit_untagged_ec2(region: str, dry_run: bool) -> None:\n    ec2 = boto3.client(\n        \"ec2\", region_name=region, endpoint_url=os.environ.get(\"AWS_ENDPOINT_URL\")\n    )\n    paginator = ec2.get_paginator(\"describe_instances\")\n    untagged_ids = []\n\n    for page in paginator.paginate(Filters=[{\"Name\": \"instance-state-name\", \"Values\": [\"running\"]}]):\n        for res in page.get(\"Reservations\", []):\n            for inst in res.get(\"Instances\", []):\n                tags = {t[\"Key\"]: t[\"Value\"] for t in inst.get(\"Tags\", [])}\n                if \"Environment\" not in tags:\n                    untagged_ids.append(inst[\"InstanceId\"])\n\n    print(f\"Found {len(untagged_ids)} running instances missing 'Environment' tag: {untagged_ids}\")\n    if untagged_ids and not dry_run:\n        ec2.create_tags(Resources=untagged_ids, Tags=[{\"Key\": \"NeedsReview\", \"Value\": \"true\"}])\n        print(\"Tagged instances with NeedsReview=true\")\n\nif __name__ == \"__main__\":\n    p = argparse.ArgumentParser()\n    p.add_argument(\"--region\", default=\"ap-southeast-1\")\n    p.add_argument(\"--dry-run\", action=\"store_true\")\n    args = p.parse_args()\n    audit_untagged_ec2(args.region, args.dry_run)\n```",
+      "explanationMd": "Kết hợp `Paginator` + chuyển `Tags` thành `dict` + `--dry-run` là mẫu chuẩn cho mọi script FinOps/Governance trên AWS.",
+      "alternativeMd": "Dùng AWS Config Rules để cảnh báo tự động theo thời gian thực.",
+      "extensionMd": "Gửi danh sách `untagged_ids` lên kênh Slack FinOps bằng `requests.post`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Lọc EC2 `running`.",
+        "Kiểm tra danh sách `Tags` của từng instance.",
+        "Hỗ trợ `--dry-run` trước khi gọi `create_tags`."
+      ],
+      "verifyMd": "Chạy với `--dry-run` chỉ in danh sách ID; chạy bỏ `--dry-run` gắn tag `NeedsReview=true`.",
+      "pitfallsMd": "Gọi `inst['Tags']` trực tiếp không dùng `.get('Tags', [])` sẽ gây `KeyError` nếu EC2 hoàn toàn chưa có tag nào!"
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Công cụ đồng bộ GitHub/GitLab Repo + Kiểm tra trạng thái lên Slack Webhook (Mock)",
+      "promptMd": "Viết ứng dụng nhỏ gồm `requirements.txt` (`requests`), `reporter.py` và `main.py`:\n1. Đọc danh sách tên repo từ file `repos.txt`.\n2. Với mỗi repo (VD `torvalds/linux`, `ansible/ansible`), gọi GitHub REST API lấy `stargazers_count`, `open_issues_count`, `pushed_at` (dùng `requests.Session` có `Retry` và `timeout=5`).\n3. Tổng hợp thành bản tin JSON và gửi POST tới một webhook URL (đọc từ biến môi trường `WEBHOOK_URL`, nếu chưa đặt thì in bản tin JSON ra console để test local an toàn).",
+      "hint1": "Dùng `requests.post(webhook_url, json=payload, timeout=5)` khi gửi JSON.",
+      "hint2": "Bọc từng repo trong `try/except` để 1 repo lỗi 404 không làm dừng cả danh sách.",
+      "solutionMd": "```python\n# main.py\nimport json\nimport os\nfrom pathlib import Path\nimport requests\nfrom requests.adapters import HTTPAdapter\nfrom urllib3.util.retry import Retry\n\ndef build_session() -> requests.Session:\n    retry = Retry(total=3, backoff_factor=0.5, status_forcelist=[429, 500, 502, 503, 504])\n    s = requests.Session()\n    s.mount(\"https://\", HTTPAdapter(max_retries=retry))\n    return s\n\ndef main() -> None:\n    repos_file = Path(\"repos.txt\")\n    if not repos_file.exists():\n        repos_file.write_text(\"ansible/ansible\\ndocker/cli\\n\", encoding=\"utf-8\")\n\n    session = build_session()\n    report = []\n    for line in repos_file.read_text(encoding=\"utf-8\").splitlines():\n        repo = line.strip()\n        if not repo or repo.startswith(\"#\"):\n            continue\n        try:\n            r = session.get(f\"https://api.github.com/repos/{repo}\", timeout=5)\n            r.raise_for_status()\n            d = r.json()\n            report.append({\n                \"repo\": repo,\n                \"stars\": d.get(\"stargazers_count\"),\n                \"open_issues\": d.get(\"open_issues_count\"),\n                \"last_push\": d.get(\"pushed_at\"),\n            })\n        except requests.exceptions.RequestException as err:\n            report.append({\"repo\": repo, \"error\": str(err)})\n\n    webhook = os.environ.get(\"WEBHOOK_URL\")\n    payload = {\"text\": json.dumps(report, indent=2)}\n    if webhook:\n        resp = session.post(webhook, json=payload, timeout=5)\n        resp.raise_for_status()\n        print(\"[OK] Sent report to webhook.\")\n    else:\n        print(\"[DRY-RUN] WEBHOOK_URL not set. Payload:\")\n        print(payload[\"text\"])\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "explanationMd": "Kết hợp cấu hình qua biến môi trường, `Session` chống đứt mạng tạm thời, xử lý lỗi từng item độc lập và chế độ dry-run khi chưa có webhook.",
+      "alternativeMd": "Dùng GitLab API (`/api/v4/projects/:id`) kèm header `PRIVATE-TOKEN` cho repo nội bộ.",
+      "extensionMd": "Thêm lịch chạy hàng ngày bằng cron hoặc GitHub Actions.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Đủ `Session` + `Retry` + `timeout`, `os.environ.get`, xử lý `RequestException`.",
+        "An toàn không lỗi khi `WEBHOOK_URL` chưa thiết lập."
+      ],
+      "verifyMd": "Chạy `python3 main.py` in ra JSON thống kê `ansible/ansible` và `docker/cli` (khi có mạng) hoặc báo lỗi rõ ràng theo từng repo nếu offline.",
+      "pitfallsMd": "Đặt 1 `try/except` bọc cả vòng `for` khiến repo đầu tiên 404 làm bỏ qua toàn bộ các repo sau."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Cô lập môi trường với venv — Không đụng vào System Python",
+      "scenarioMd": "Bạn cài một thư viện Python bằng `sudo pip install` thẳng vào hệ điều hành Ubuntu, vô tình nâng cấp gói phụ thuộc của `apt`/`cloud-init` làm công cụ hệ thống bị lỗi.",
+      "reflectionMd": "Vì sao luôn phải tạo `python3 -m venv` cho mọi dự án và công cụ Python riêng?",
+      "suggestedAnswerMd": "Hệ điều hành Linux dùng chính Python hệ thống cho nhiều tiện ích quản trị. Cô lập bằng `venv` + `requirements.txt` vừa bảo vệ OS khỏi xung đột gói, vừa giúp dự án có thể tái tạo giống hệt nhau trên máy khác và trong Docker container."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Never Hardcode Credentials — Dùng Env Vars & IAM Roles",
+      "scenarioMd": "Khi test nhanh `boto3` hoặc GitLab API, bạn dán thẳng `aws_secret_access_key` hoặc `PRIVATE-TOKEN` vào file `.py` để chạy cho lẹ.",
+      "reflectionMd": "Những cơ chế nào thay thế hoàn toàn việc ghi cứng secret trong code Python?",
+      "suggestedAnswerMd": "Ở local: dùng biến môi trường (`os.environ`), file `.env` (đưa vào `.gitignore`), hoặc `~/.aws/credentials`. Khi chạy trên AWS (EC2/ECS/EKS/Lambda): luôn dùng **IAM Role** để `boto3` tự nhận temporary credentials không cần lưu key tĩnh."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Resilient API Calls: Timeout + Retry + Pagination",
+      "scenarioMd": "Script Python chạy tốt khi test với 5 EC2 và mạng văn phòng ổn định, nhưng khi chạy trên Production với 300 EC2 thì vừa thiếu dữ liệu vừa hay bị treo.",
+      "reflectionMd": "Ba yếu tố nào biến một script API thử nghiệm thành script Production?",
+      "suggestedAnswerMd": "Luôn đặt `timeout=` cho mọi request mạng; cấu hình `Retry` với exponential backoff cho lỗi tạm thời (429/5xx); và sử dụng `Paginator` (hoặc vòng lặp page) để không bao giờ bỏ sót dữ liệu khi quy mô tăng lên."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Lệnh chuẩn để tạo một môi trường ảo (virtual environment) tên `.venv` bằng Python 3 là gì?",
+      "payload": {
+        "options": [
+          "pip create .venv",
+          "python3 -m venv .venv",
+          "python3 --virtualenv .venv",
+          "venv init .venv"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Module `venv` được tích hợp sẵn trong Python 3 và gọi qua `python3 -m venv <dir>`.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Để xuất toàn bộ danh sách các gói Python cùng phiên bản hiện có trong `.venv` ra file `requirements.txt`, bạn chạy lệnh nào?",
+      "payload": {
+        "options": [
+          "pip export > requirements.txt",
+          "pip freeze > requirements.txt",
+          "pip list --save requirements.txt",
+          "python3 -m dump requirements.txt"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`pip freeze > requirements.txt` xuất danh sách chính xác `package==version` để cài lại bằng `pip install -r requirements.txt`.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Đúng hay Sai: Khi gọi `requests.get(url)`, nếu server đích không phản hồi, mặc định thư viện `requests` sẽ tự động ngắt kết nối sau 5 giây.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Mặc định `requests` KHÔNG có timeout (`timeout=None`) — tiến trình có thể bị treo vô thời hạn nếu không truyền tường minh `timeout=10`.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Sau khi gọi `resp = requests.get(url, timeout=10)`, phương thức nào giúp tự động ném ngoại lệ `HTTPError` nếu server trả về mã `404` hoặc `500`?",
+      "payload": {
+        "options": [
+          "resp.check_error()",
+          "resp.raise_for_status()",
+          "resp.throw_if_bad()",
+          "resp.json()"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`resp.raise_for_status()` kiểm tra `status_code` và ném `HTTPError` cho các mã 4xx và 5xx.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Sự khác biệt giữa `boto3.client('ec2')` và `boto3.resource('ec2')` là gì?",
+      "payload": {
+        "options": [
+          "`client` là giao diện low-level ánh xạ 1-1 với AWS API (trả về dict, hỗ trợ mọi dịch vụ); `resource` là giao diện OOP cấp cao nhưng không có ở mọi dịch vụ",
+          "`resource` nhanh hơn `client` gấp 10 lần",
+          "`client` chỉ đọc được, `resource` mới tạo được EC2",
+          "`resource` dùng cho AWS, `client` dùng cho GCP"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`boto3.client` hỗ trợ đầy đủ 100% AWS API và các tính năng mới nhất.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Khi làm việc với `boto3` trên EC2 Production, thay vì chép Access Key lên file `~/.aws/credentials`, phương án bảo mật khuyến nghị là gắn một ______ Role cho EC2 instance.",
+      "payload": {
+        "acceptedAnswers": [
+          "IAM"
+        ]
+      },
+      "explanationMd": "IAM Role (Instance Profile) cấp temporary credentials tự động xoay vòng cho `boto3` mà không cần lưu key tĩnh trên đĩa.",
+      "type": "fill",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Chọn TẤT CẢ các nguồn mà `boto3` tự động kiểm tra để tìm AWS Credentials:",
+      "payload": {
+        "options": [
+          "Biến môi trường AWS_ACCESS_KEY_ID và AWS_SECRET_ACCESS_KEY",
+          "File ~/.aws/credentials",
+          "IAM Role gắn vào EC2 / ECS / EKS",
+          "File /etc/hosts"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "`boto3` kiểm tra theo chuỗi credential chain chuẩn từ tham số → env vars → `~/.aws/credentials` → IAM Role metadata.",
+      "type": "multi",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Khi gọi `ec2.describe_instances()` trên một tài khoản AWS có 500 EC2 instance, tại sao nên dùng `ec2.get_paginator('describe_instances')`?",
+      "payload": {
+        "options": [
+          "Để nén dữ liệu giảm dung lượng mạng",
+          "Để tự động duyệt hết tất cả các trang kết quả qua `NextToken` mà không bị sót instance",
+          "Để bỏ qua xác thực IAM",
+          "Để xóa tự động các instance đang stopped"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "AWS API phân trang kết quả lớn; Paginator tự động gọi tiếp các trang sau cho đến khi hết dữ liệu.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Ghép mỗi thư viện Python với công dụng tương ứng trong DevOps:",
+      "payload": {
+        "pairs": {
+          "requests": "Gọi REST API HTTP/HTTPS (GitLab, GitHub, Webhook)",
+          "boto3": "AWS SDK chính thức tự động hóa dịch vụ AWS",
+          "openpyxl": "Đọc và ghi file bảng tính Excel (.xlsx)",
+          "paramiko": "Kết nối và thực thi lệnh qua SSH trong Python"
+        }
+      },
+      "explanationMd": "Đây là 4 thư viện được sử dụng trực tiếp trong tài liệu `13 - Programming` và `14 - Automation`.",
+      "type": "match",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Sắp xếp đúng thứ tự tạo và sử dụng một dự án Python chuẩn với `venv`:",
+      "payload": {
+        "items": [
+          "pip install requests boto3",
+          "python3 -m venv .venv",
+          "pip freeze > requirements.txt",
+          "source .venv/bin/activate"
+        ],
+        "correctOrder": [
+          "python3 -m venv .venv",
+          "source .venv/bin/activate",
+          "pip install requests boto3",
+          "pip freeze > requirements.txt"
+        ]
+      },
+      "explanationMd": "Tạo venv → kích hoạt venv → cài thư viện → lưu `requirements.txt`.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Đúng hay Sai: Đặt tên file script Python của bạn là `requests.py` trong khi bên trong lại viết `import requests` để dùng thư viện `requests` sẽ gây lỗi circular import / shadowing.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Python ưu tiên tìm module trong thư mục hiện tại trước `site-packages`, nên `requests.py` sẽ tự import chính nó thay vì thư viện ngoài.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Để lấy biến môi trường `GITLAB_TOKEN` một cách an toàn mà không bị `KeyError` nếu biến chưa đặt, ta dùng biểu thức nào?",
+      "payload": {
+        "options": [
+          "os.environ[\"GITLAB_TOKEN\"]",
+          "os.environ.get(\"GITLAB_TOKEN\")",
+          "os.getenv[\"GITLAB_TOKEN\"]",
+          "sys.env(\"GITLAB_TOKEN\")"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`os.environ.get(\"KEY\")` (hoặc `os.getenv(\"KEY\")`) trả về `None` (hoặc giá trị mặc định truyền vào) nếu biến chưa tồn tại.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Khi xóa một VPC tạo bằng `boto3`, lỗi `DependencyViolation` thường xảy ra vì nguyên nhân gì?",
+      "payload": {
+        "options": [
+          "Chưa xóa hết các tài nguyên phụ thuộc bên trong VPC (như Subnet, Internet Gateway, Security Group tùy chỉnh) trước khi xóa VPC",
+          "VPC chưa được gắn tag Name",
+          "Region không hỗ trợ xóa VPC",
+          "Chưa cài thư viện `requests`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "AWS yêu cầu xóa các tài nguyên con phụ thuộc trước khi cho phép `delete_vpc()`.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Khi gọi GitLab REST API bằng `requests`, header tiêu chuẩn để truyền Personal Access Token là gì?",
+      "payload": {
+        "options": [
+          "\"X-GitLab-User\"",
+          "\"PRIVATE-TOKEN\"",
+          "\"Cookie\"",
+          "\"Accept-Encoding\""
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "GitLab API sử dụng header `PRIVATE-TOKEN: <token>` (hoặc `Authorization: Bearer <token>`).",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Khi chạy `pip` và `python3` bị lệch phiên bản trên máy, cách gọi chắc chắn dùng đúng `pip` của trình thông dịch `python3` hiện tại là `python3 -m ______ install requests`.",
+      "payload": {
+        "acceptedAnswers": [
+          "pip"
+        ]
+      },
+      "explanationMd": "`python3 -m pip` chạy module `pip` bên trong chính `python3` đang được gọi.",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "Tạo & dùng Python Virtual Environment",
+      "back": "python3 -m venv .venv -> source .venv/bin/activate -> pip install ... -> pip freeze > requirements.txt."
+    },
+    {
+      "front": "requests Best Practices",
+      "back": "Luôn đặt timeout=, gọi resp.raise_for_status(), bắt requests.exceptions.RequestException, dùng Session + Retry cho Production."
+    },
+    {
+      "front": "boto3.client vs boto3.resource",
+      "back": "client: low-level 1-1 AWS API, trả dict, hỗ trợ 100% dịch vụ. resource: OOP high-level, chỉ có ở một số dịch vụ (ec2, s3, dynamodb...)."
+    },
+    {
+      "front": "boto3 Paginator",
+      "back": "client.get_paginator('describe_instances').paginate() tự động duyệt hết mọi trang kết quả qua NextToken."
+    },
+    {
+      "front": "Cách cấp quyền AWS cho boto3 trên Production",
+      "back": "Dùng IAM Role gắn vào EC2/EKS/Lambda; không lưu Access Key tĩnh vào code hay ~/.aws/credentials."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Tại sao cần dùng Virtual Environment (`venv`) trong Python?",
+      "sampleAnswer": "Mỗi dự án có thể yêu cầu phiên bản thư viện khác nhau (VD dự án A dùng `boto3==1.28`, dự án B dùng `boto3==1.35`). `venv` cô lập thư viện theo từng thư mục dự án, tránh xung đột phiên bản và không làm hỏng các gói Python hệ thống của Linux OS."
+    },
+    {
+      "question": "Trong `boto3`, bạn chọn `client` hay `resource` và tại sao?",
+      "sampleAnswer": "Ưu tiên `boto3.client` vì nó hỗ trợ 100% dịch vụ và tính năng mới của AWS, có đầy đủ Paginator và Waiter, và được AWS khuyến nghị cho code mới (AWS không còn phát triển thêm cho tầng `resource`)."
+    },
+    {
+      "question": "Làm thế nào để gọi một REST API trong Python một cách an toàn cho hệ thống tự động hóa?",
+      "sampleAnswer": "Đọc token từ biến môi trường hoặc Secret Manager; đặt `timeout=` rõ ràng; kiểm tra lỗi bằng `resp.raise_for_status()`; bọc trong `try/except RequestException`; và dùng `requests.Session` kết hợp `Retry` (exponential backoff) cho các lỗi mạng/rate-limit tạm thời."
+    }
+  ],
+  "resources": [
+    {
+      "title": "NEW Handouts: 13 - Programming with Python (p15-20)",
+      "sourcePath": "NEW handouts + checklists/13 - Programming Handout.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "NEW Handouts: 14 - Automation with Python & Boto3 (p1-5)",
+      "sourcePath": "NEW handouts + checklists/14 - Automation Handout.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "NEW Checklists: 14 - Automation Checklist (Part 1)",
+      "sourcePath": "NEW handouts + checklists/14 - Automation Checklist.pdf",
+      "resourceType": "pdf"
+    }
+  ]
+}

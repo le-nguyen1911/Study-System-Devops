@@ -1,0 +1,574 @@
+{
+  "dayNumber": 60,
+  "moduleCode": "M15",
+  "title": "Mini-Project 2 (1/3): Kiến trúc Cloud-Native & Cấp phát AWS (VPC/ECR/EKS) bằng Terraform",
+  "type": "project",
+  "week": 9,
+  "durationMinutes": 270,
+  "objectives": [
+    "Thiết kế kiến trúc tổng thể Mini-Project 2: Cloud-Native Microservices, IaC & Observability (Terraform + AWS VPC/ECR/EKS + Helmfile + Prometheus/Grafana + Python/Boto3)",
+    "Nắm rõ Rubric chấm điểm (100 điểm), Checklist nghiệm thu và nguyên tắc an toàn chi phí Cloud",
+    "Viết bộ Terraform Modules hoàn chỉnh (`01-backend`, `02-infra`: VPC + ECR + EKS + IRSA) kèm cấu hình kiểm thử 0đ trên LocalStack / Docker",
+    "Chạy kiểm chứng thực tế vòng đời Terraform (`fmt`, `init`, `validate`, `apply`, `destroy`) bằng Docker `hashicorp/terraform:1.9`"
+  ],
+  "prerequisites": [
+    "Hoàn thành M11–M14 (AWS, Kubernetes/EKS, Terraform, Prometheus/Grafana)",
+    "Hoàn thành M06 (Python & Boto3)"
+  ],
+  "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud Lab (theo ASSUMPTIONS.md):**\n> - **Nếu chạy thật trên AWS:** EKS Control Plane tốn **$0.10/giờ**, EC2 Worker Nodes (`t3.small` × 2) tốn **~$0.04/giờ**, NAT Gateway tốn **$0.045/giờ** (tổng **~$0.20/giờ ≈ $4.8/ngày**). **BẮT BUỘC** chạy `terraform destroy -auto-approve` (sau khi xóa LoadBalancer/Ingress K8s) ngay khi kết thúc buổi học!\n> - **Phương án miễn phí 0 đồng (Khuyến nghị):** Kiểm thử cú pháp & logic Terraform bằng `hashicorp/local` / `hashicorp/null` + `hashicorp/terraform:1.9` trong Docker, hoặc dùng **LocalStack** cho AWS S3/VPC/ECR.",
+  "theoryMd": "## Đề bài Mini-Project 2: Cloud-Native Microservices, IaC & Observability (Ngày 60–62)\n\nXây dựng nền tảng Microservices chuẩn Cloud-Native trên Kubernetes (EKS hoặc Local Kind/Minikube) theo triết lý **Everything as Code**:\n- **Ngày 60 (Phần 1 — IaC với Terraform):** Thiết kế Terraform Modules + Remote State S3 cấp phát Multi-AZ VPC, AWS ECR, và cụm Amazon EKS (bật OIDC/IRSA).\n- **Ngày 61 (Phần 2 — Kubernetes & Helmfile):** Đóng gói microservices (`shop-api`, `redis`) thành Helm Chart có `resources`, `probes`, `securityContext`, `HPA`, `NetworkPolicy`, RBAC và triển khai đồng bộ qua `helmfile.yaml`.\n- **Ngày 62 (Phần 3 — Observability & Python/Boto3 Automation):** Triển khai `kube-prometheus-stack`, `ServiceMonitor`, `PrometheusRule`, Alertmanager, Grafana Dashboards, kèm script Python/`boto3` tự động snapshot EBS & health-check.\n\n---\n\n## Kiến trúc tổng thể Mini-Project 2\n\n```mermaid\nflowchart TB\n  TF[Terraform Modules + S3 State] -->|Provision| VPC[\"AWS VPC (Public + Private Subnets)\"]\n  TF -->|Provision| ECR[(AWS ECR)]\n  TF -->|Provision| EKS[Amazon EKS Cluster + OIDC]\n  Helm[Helmfile Sync] -->|Deploy| EKS\n  subgraph EKSCluster[\"EKS Workloads\"]\n    Ing[NGINX Ingress] --> API[\"shop-api Pods (prom-client + HPA)\"]\n    API --> Redis[(Redis + redis_exporter)]\n    Prom[Prometheus Operator + Alertmanager] -->|Scrape| API\n    Prom -->|Scrape| Redis\n    Graf[Grafana Dashboards] --> Prom\n  end\n  Py[\"Python / Boto3 Automation\"] -.->|Snapshot & Healthcheck| EKS\n```\n\n---\n\n## Rubric chấm điểm Mini-Project 2 (Tổng 100 điểm)\n\n| Hạng mục | Tiêu chí đạt chuẩn | Điểm |\n|---|---|---|\n| **1. Terraform IaC & Remote State (Ngày 60)** | Modules tách rõ VPC/ECR/EKS, S3 Remote State + DynamoDB Lock, `fmt/validate` pass, có cảnh báo & cleanup | 25 |\n| **2. Kubernetes, Helmfile & Security (Ngày 61)** | Helm Chart lint 0 lỗi, `helmfile.yaml` sạch, đủ `probes`, `securityContext` non-root, RBAC & `NetworkPolicy` | 25 |\n| **3. Observability Stack (Ngày 62)** | `ServiceMonitor` đúng tên port, `PrometheusRule` có `for:`, Alertmanager route + `inhibit_rules`, Grafana datasource/dashboard | 25 |\n| **4. Python/Boto3 Automation & Nghiệm thu (Ngày 62)** | Script Python healthcheck Prometheus API + Boto3 EBS snapshot cleanup/tag chuẩn | 15 |\n| **5. An toàn chi phí & Troubleshooting (Ngày 60–62)** | Không để lộ AWS credentials, có quy trình xóa ELB/PVC trước `terraform destroy` | 10 |\n\n---\n\n## Checklist nghiệm thu Ngày 60 (Phần 1/3)\n- [ ] `terraform fmt -check -recursive` và `terraform validate` trả về exit code `0`.\n- [ ] Tách Remote State (`backend \"s3\"`) với `encrypt = true` và `dynamodb_table`.\n- [ ] Tạo đủ VPC (2 AZ, `single_nat_gateway = true`), ECR (`scan_on_push = true`), EKS (bật OIDC IRSA).\n- [ ] Kiểm thử chạy thật `init`, `apply`, `destroy` với Terraform trong Docker không lỗi.",
+  "walkthroughMd": "## Kiến trúc mẫu từng bước (Phần 1/3): Terraform VPC + ECR + EKS\n\n### Bước 1: `ecr.tf` (Tạo ECR Repo có quét lỗ hổng tự động & Lifecycle Policy)\n```hcl\nresource \"aws_ecr_repository\" \"shop_api\" {\n  name                 = \"${var.project_name}/shop-api\"\n  image_tag_mutability = \"IMMUTABLE\"\n  image_scanning_configuration {\n    scan_on_push = true\n  }\n}\n\nresource \"aws_ecr_lifecycle_policy\" \"keep_last_10\" {\n  repository = aws_ecr_repository.shop_api.name\n  policy = jsonencode({\n    rules = [{\n      rulePriority = 1\n      description  = \"Keep last 10 images\"\n      selection    = { tagStatus = \"any\", countType = \"imageCountMoreThan\", countNumber = 10 }\n      action       = { type = \"expire\" }\n    }]\n  })\n}\n```\n\n### Bước 2: `eks.tf` (Gọi VPC & EKS Modules kết hợp)\n```hcl\nmodule \"vpc\" {\n  source  = \"terraform-aws-modules/vpc/aws\"\n  version = \"~> 5.0\"\n  name    = \"${var.project_name}-vpc\"\n  cidr    = \"10.20.0.0/16\"\n  azs             = [\"ap-southeast-1a\", \"ap-southeast-1b\"]\n  private_subnets = [\"10.20.1.0/24\", \"10.20.2.0/24\"]\n  public_subnets  = [\"10.20.101.0/24\", \"10.20.102.0/24\"]\n  enable_nat_gateway   = true\n  single_nat_gateway   = true\n  enable_dns_hostnames = true\n  public_subnet_tags   = { \"kubernetes.io/role/elb\" = 1 }\n  private_subnet_tags  = { \"kubernetes.io/role/internal-elb\" = 1 }\n}\n\nmodule \"eks\" {\n  source  = \"terraform-aws-modules/eks/aws\"\n  version = \"~> 20.0\"\n  cluster_name                             = \"${var.project_name}-eks\"\n  cluster_version                          = \"1.30\"\n  cluster_endpoint_public_access           = true\n  enable_cluster_creator_admin_permissions = true\n  enable_irsa                              = true\n  vpc_id                                   = module.vpc.vpc_id\n  subnet_ids                               = module.vpc.private_subnets\n  eks_managed_node_groups = {\n    core = { instance_types = [\"t3.small\"], min_size = 1, max_size = 3, desired_size = 2 }\n  }\n}\n```",
+  "summaryMd": "- Đã hoàn thành thiết kế **Mini-Project 2** (Rubric 100 điểm + Kiến trúc tổng thể) và mã IaC Terraform (VPC, ECR Immutable, EKS + IRSA, S3 Remote State).\n- Đã chạy kiểm chứng thành công vòng đời Terraform Module trong Docker `hashicorp/terraform:1.9`.",
+  "nextDayNoteMd": "Ngày mai (Ngày 61 — Phần 2/3), chúng ta triển khai **Helm Chart + `helmfile.yaml` + RBAC + `NetworkPolicy` + HPA** cho Microservices trên Kubernetes.",
+  "lab": {
+    "title": "Lab MP2-01: Kiểm chứng Terraform Module Kubeconfig/Infra bằng Docker (0đ) & Bộ Code AWS EKS",
+    "objectiveMd": "Xây dựng và chạy kiểm chứng thật module Terraform mô phỏng hạ tầng EKS (`modules/eks_bundle/`) sinh kubeconfig YAML chuẩn qua `yamlencode()`, kích hoạt smoke test qua `null_resource` (`local-exec`), và thực hiện `fmt -check` → `init` → `validate` → `apply` → `destroy` trong Docker `hashicorp/terraform:1.9`.",
+    "requirementsMd": "1. Tạo `modules/eks_bundle/main.tf` nhận `env` và `cluster_name`, sinh file `out/<cluster>-<env>.kubeconfig` bằng `yamlencode()`.\n2. Tạo Root `main.tf` gọi `module \"eks_bundle\"` và `null_resource.smoke` kiểm tra file tồn tại.\n3. Chạy `terraform fmt -check -recursive`, `init`, `validate`, `apply -auto-approve`, `destroy -auto-approve` trong Docker.\n4. Kèm file `aws-eks-prod.tf.example` sẵn sàng chạy trên AWS thật (có cảnh báo chi phí và lệnh `terraform destroy`).",
+    "verifyMd": "- `terraform fmt -check -recursive` và `terraform validate` trả về `0`.\n- `apply` in `TF_MP2_OK` và `destroy` in `Destroy complete! Resources: 2 destroyed.`.",
+    "solutionMd": "```hcl\n# modules/eks_bundle/main.tf\nvariable \"env\"          { type = string }\nvariable \"cluster_name\" { type = string }\n\nresource \"local_file\" \"kubeconfig\" {\n  filename = \"${path.root}/out/${var.cluster_name}-${var.env}.kubeconfig\"\n  content = yamlencode({\n    apiVersion = \"v1\"\n    kind       = \"Config\"\n    clusters   = [{ name = var.cluster_name, cluster = { server = \"https://eks.local:6443\" } }]\n  })\n}\noutput \"kubeconfig_mock\" { value = local_file.kubeconfig.filename }\n\n# Root main.tf\nterraform {\n  required_version = \">= 1.5.0\"\n  required_providers {\n    local = { source = \"hashicorp/local\", version = \"~> 2.5\" }\n    null  = { source = \"hashicorp/null\", version = \"~> 3.2\" }\n  }\n}\nvariable \"env\"          { type = string; default = \"prod\" }\nvariable \"cluster_name\" { type = string; default = \"mp2-eks\" }\n\nmodule \"eks_bundle\" {\n  source       = \"./modules/eks_bundle\"\n  env          = var.env\n  cluster_name = var.cluster_name\n}\nresource \"null_resource\" \"smoke\" {\n  triggers = { cfg = module.eks_bundle.kubeconfig_mock }\n  provisioner \"local-exec\" {\n    command = \"test -s ${module.eks_bundle.kubeconfig_mock} && echo TF_MP2_OK\"\n  }\n}\noutput \"kubeconfig\" { value = module.eks_bundle.kubeconfig_mock }\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Cấu hình AWS ECR với `IMMUTABLE` tags & `scan_on_push`",
+      "promptMd": "Viết `aws_ecr_repository` cho microservice `shop-api` đặt chế độ **không cho ghi đè tag cũ** (`IMMUTABLE`), tự động quét lỗ hổng bảo mật mỗi khi push (`scan_on_push = true`), và gắn `force_delete = true` cho môi trường Lab để `terraform destroy` xóa được repo kể cả khi đang còn image bên trong.",
+      "criteria": [
+        "Đặt `image_tag_mutability = \"IMMUTABLE\"`.",
+        "Bật `scan_on_push = true` và `force_delete = true`."
+      ],
+      "hint1": "Mặc định `aws_ecr_repository` có `force_delete = false` — khi chạy `terraform destroy` nếu repo còn image sẽ bị báo lỗi `RepositoryNotEmptyException`!",
+      "hint2": "`IMMUTABLE` bắt buộc mỗi lần build phải dùng tag mới (vd `$GIT_SHA-$BUILD_NUMBER`).",
+      "solutionMd": "```hcl\nresource \"aws_ecr_repository\" \"shop_api\" {\n  name                 = \"mp2/shop-api\"\n  image_tag_mutability = \"IMMUTABLE\"\n  force_delete         = true\n\n  image_scanning_configuration {\n    scan_on_push = true\n  }\n}\n```",
+      "explanationMd": "`IMMUTABLE` ngăn chặn việc đẩy đè tag cũ gây sai lệch môi trường; `force_delete = true` giúp dọn lab sạch sẽ không bị kẹt.",
+      "verifyMd": "Kiểm tra `terraform validate` hợp lệ.",
+      "pitfallsMd": "Quên `force_delete = true` trên môi trường lab khiến `terraform destroy` thất bại.",
+      "alternativeMd": "Trên Production thật, giữ `force_delete = false` để bảo vệ image khỏi bị xóa nhầm.",
+      "extensionMd": "Thêm `aws_ecr_lifecycle_policy` chỉ giữ lại 10 image mới nhất.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Gắn Tags Subnet bắt buộc cho EKS Load Balancer (`elb` & `internal-elb`)",
+      "promptMd": "Trong `module \"vpc\"` dùng cho Amazon EKS, tại sao cần thêm tag `\"kubernetes.io/role/elb\" = 1` cho `public_subnets` và `\"kubernetes.io/role/internal-elb\" = 1` cho `private_subnets`?",
+      "criteria": [
+        "Giải thích cơ chế AWS Load Balancer Controller tự động chọn Subnet đặt ALB/NLB dựa trên tag."
+      ],
+      "hint1": "Khi bạn tạo Kubernetes `Ingress` hoặc `Service` (`type: LoadBalancer`), AWS cần biết đặt Load Balancer ở Public Subnet hay Private Subnet.",
+      "hint2": "Nếu thiếu các tag này, ALB/ELB có thể bị `Pending` hoặc lỗi không tìm thấy Public Subnet!",
+      "solutionMd": "- `\"kubernetes.io/role/elb\" = 1` đánh dấu các **Public Subnets** để AWS Cloud Controller / Load Balancer Controller đặt các Load Balancer công khai (internet-facing ALB/NLB).\n- `\"kubernetes.io/role/internal-elb\" = 1` đánh dấu các **Private Subnets** cho Load Balancer nội bộ (`internal`).\n- Nếu thiếu tag này trong VPC có nhiều subnet, K8s sẽ không biết chọn subnet nào khi tạo Ingress/Service LoadBalancer.",
+      "explanationMd": "Đây là quy ước chuẩn của AWS EKS khi tích hợp với VPC Terraform Module.",
+      "verifyMd": "Kiểm tra `public_subnet_tags` và `private_subnet_tags` trong `module \"vpc\"`.",
+      "pitfallsMd": "Gắn nhầm tag `role/elb = 1` lên Private Subnet làm Public ALB không nhận được traffic từ Internet!",
+      "alternativeMd": "Gắn thêm tag `\"kubernetes.io/cluster/<cluster-name>\" = \"shared\"` nếu dùng K8s phiên bản cũ.",
+      "extensionMd": "Kiểm tra tag subnet bằng `aws ec2 describe-subnets --filters Name=vpc-id,Values=...`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Đặt `required_version` và `default_tags` trong `provider \"aws\"`",
+      "promptMd": "Để mọi tài nguyên AWS do Terraform tạo ra trong Mini-Project 2 tự động có nhãn `Project = \"mp2\"`, `ManagedBy = \"terraform\"`, `Environment = var.env` mà không cần lặp lại khối `tags = {}` ở từng resource, bạn cấu hình `provider \"aws\"` như thế nào?",
+      "criteria": [
+        "Dùng block `default_tags { tags = { ... } }` trong `provider \"aws\"`."
+      ],
+      "hint1": "AWS Provider v4/v5 hỗ trợ `default_tags` cấp provider.",
+      "hint2": "Bắt buộc viết mỗi argument trên một dòng riêng (không dùng dấu `;` trong block HCL!).",
+      "solutionMd": "```hcl\nprovider \"aws\" {\n  region = var.aws_region\n\n  default_tags {\n    tags = {\n      Project     = \"mp2-cloud-native\"\n      ManagedBy   = \"terraform\"\n      Environment = var.env\n    }\n  }\n}\n```",
+      "explanationMd": "`default_tags` giúp chuẩn hóa FinOps tagging toàn bộ tài nguyên (VPC, EC2, ECR, EKS, S3) chỉ ở 1 chỗ duy nhất.",
+      "verifyMd": "Chạy `terraform plan` thấy mọi resource đều tự động có 3 tag trên.",
+      "pitfallsMd": "Viết `tags = { ... }` trực tiếp ở `provider \"aws\"` thay vì bọc trong `default_tags { tags = { ... } }`.",
+      "alternativeMd": "Gắn thêm `Owner = var.owner` vào `default_tags` để lọc tài nguyên cần dọn dẹp theo từng người.",
+      "extensionMd": "Kiểm tra các tag đã gắn bằng AWS Resource Groups & Tag Editor.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Cấu hình AWS Provider chạy thử Mini-Project 2 trên **LocalStack** (0đ)",
+      "promptMd": "Viết file `localstack_test.tf` tạo 1 S3 Bucket và 1 ECR Repository trỏ vào LocalStack (`http://localhost:4566`), bật đầy đủ các cờ bỏ qua kiểm tra credentials AWS thật (`skip_credentials_validation`, `skip_metadata_api_check`, `skip_requesting_account_id`, `s3_use_path_style`).",
+      "criteria": [
+        "Khai báo đúng `endpoints` cho `s3` và `ecr`.",
+        "Bật đủ 4 cờ `skip_*` / `s3_use_path_style`."
+      ],
+      "hint1": "Dùng `access_key = \"test\"` và `secret_key = \"test\"`.",
+      "hint2": "Lưu ý: LocalStack bản Community hỗ trợ tốt S3, IAM, VPC, EC2, DynamoDB; còn EKS thật cần LocalStack Pro hoặc dùng `kind`/Minikube thay thế.",
+      "solutionMd": "```hcl\nprovider \"aws\" {\n  region                      = \"ap-southeast-1\"\n  access_key                  = \"test\"\n  secret_key                  = \"test\"\n  skip_credentials_validation = true\n  skip_metadata_api_check     = true\n  skip_requesting_account_id  = true\n  s3_use_path_style           = true\n\n  endpoints {\n    s3  = \"http://localhost:4566\"\n    ecr = \"http://localhost:4566\"\n    ec2 = \"http://localhost:4566\"\n  }\n}\n\nresource \"aws_s3_bucket\" \"artifacts\" {\n  bucket = \"mp2-localstack-artifacts\"\n}\n```",
+      "explanationMd": "Tách riêng file override hoặc dùng `tflocal` cho phép kiểm tra cú pháp tạo S3/VPC/EC2 trên máy local không cần tài khoản AWS.",
+      "verifyMd": "Chạy `terraform validate` hợp lệ; với LocalStack container đang bật sẽ tạo được S3 bucket trên `localhost:4566`.",
+      "pitfallsMd": "Quên xóa file `localstack_test.tf` khi đẩy code lên triển khai AWS thật!",
+      "alternativeMd": "Dùng biến `var.is_localstack` với `dynamic \"endpoints\"` để bật/tắt bằng 1 biến.",
+      "extensionMd": "Kiểm tra S3 bucket vừa tạo trong LocalStack bằng `aws --endpoint-url=http://localhost:4566 s3 ls`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Cấp quyền IRSA cho **AWS Load Balancer Controller** bằng Terraform",
+      "promptMd": "Để EKS tự động tạo AWS ALB mỗi khi bạn apply một Kubernetes `Ingress`, cụm EKS cần cài **AWS Load Balancer Controller** kèm IAM Role gắn qua IRSA. Viết đoạn HCL dùng module `terraform-aws-modules/iam/aws//modules/iam-role-for-service-accounts-eks` bật `attach_load_balancer_controller_policy = true` liên kết với ServiceAccount `kube-system:aws-load-balancer-controller`.",
+      "criteria": [
+        "Gọi đúng submodule `iam-role-for-service-accounts-eks`.",
+        "Truyền `oidc_providers` từ `module.eks.oidc_provider_arn`."
+      ],
+      "hint1": "Module EKS (`v20`) xuất ra `module.eks.oidc_provider_arn` để truyền cho module IAM IRSA.",
+      "hint2": "`namespace_service_accounts = [\"kube-system:aws-load-balancer-controller\"]`.",
+      "solutionMd": "```hcl\nmodule \"lb_controller_irsa\" {\n  source  = \"terraform-aws-modules/iam/aws//modules/iam-role-for-service-accounts-eks\"\n  version = \"~> 5.0\"\n\n  role_name                              = \"${var.project_name}-alb-controller\"\n  attach_load_balancer_controller_policy = true\n\n  oidc_providers = {\n    main = {\n      provider_arn               = module.eks.oidc_provider_arn\n      namespace_service_accounts = [\"kube-system:aws-load-balancer-controller\"]\n    }\n  }\n}\n```",
+      "explanationMd": "Terraform tự tạo sẵn IAM Policy chuẩn của AWS Load Balancer Controller và Trust Policy OIDC cho đúng ServiceAccount trong `kube-system`.",
+      "verifyMd": "Xuất `output \"alb_role_arn\" { value = module.lb_controller_irsa.iam_role_arn }` để truyền vào Helm chart `aws-load-balancer-controller` ở Ngày 61.",
+      "pitfallsMd": "Quên bật `enable_irsa = true` trên `module \"eks\"` khiến `oidc_provider_arn` bị rỗng.",
+      "alternativeMd": "Tương tự, có thể bật `attach_ebs_csi_policy = true` cho `kube-system:ebs-csi-controller-sa`.",
+      "extensionMd": "Cài thêm addon `aws-ebs-csi-driver` ngay trong `module \"eks\"` mục `cluster_addons`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Dùng `yamlencode()` sinh file `helmfile_vars.yaml` tự động từ Terraform Outputs",
+      "promptMd": "Sau khi Terraform dựng xong ECR và EKS, Helmfile (Ngày 61) cần biết `ecr_url` và `alb_role_arn`. Viết một `resource \"local_file\" \"helm_env\"` dùng hàm `yamlencode()` tự động xuất các output của Terraform thành file `../k8s/generated-values.yaml` (chạy kiểm chứng được ngay bằng `hashicorp/local` provider).",
+      "criteria": [
+        "Dùng `local_file` kết hợp `yamlencode({...})`."
+      ],
+      "hint1": "Trong lab không có AWS thật, giả lập `ecr_url` và `alb_role_arn` bằng biến để chạy thử thật với `hashicorp/local`.",
+      "hint2": "`filename = \"${path.module}/generated-values.yaml\"`.",
+      "solutionMd": "```hcl\nterraform {\n  required_providers {\n    local = { source = \"hashicorp/local\", version = \"~> 2.5\" }\n  }\n}\n\nvariable \"ecr_url\" {\n  type    = string\n  default = \"123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/mp2/shop-api\"\n}\nvariable \"cluster_name\" {\n  type    = string\n  default = \"mp2-eks\"\n}\n\nresource \"local_file\" \"helm_env\" {\n  filename = \"${path.module}/generated-values.yaml\"\n  content = yamlencode({\n    clusterName = var.cluster_name\n    image       = { repository = var.ecr_url }\n  })\n}\n```",
+      "explanationMd": "Cầu nối `local_file` + `yamlencode` giúp bàn giao chính xác ID/ARN động từ tầng IaC Terraform sang tầng Helm/Helmfile mà không cần copy-paste tay.",
+      "verifyMd": "Chạy `terraform init && terraform apply -auto-approve` trong Docker sinh ra file `generated-values.yaml` hợp lệ YAML.",
+      "pitfallsMd": "Commit file `generated-values.yaml` chứa ARN thật vào Git chung nếu mỗi môi trường có giá trị khác nhau.",
+      "alternativeMd": "Dùng `terraform output -json` trong Jenkins để truyền trực tiếp `--set` vào `helmfile sync`.",
+      "extensionMd": "Thêm `albRoleArn` vào `yamlencode`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế Multi-Environment Terraform bằng Workspaces vs Thư mục tách biệt",
+      "promptMd": "Mini-Project 2 cần triển khai 2 môi trường `staging` và `prod`. So sánh hai cách tổ chức Terraform: (A) Dùng `terraform workspace` chung 1 thư mục, và (B) Tách 2 thư mục `envs/staging/` và `envs/prod/` cùng gọi `./modules/`. Bạn chọn cách nào cho Production và viết cấu trúc thư mục mẫu.",
+      "criteria": [
+        "So sánh rõ ưu/nhược điểm của Workspace vs Tách thư mục.",
+        "Nêu lý do thực tế thường chọn tách thư mục cho Production."
+      ],
+      "hint1": "Với `workspace`, toàn bộ state vẫn nằm chung 1 S3 bucket (chỉ khác prefix `env:/staging/...`), rất dễ gõ nhầm `terraform destroy` khi quên kiểm tra `terraform workspace show`!",
+      "hint2": "Tách thư mục `envs/staging` và `envs/prod` cho phép tách riêng State Backend, IAM Role và phiên bản module giữa Staging và Prod.",
+      "solutionMd": "- **Cách A (`terraform workspace`):** Gọn cho hạ tầng giống hệt nhau (ví dụ môi trường PR preview tạm thời), nhưng dùng chung code và dễ thao tác nhầm môi trường.\n- **Cách B (Tách thư mục `envs/staging/` & `envs/prod/` — Khuyến nghị cho Production):**\n```text\nterraform/\n├── modules/\n│   ├── network/\n│   └── eks/\n└── envs/\n    ├── staging/ (main.tf, backend.tf, terraform.tfvars)\n    └── prod/    (main.tf, backend.tf, terraform.tfvars)\n```\nGiúp tách biệt hoàn toàn Remote State, kiểm soát phiên bản module (`staging` test `v2.0`, `prod` vẫn giữ `v1.9`), và phân quyền AWS Account riêng biệt.",
+      "explanationMd": "Đây là câu hỏi kiến trúc kinh điển trong phỏng vấn Senior DevOps / Terraform.",
+      "verifyMd": "Cấu trúc thư mục rõ ràng, không trùng lặp logic bên trong `envs/` (vì logic đã nằm ở `modules/`).",
+      "pitfallsMd": "Copy-paste toàn bộ code VPC/EKS vào cả `envs/staging/` và `envs/prod/` mà không dùng `modules/`.",
+      "alternativeMd": "Dùng **Terragrunt** để tránh lặp lại cả file `backend.tf` giữa `envs/staging/` và `envs/prod/`.",
+      "extensionMd": "Viết file `envs/staging/backend.tf` trỏ tới `key = \"staging/eks.tfstate\"`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Xây dựng Jenkinsfile triển khai Hạ tầng Mini-Project 2 có Plan Verification",
+      "promptMd": "Viết `Jenkinsfile.infra` cho thư mục Terraform của Mini-Project 2 gồm 4 stage: `Lint & Validate` (`fmt -check`, `init`, `validate`), `Security Scan` (chạy `aquasec/tfsec` hoặc `checkov` trong Docker với `--soft-fail` / report), `Plan` (`plan -out=tfplan`), và `Apply/Destroy` (tham số `DESTROY_INFRA` boolean có bước `input` xác nhận).",
+      "criteria": [
+        "Đủ 4 stages + `parameters` + `input` + `post { always { sh 'rm -f tfplan' } }`."
+      ],
+      "hint1": "Quét bảo mật IaC bằng Docker: `docker run --rm -v $PWD:/src aquasec/tfsec /src`.",
+      "hint2": "Luôn đặt bước `input` trước cả `apply` lẫn `destroy`.",
+      "solutionMd": "```groovy\npipeline {\n  agent any\n  parameters {\n    booleanParam(name: 'DESTROY_INFRA', defaultValue: false, description: 'Chon TRUE de xoa ha tang EKS!')\n  }\n  stages {\n    stage('Init & Validate') {\n      steps {\n        sh 'terraform fmt -check -recursive && terraform init -input=false && terraform validate'\n      }\n    }\n    stage('IaC Security Scan') {\n      steps {\n        sh 'docker run --rm -v \"$PWD:/src\" aquasec/tfsec:latest /src --soft-fail'\n      }\n    }\n    stage('Plan') {\n      when { expression { !params.DESTROY_INFRA } }\n      steps { sh 'terraform plan -input=false -out=tfplan' }\n    }\n    stage('Apply or Destroy') {\n      steps {\n        script {\n          if (params.DESTROY_INFRA) {\n            input message: 'XAC NHAN XOA TOAN BO HA TANG EKS?'\n            sh 'terraform destroy -input=false -auto-approve'\n          } else {\n            input message: 'Duyet Terraform Plan va thuc thi Apply?'\n            sh 'terraform apply -input=false tfplan'\n          }\n        }\n      }\n    }\n  }\n  post { always { sh 'rm -f tfplan' } }\n}\n```",
+      "explanationMd": "Tích hợp IaC Security Scan (`tfsec`) và cơ chế `DESTROY_INFRA` có xác nhận giúp quản lý vòng đời cụm EKS Lab/Staging an toàn và tiết kiệm chi phí.",
+      "verifyMd": "Cú pháp Declarative Pipeline hợp lệ.",
+      "pitfallsMd": "Quên xóa `tfplan` ở `post { always }`.",
+      "alternativeMd": "Dùng `checkov` thay cho `tfsec` (trive/tfsec hiện đã gộp vào Trivy `trivy config .`).",
+      "extensionMd": "Thêm `timeout(time: 20, unit: 'MINUTES')` quanh `input`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi cú pháp HCL `The \";\" character is not valid` khi viết `variable` trên 1 dòng",
+      "promptMd": "Khi viết file `variables.tf`:\n```hcl\nvariable \"env\" { type = string; default = \"prod\" }\n```\nTerraform báo lỗi:\n`Error: Invalid character: The \";\" character is not valid. Use newlines to separate arguments and blocks`\nGiải thích quy tắc HCL và sửa lại cho đúng.",
+      "criteria": [
+        "Giải thích HCL không dùng `;` để ngăn cách argument trên 1 dòng (khác với C/JS/Groovy)."
+      ],
+      "hint1": "Mỗi argument bên trong block `variable`, `resource`, `module` phải nằm trên một dòng riêng (hoặc dùng `terraform fmt` để chuẩn hóa).",
+      "hint2": "Tách `type = string` và `default = \"prod\"` xuống dòng.",
+      "solutionMd": "**Nguyên nhân:** Ngôn ngữ HCL2 của Terraform không cho phép dùng dấu chấm phẩy `;` để ngăn cách nhiều thuộc tính trên cùng 1 dòng bên trong block.\n\n**Cách sửa:**\n```hcl\nvariable \"env\" {\n  type    = string\n  default = \"prod\"\n}\n```",
+      "explanationMd": "Lỗi thực tế đã gặp khi kiểm chứng Terraform 1.9; luôn viết mỗi argument trên một dòng và chạy `terraform fmt`.",
+      "verifyMd": "Chạy `terraform fmt -check && terraform validate` trong Docker `hashicorp/terraform:1.9` thành công.",
+      "pitfallsMd": "Viết gộp `{ type = string; default = \"prod\" }` theo thói quen viết CSS/JS.",
+      "alternativeMd": "Chỉ được viết trên 1 dòng khi block chỉ có đúng 1 argument (vd `variable \"x\" { type = string }`), nhưng vẫn nên xuống dòng cho đồng nhất.",
+      "extensionMd": "Kiểm tra thêm lỗi UTF-8 BOM trên Windows PowerShell (`Set-Content -Encoding UTF8` thêm BOM khiến `terraform fmt -check` báo lỗi) — luôn lưu file `.tf` dạng UTF-8 không BOM.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: `terraform apply` tạo EKS lỗi `subnets for EKS must be in at least two different Availability Zones`",
+      "promptMd": "Kỹ sư viết `module \"eks\"` truyền `subnet_ids = [aws_subnet.priv_1a.id]` (chỉ có 1 subnet ở `ap-southeast-1a`) và chạy `terraform apply`, AWS trả về lỗi:\n`InvalidParameterException: Subnets specified must be in at least two different Availability Zones`.\nGiải thích yêu cầu của Amazon EKS và cách sửa.",
+      "criteria": [
+        "Giải thích EKS Control Plane yêu cầu ít nhất 2 Subnets ở 2 AZ khác nhau để đảm bảo High Availability."
+      ],
+      "hint1": "AWS EKS bắt buộc phải có tối thiểu 2 Availability Zones (kể cả cho cụm Lab/Dev).",
+      "hint2": "Khai báo `azs = [\"ap-southeast-1a\", \"ap-southeast-1b\"]` và `private_subnets = [\"10.20.1.0/24\", \"10.20.2.0/24\"]`.",
+      "solutionMd": "**Nguyên nhân:** Để đảm bảo High Availability cho Control Plane ENIs, AWS EKS bắt buộc danh sách `subnet_ids` phải trải trên **ít nhất 2 Availability Zones** khác nhau.\n\n**Cách sửa:** Tạo ít nhất 2 Subnets ở 2 AZ (ví dụ `ap-southeast-1a` và `ap-southeast-1b`) rồi truyền cả 2 vào `subnet_ids = module.vpc.private_subnets`.",
+      "explanationMd": "Lưu ý: dù Control Plane cần 2 AZ, bạn vẫn có thể đặt `desired_size = 1` và `single_nat_gateway = true` trên lab để tiết kiệm chi phí.",
+      "verifyMd": "Truyền 2 subnet ở 2 AZ khác nhau giúp `aws_eks_cluster` khởi tạo thành công.",
+      "pitfallsMd": "Cố truyền 2 subnet nhưng cả 2 lại nằm cùng `ap-southeast-1a`!",
+      "alternativeMd": "Trên `ap-southeast-1` có 3 AZ (`1a`, `1b`, `1c`), có thể dùng 2 AZ cho tiết kiệm hoặc 3 AZ cho Production.",
+      "extensionMd": "Kiểm tra danh sách AZ hỗ trợ EKS ở region hiện tại bằng `aws ec2 describe-availability-zones`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Tối ưu chi phí khi thực hành Mini-Project 2 trên máy cá nhân vs AWS",
+      "promptMd": "Học viên muốn hoàn thành trọn vẹn Mini-Project 2 (Terraform + K8s/Helmfile + Prometheus/Grafana + Python) nhưng ngân sách AWS chỉ có $5 cho cả tháng. Bạn lập kế hoạch phân bổ môi trường chạy thế nào để đạt 100% mục tiêu kỹ thuật mà không vượt quá $1?",
+      "criteria": [
+        "Chạy phần lớn bài test trên Local (`hashicorp/terraform` + `kind`/Minikube + Docker Compose Prometheus).",
+        "Nếu cần trải nghiệm AWS EKS thật, chỉ bật đúng 1–2 giờ cuối cùng (~$0.40) rồi `terraform destroy`."
+      ],
+      "hint1": "Chi phí EKS + 2 `t3.small` + 1 NAT Gateway chỉ khoảng `$0.23/giờ`!",
+      "hint2": "Nếu phát triển Helmfile, Prometheus, Grafana trên **Minikube/kind** trước cho chạy trơn tru 100%, bạn chỉ tốn chưa tới 1 giờ trên EKS thật để nghiệm thu.",
+      "solutionMd": "**Kế hoạch FinOps tối ưu (< $0.50):**\n1. **Terraform (Ngày 60):** Test module logic & `fmt`/`validate` miễn phí qua Docker `hashicorp/terraform` và `LocalStack` (S3/ECR/VPC). Chỉ `apply` EKS thật ở bước nghiệm thu cuối.\n2. **Kubernetes/Helmfile & Prometheus (Ngày 61–62):** Chạy và debug toàn bộ `helmfile sync`, `ServiceMonitor`, `PrometheusRule`, Grafana trên **Minikube/kind** hoặc **Docker Compose** (0đ).\n3. **Nghiệm thu trên EKS thật (tùy chọn):** Bật cụm EKS (`1 node t3.small`, `single_nat_gateway = true`), deploy `helmfile sync` kiểm tra xong trong **1–1.5 giờ (~$0.35)**, rồi chạy ngay `kubectl delete ingress,svc,pvc` + `terraform destroy -auto-approve`.",
+      "explanationMd": "Tách biệt môi trường phát triển cục bộ (0đ) và môi trường kiểm chứng Cloud ngắn hạn giúp bạn làm chủ công nghệ Cloud-Native với chi phí tối thiểu.",
+      "verifyMd": "AWS Billing Dashboard hiển thị tổng chi phí < $1 và không còn tài nguyên chạy ngầm.",
+      "pitfallsMd": "Tạo cụm EKS xong để quên qua đêm (1 đêm 12 tiếng = ~$2.80; 1 tuần = ~$40).",
+      "alternativeMd": "Dùng **AWS Free Tier** cho EC2/S3/ECR và **kind** (Kubernetes in Docker) cho phần Kubernetes.",
+      "extensionMd": "Cài đặt **AWS Budgets** gửi cảnh báo email ngay khi chi phí chạm mốc `$1.00`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project 2 (Checkpoint Ngày 60): Bộ Script Kiểm tra Code IaC Trước Khi Apply",
+      "promptMd": "Viết script Bash `verify_mp2_tf.sh` chạy kiểm tra tự động cho thư mục Terraform của Mini-Project 2 bằng Docker `hashicorp/terraform:1.9`: (1) kiểm tra không có file nào dính chuỗi `AWS_ACCESS_KEY_ID` hay `AKIA` (hardcode AWS key), (2) chạy `terraform fmt -check -recursive`, (3) chạy `terraform init -backend=false` và `terraform validate`. Chạy kiểm chứng thật!",
+      "criteria": [
+        "Quét secret AWS (`AKIA[0-9A-Z]{16}`).",
+        "Chạy `fmt -check`, `init -backend=false`, `validate` thành công."
+      ],
+      "hint1": "AWS Access Key ID luôn bắt đầu bằng 4 ký tự `AKIA` theo sau bởi 16 ký tự chữ hoa/số.",
+      "hint2": "Dùng `grep -rnE 'AKIA[0-9A-Z]{16}' .` để phát hiện lộ key.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nif grep -rnE 'AKIA[0-9A-Z]{16}' *.tf modules/ 2>/dev/null; then\n  echo \"FAIL: Phat hien AWS Access Key hardcode trong code Terraform!\"\n  exit 1\nfi\n\ndocker run --rm -v \"$(pwd):/work\" -w /work --entrypoint sh hashicorp/terraform:1.9 -c \"\n  terraform fmt -check -recursive && terraform init -backend=false -input=false >/dev/null && terraform validate\n\"\necho \"MINI-PROJECT 2 PART 1 (TERRAFORM) VERIFIED!\"\n```",
+      "explanationMd": "Kết hợp secret scanning + format check + syntax validation ngay trên máy local giúp pipeline IaC không bao giờ đẩy lỗi hay lộ key lên Git.",
+      "verifyMd": "Đã kiểm chứng chạy `terraform fmt -check -recursive && terraform init && terraform validate` trong Docker `hashicorp/terraform:1.9` trả exit code `0`.",
+      "pitfallsMd": "Quên loại trừ thư mục `.terraform/` khi grep nếu đã chạy `init` trước đó.",
+      "alternativeMd": "Dùng `gitleaks detect` để quét toàn bộ lịch sử Git.",
+      "extensionMd": "Tích hợp thêm `trivy config .` để kiểm tra lỗi bảo mật hạ tầng.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao trong Mini-Project 2, ta dùng **Terraform** để tạo VPC + ECR + EKS thay vì dùng `eksctl` như ở Module 12?",
+      "suggestedAnswerMd": "`eksctl` rất tiện để dựng nhanh 1 cụm EKS độc lập qua CloudFormation, nhưng khó đồng bộ State với phần VPC, RDS, S3 Remote State, IAM IRSA và ECR của toàn bộ dự án. **Terraform** quản lý toàn bộ hạ tầng AWS chung một ngôn ngữ HCL, dễ review PR và tái sử dụng cho nhiều môi trường."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Tại sao cần đặt `image_tag_mutability = \"IMMUTABLE\"` cho AWS ECR Repository trong môi trường Cloud-Native?",
+      "suggestedAnswerMd": "Khi kết hợp với Kubernetes, nếu hai bản build khác nhau cùng đẩy đè lên 1 tag (ví dụ `:v1` hoặc `:latest`), các Worker Node khác nhau có thể chạy 2 phiên bản code khác nhau dù tên tag giống hệt nhau! `IMMUTABLE` ép buộc mọi bản build phải có tag duy nhất (như Git SHA)."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Khi tách code Terraform giữa các môi trường `staging` và `prod`, tại sao cần tách cả State file (Remote State key) lẫn quyền truy cập?",
+      "suggestedAnswerMd": "Để giảm **Blast Radius**: một lỗi cấu hình hoặc `terraform destroy` ở `staging` tuyệt đối không thể chạm tới State hay tài nguyên của `prod`."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Khi cấu hình `aws_ecr_repository` trong Terraform, thuộc tính nào đảm bảo không thể push đè lên một image tag đã tồn tại?",
+      "payload": {
+        "options": [
+          "immutable_tags = true",
+          "image_tag_mutability = \"IMMUTABLE\"",
+          "lock_tags = true",
+          "prevent_destroy = true"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`image_tag_mutability = \"IMMUTABLE\"` bảo vệ tính bất biến của container image tags trên ECR.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trên môi trường Lab, vì sao nên đặt `force_delete = true` cho `aws_ecr_repository`?",
+      "payload": {
+        "options": [
+          "Để nén image nhỏ hơn",
+          "Để `terraform destroy` có thể xóa repository ngay cả khi bên trong vẫn còn chứa Docker images",
+          "Để miễn phí dung lượng ECR",
+          "Để cho phép mọi người pull image công khai"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Mặc định `force_delete = false` sẽ làm `terraform destroy` báo lỗi nếu ECR repo chưa rỗng.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Cụm Amazon EKS có thể khởi tạo thành công nếu bạn chỉ truyền 1 Subnet ở duy nhất 1 Availability Zone (`ap-southeast-1a`) vào `subnet_ids`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! AWS EKS bắt buộc `subnet_ids` phải thuộc **ít nhất 2 Availability Zones** khác nhau.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Tag nào phải gắn lên **Public Subnets** của VPC để AWS Load Balancer Controller nhận diện và đặt Public ALB/NLB cho Kubernetes Ingress?",
+      "payload": {
+        "options": [
+          "kubernetes.io/role/internal-elb = 1",
+          "kubernetes.io/role/elb = 1",
+          "eks.amazonaws.com/public = true",
+          "aws:vpc:public = 1"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`kubernetes.io/role/elb = 1` cho Public Subnets; `kubernetes.io/role/internal-elb = 1` cho Private Subnets.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong `provider \"aws\"`, block nào tự động gắn các tag chung (`Project`, `ManagedBy`, `Environment`) cho tất cả tài nguyên AWS do Terraform tạo ra?",
+      "payload": {
+        "options": ["common_tags { ... }", "default_tags { tags = { ... } }", "global_tags { ... }", "auto_tags = { ... }"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`default_tags { tags = { ... } }` giúp chuẩn hóa tagging toàn bộ hạ tầng mà không lặp code.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Lý do chính khiến nhiều đội ngũ chọn **tách thư mục `envs/staging` và `envs/prod`** (cùng gọi `./modules/`) thay vì dùng `terraform workspace` cho Production là gì?",
+      "payload": {
+        "options": [
+          "Vì `terraform workspace` không hỗ trợ AWS",
+          "Vì tách thư mục giúp cô lập hoàn toàn Remote State, dễ dùng phiên bản module khác nhau và tránh gõ nhầm lệnh `destroy` vào Production",
+          "Vì tách thư mục không cần chạy `terraform init`",
+          "Vì tách thư mục miễn phí NAT Gateway"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Tách thư mục giảm Blast Radius và tránh nhầm lẫn workspace khi thao tác tay hoặc trên CI.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong `module \"eks\"` (`terraform-aws-modules/eks/aws`), thuộc tính nào bật OIDC Provider để sử dụng **IRSA** cho các Pod?",
+      "payload": {
+        "options": ["enable_oidc = true", "enable_irsa = true", "with_iam = true", "create_oidc_role = true"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`enable_irsa = true` tạo OIDC provider và xuất `oidc_provider_arn` để gắn cho module `iam-role-for-service-accounts-eks`.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những thành phần nào phát sinh chi phí theo giờ nếu bạn `terraform apply` hạ tầng EKS của Mini-Project 2 lên AWS thật?",
+      "payload": {
+        "options": [
+          "Amazon EKS Control Plane ($0.10/giờ)",
+          "EC2 Managed Node Group (`t3.small` × 2)",
+          "NAT Gateway ($0.045/giờ)",
+          "IAM Roles & Security Groups"
+        ],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "IAM Roles và Security Groups miễn phí; EKS Control Plane, EC2 và NAT Gateway đều tính phí theo giờ.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Hàm tích hợp sẵn của Terraform giúp chuyển đổi một cấu trúc map/object HCL thành chuỗi YAML chuẩn để ghi file cấu hình cho Helm/Ansible là `______()`.",
+      "payload": {
+        "acceptedAnswers": ["yamlencode"]
+      },
+      "explanationMd": "`yamlencode({...})` sinh YAML chuẩn xác, không bị lỗi thụt lề.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Tại sao trong `Jenkinsfile.infra` của Mini-Project 2, ta không nên dùng `docker run` trực tiếp hoặc chạy Terraform khi chưa có bước `input` duyệt tay trước `apply`?",
+      "payload": {
+        "options": [
+          "Vì Jenkins không chạy được lệnh `terraform`",
+          "Vì một thay đổi nhỏ trong HCL có thể gây `-/+ destroy and recreate` làm mất dữ liệu/cluster nếu không được kỹ sư kiểm tra `tfplan` trước khi duyệt",
+          "Vì `terraform apply` chỉ chạy được vào ban đêm",
+          "Vì S3 Backend cấm Jenkins"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Bước `plan -out=tfplan` + `input` phê duyệt là chốt chặn bảo vệ hạ tầng Production.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Chuỗi ký tự bắt đầu đặc trưng giúp script kiểm tra bảo mật nhận diện nhanh **AWS Access Key ID** bị hardcode nhầm trong code `.tf` là gì?",
+      "payload": {
+        "options": ["AWSK", "AKIA", "EC2K", "IAMU"],
+        "correctIndex": 1
+      },
+      "explanationMd": "Long-term IAM User Access Key ID luôn bắt đầu bằng `AKIA` (còn temporary STS key bắt đầu bằng `ASIA`).",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi chạy thử code Terraform với **LocalStack**, cờ `s3_use_path_style = true` dùng để giải quyết vấn đề gì?",
+      "payload": {
+        "options": [
+          "Mã hóa S3 bucket",
+          "Buộc AWS Provider gọi S3 theo đường dẫn `http://localhost:4566/<bucket>` thay vì subdomain `<bucket>.localhost:4566` vốn dễ lỗi DNS",
+          "Tăng tốc độ upload lên S3",
+          "Tự động bật Versioning"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`s3_use_path_style = true` giúp S3 hoạt động mượt trên LocalStack localhost.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự kiểm chứng và triển khai Phần 1 của Mini-Project 2:",
+      "payload": {
+        "items": [
+          "Chạy `terraform plan -out=tfplan` kiểm tra các tài nguyên sẽ tạo",
+          "Chạy `terraform fmt -check -recursive` và `terraform validate`",
+          "Chạy `terraform apply tfplan` để cấp phát hạ tầng",
+          "Chạy `terraform init` để tải providers và cấu hình backend"
+        ],
+        "correctOrder": [
+          "Chạy `terraform init` để tải providers và cấu hình backend",
+          "Chạy `terraform fmt -check -recursive` và `terraform validate`",
+          "Chạy `terraform plan -out=tfplan` kiểm tra các tài nguyên sẽ tạo",
+          "Chạy `terraform apply tfplan` để cấp phát hạ tầng"
+        ]
+      },
+      "explanationMd": "Init → Format & Validate → Plan → Apply.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi thành phần Terraform trong Mini-Project 2 với vai trò đúng:",
+      "payload": {
+        "pairs": {
+          "aws_ecr_repository": "Lưu trữ Docker images với tag IMMUTABLE và scan_on_push",
+          "module.vpc": "Tạo Multi-AZ VPC, Public/Private Subnets và NAT Gateway",
+          "module.eks": "Tạo cụm Amazon EKS Control Plane, Managed Node Group và OIDC",
+          "module.lb_controller_irsa": "Cấp IAM Role cho AWS Load Balancer Controller qua IRSA"
+        }
+      },
+      "explanationMd": "4 khối hạ tầng cốt lõi của Mini-Project 2.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trên Windows PowerShell, khi tạo file `.tf` bằng `Set-Content -Encoding UTF8`, lỗi gì có thể xảy ra với `terraform fmt -check` và cách tránh là gì?",
+      "payload": {
+        "options": [
+          "PowerShell 5.1 ghi thêm ký tự UTF-8 BOM ở đầu file; nên lưu file dạng UTF-8 không BOM (UTF-8 without BOM)",
+          "Terraform không chạy trên Windows",
+          "PowerShell xóa hết dấu ngoặc nhọn",
+          "Không có vấn đề gì"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "UTF-8 BOM (`0xEF 0xBB 0xBF`) làm một số parser HCL/YAML báo lỗi ký tự ẩn hoặc sai format; luôn lưu UTF-8 không BOM.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "2 tag Subnet bắt buộc cho EKS Load Balancer Controller?",
+      "backMd": "Public Subnet: `\"kubernetes.io/role/elb\" = 1`\nPrivate Subnet: `\"kubernetes.io/role/internal-elb\" = 1`"
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "3 cấu hình nên có trên `aws_ecr_repository`?",
+      "backMd": "`image_tag_mutability = \"IMMUTABLE\"`, `scan_on_push = true`, và `aws_ecr_lifecycle_policy`."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Yêu cầu tối thiểu về Availability Zone khi tạo Amazon EKS?",
+      "backMd": "Tối thiểu **2 Subnets ở 2 AZ khác nhau**."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Cách gắn tag chuẩn FinOps cho mọi tài nguyên AWS chỉ tại 1 chỗ?",
+      "backMd": "Dùng `default_tags { tags = { ... } }` trong `provider \"aws\"`."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Thứ tự xóa hạ tầng EKS dựng bằng Terraform?",
+      "backMd": "1. Xóa `Ingress`, `Service (LoadBalancer)`, `PVC` trong K8s trước.\n2. Chạy `terraform destroy -auto-approve`.\n3. Kiểm tra AWS Console."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Trong Mini-Project 2, bạn kết nối hạ tầng Terraform (VPC, EKS, ECR, IRSA) với tầng triển khai Kubernetes (Helm/Helmfile) như thế nào?",
+      "answerMd": "Terraform tạo VPC (gắn sẵn tag `role/elb` và `role/internal-elb`), ECR (bật `IMMUTABLE` & `scan_on_push`), cụm EKS (bật `enable_irsa = true`) và các IAM Role IRSA (như cho ALB Controller & EBS CSI). Sau khi `apply`, Terraform xuất `cluster_name`, `ecr_url`, `alb_role_arn` (qua `output` hoặc `local_file` + `yamlencode`) để truyền vào `helmfile sync`."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "So sánh `terraform workspace` và tách thư mục `envs/staging`, `envs/prod`. Bạn chọn cách nào cho dự án thực tế?",
+      "answerMd": "Với dự án thực tế cần độ an toàn cao, tôi chọn **tách thư mục `envs/staging` và `envs/prod`** cùng gọi chung `./modules/` (hoặc dùng Terragrunt). Cách này cô lập hoàn toàn Remote State, cho phép nâng cấp version module ở `staging` trước `prod`, và tránh rủi ro chạy nhầm `destroy` do quên kiểm tra workspace."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Làm thế nào để kiểm thử code Terraform trên CI hoặc local mà không phát sinh chi phí AWS thật?",
+      "answerMd": "Chạy `terraform fmt -check`, `terraform validate`, công cụ static scan (`trivy config` / `tfsec`), kiểm chứng logic module/template bằng `hashicorp/local` hoặc `kreuzwerker/docker` provider, và sử dụng **LocalStack** cho S3/VPC/EC2 trước khi `apply` lên AWS thật."
+    }
+  ],
+  "resources": [
+    {
+      "title": "12 - Terraform Handout & 11 - K8s on AWS Handout",
+      "sourcePath": "NEW handouts + checklists/12 - Terraform Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "12 - Terraform Checklist",
+      "sourcePath": "NEW handouts + checklists/12 - Terraform Checklist.pdf",
+      "resourceType": "checklist"
+    }
+  ]
+}

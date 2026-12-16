@@ -1,0 +1,580 @@
+{
+  "dayNumber": 17,
+  "moduleCode": "M05",
+  "title": "Ansible Playbooks: Cấu trúc YAML, Idempotency, Check Mode & Core Modules",
+  "type": "learn",
+  "week": 3,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hiểu rõ cú pháp YAML chuẩn (list `-`, dictionary `key: value`, thụt lề 2 spaces) và cấu trúc của một Ansible Playbook (Play → hosts, become, gather_facts, tasks).",
+    "Chạy Playbook với `ansible-playbook`, kiểm tra cú pháp (`--syntax-check`), chạy thử khô (`--check --diff`) và xem danh sách task/host (`--list-tasks`, `--list-hosts`).",
+    "Sử dụng thành thạo các module cốt lõi trong Playbook: `apt`/`dnf`, `copy`, `lineinfile`, `blockinfile`, `user`, `systemd`/`service`, `get_url`, `unarchive`."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 16: nắm vững `inventory.ini`, `ansible.cfg` và các module Ad-Hoc cơ bản."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. YAML Syntax & Cấu trúc Playbook\nYAML dùng khoảng trắng (thường **2 spaces**, tuyệt đối **không dùng phím Tab**) để phân cấp:\n- **Dictionary (Key-Value):** `name: nginx`\n- **List (Danh sách):** bắt đầu bằng `- `\n\n### Cấu trúc một Playbook gồm 1 hoặc nhiều Play\n```yaml\n---\n- name: Configure Web Servers\n  hosts: webservers\n  become: true\n  gather_facts: true\n\n  tasks:\n    - name: Install Nginx\n      ansible.builtin.apt:\n        name: nginx\n        state: present\n        update_cache: true\n\n    - name: Ensure Nginx is running and enabled\n      ansible.builtin.systemd:\n        name: nginx\n        state: started\n        enabled: true\n```\n\n### Ý nghĩa các màu trạng thái khi chạy `ansible-playbook`\n- **Xanh lá (`ok`):** trạng thái trên máy đích đã khớp sẵn (`changed: false`).\n- **Vàng (`changed`):** Ansible vừa thực hiện thay đổi để đưa về trạng thái mong muốn.\n- **Đỏ (`failed` / `unreachable`):** tác vụ lỗi hoặc không SSH được.\n- **Xanh dương (`skipping`):** bỏ qua do điều kiện `when` không thỏa.\n\n---\n\n## 2. Kiểm tra trước khi chạy thật (Dry-Run & Lint)\n| Lệnh | Tác dụng |\n| --- | --- |\n| `ansible-playbook site.yml --syntax-check` | Kiểm tra lỗi cú pháp YAML và cấu trúc Playbook |\n| `ansible-playbook site.yml --list-hosts` | Liệt kê các host sẽ bị tác động |\n| `ansible-playbook site.yml --list-tasks` | Liệt kê tên tất cả các task theo thứ tự chạy |\n| `ansible-playbook site.yml --check --diff` | **Dry-run:** mô phỏng thay đổi và in ra diff từng dòng mà không sửa thật hệ thống |\n| `ansible-playbook site.yml -v` / `-vvv` | Tăng mức độ chi tiết log (dùng `-vvv` để debug SSH/module) |\n\n---\n\n## 3. Các Module cốt lõi trong Playbook\n| Module | Công dụng chính | Lưu ý thực tế |\n| --- | --- | --- |\n| `apt` / `dnf` | Cài gói theo distro | Dùng `update_cache: true` + `cache_valid_time: 3600` trên Ubuntu |\n| `copy` | Copy file tĩnh hoặc nội dung `content:` lên node | Hỗ trợ `backup: true` giữ bản cũ trước khi ghi đè |\n| `lineinfile` | Thêm/sửa/xóa **1 dòng** khớp `regexp:` trong file | Cực kỳ hữu ích khi chỉnh `sshd_config`, `/etc/hosts`, `.env` |\n| `blockinfile` | Chèn/cập nhật **1 khối nhiều dòng** có marker `# BEGIN/END ANSIBLE MANAGED BLOCK` | An toàn, idempotent khi chèn block config |\n| `get_url` | Tải file từ URL HTTP/HTTPS về node | Hỗ trợ kiểm tra `checksum:` |\n| `unarchive` | Giải nén `.tar.gz`/`.zip` (`remote_src: true` nếu file đã ở trên node) | Mặc định `remote_src: false` sẽ lấy file từ Control Node |\n| `systemd` / `service` | Quản lý trạng thái dịch vụ và `daemon_reload: true` | Chuẩn hóa trên hầu hết Linux hiện đại |",
+  "walkthroughMd": "## Walkthrough: Chuyển đổi kịch bản cài Web Server từ Ad-Hoc sang Playbook chuẩn\n\n### Bước 1: Tạo file `web-setup.yml`\n```yaml\n---\n- name: Setup Nginx Web Server\n  hosts: webservers\n  become: true\n\n  tasks:\n    - name: Update apt cache and install nginx\n      ansible.builtin.apt:\n        name: nginx\n        state: present\n        update_cache: true\n        cache_valid_time: 3600\n\n    - name: Deploy custom index.html\n      ansible.builtin.copy:\n        content: |\n          <h1>Ansible Playbook Demo</h1>\n          <p>Configured idempotently</p>\n        dest: /var/www/html/index.html\n        owner: www-data\n        group: www-data\n        mode: \"0644\"\n        backup: true\n\n    - name: Ensure Nginx is started and enabled\n      ansible.builtin.systemd:\n        name: nginx\n        state: started\n        enabled: true\n```\n\n### Bước 2: Kiểm tra cú pháp và Dry-run\n```bash\nansible-playbook web-setup.yml --syntax-check\nansible-playbook web-setup.yml --check --diff\n```\n\n### Bước 3: Chạy thật 2 lần để kiểm chứng Idempotency\n```bash\nansible-playbook web-setup.yml\nansible-playbook web-setup.yml\n```\nOutput mong đợi: Lần 1 có các task `changed` màu vàng; lần 2 toàn bộ task báo `ok` (`changed=0`) màu xanh lá.",
+  "summaryMd": "## Tóm tắt Ngày 17\n- **Playbook YAML:** Dùng thụt lề 2 spaces, không dùng Tab; mỗi file gồm 1 hoặc nhiều Play (`hosts`, `become`, `tasks`).\n- **An toàn trước khi chạy:** Luôn kiểm tra bằng `--syntax-check` và `--check --diff` (dry-run).\n- **Module thiết yếu:** `apt`/`dnf`, `copy`, `lineinfile`, `blockinfile`, `get_url`, `unarchive`, `systemd`, `user`.\n- **FQCN:** Nên viết tên module đầy đủ như `ansible.builtin.copy` theo chuẩn Ansible hiện đại (vẫn tương thích tên ngắn `copy`).",
+  "nextDayNoteMd": "Ngày mai (Ngày 18) chúng ta sẽ học cách làm Playbook thông minh và linh hoạt hơn với **Variables, Ansible Facts, Conditionals (`when`), Loops (`loop`) và Handlers (`notify`)**.",
+  "lab": {
+    "title": "Lab Chính: Multi-Play Playbook triển khai Stack Web (Nginx) + Database (MariaDB) & Hardening SSH",
+    "requirementsMd": "- Control Node có Ansible và `inventory.ini` gồm `webservers` + `dbservers`.\n- Đã cấu hình `ansible.cfg` từ Ngày 16.",
+    "problemMd": "1. Viết `site.yml` với 3 Play rõ ràng.\n2. Play 1 (`hosts: all`): tạo user `deploy` thuộc nhóm `sudo` (hoặc `wheel`), tắt `PermitRootLogin no` trong `/etc/ssh/sshd_config` bằng `lineinfile` với `validate: '/usr/sbin/sshd -t -f %s'`.\n3. Play 2 (`hosts: dbservers`): cài `mariadb-server`, bật service `mariadb`.\n4. Play 3 (`hosts: webservers`): cài `nginx`, deploy file `/var/www/html/index.html`, đảm bảo service `nginx` đang `started` và `enabled`.\n5. Chạy `--syntax-check`, chạy thật `ansible-playbook site.yml`, rồi chạy lại lần 2 để xác nhận `changed=0`.",
+    "solutionMd": "```yaml\n---\n- name: Base Hardening & User Setup\n  hosts: all\n  become: true\n  tasks:\n    - name: Ensure deploy user exists\n      ansible.builtin.user:\n        name: deploy\n        shell: /bin/bash\n        groups: sudo\n        append: true\n        state: present\n\n    - name: Disable root SSH login safely\n      ansible.builtin.lineinfile:\n        path: /etc/ssh/sshd_config\n        regexp: '^#?PermitRootLogin'\n        line: 'PermitRootLogin no'\n        validate: '/usr/sbin/sshd -t -f %s'\n\n- name: Configure Database Servers\n  hosts: dbservers\n  become: true\n  tasks:\n    - name: Install MariaDB Server\n      ansible.builtin.apt:\n        name: mariadb-server\n        state: present\n        update_cache: true\n        cache_valid_time: 3600\n\n    - name: Ensure MariaDB is started and enabled\n      ansible.builtin.systemd:\n        name: mariadb\n        state: started\n        enabled: true\n\n- name: Configure Web Servers\n  hosts: webservers\n  become: true\n  tasks:\n    - name: Install Nginx\n      ansible.builtin.apt:\n        name: nginx\n        state: present\n        update_cache: true\n        cache_valid_time: 3600\n\n    - name: Deploy web page\n      ansible.builtin.copy:\n        content: \"<h1>Multi-Play Playbook Ready</h1>\\n\"\n        dest: /var/www/html/index.html\n        mode: \"0644\"\n\n    - name: Ensure Nginx is started and enabled\n      ansible.builtin.systemd:\n        name: nginx\n        state: started\n        enabled: true\n```\n**Chạy & Kiểm chứng:**\n```bash\nansible-playbook site.yml --syntax-check\nansible-playbook site.yml\nansible-playbook site.yml\n```",
+    "isVerified": false,
+    "objectiveMd": "Viết một file Playbook `site.yml` gồm 3 Play: (1) Play chung `all` tạo user `deploy` và hardening `sshd_config` bằng `lineinfile`; (2) Play `dbservers` cài MariaDB; (3) Play `webservers` cài Nginx, tạo trang chủ và mở port 80.",
+    "verifyMd": "- `ansible-playbook site.yml --syntax-check` trả về exit code `0`.\n- Chạy lần 2 cho `PLAY RECAP` với `changed=0` và `failed=0`.\n- `curl http://192.168.56.11` trả về trang web mới."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Playbook cài nhiều gói công cụ hệ thống và kiểm tra syntax",
+      "promptMd": "Viết Playbook `common-tools.yml` chạy trên `all` (`become: true`) cài đặt các gói `git`, `curl`, `htop`, `unzip` bằng một task `apt` duy nhất (truyền danh sách dưới dạng YAML list), rồi kiểm tra bằng `--syntax-check` và `--list-tasks`.",
+      "hint1": "Module `apt` nhận `name:` dạng list để cài nhiều gói cùng lúc nhanh hơn gọi từng task.",
+      "hint2": "Chạy `ansible-playbook common-tools.yml --syntax-check`.",
+      "solutionMd": "```yaml\n---\n- name: Install common DevOps utilities\n  hosts: all\n  become: true\n  tasks:\n    - name: Install base packages\n      ansible.builtin.apt:\n        name:\n          - git\n          - curl\n          - htop\n          - unzip\n        state: present\n        update_cache: true\n        cache_valid_time: 3600\n```\n```bash\nansible-playbook common-tools.yml --syntax-check\nansible-playbook common-tools.yml --list-tasks\n```",
+      "explanationMd": "Truyền list trực tiếp vào `name:` của `apt`/`dnf` giúp gói được cài trong 1 lần gọi package manager duy nhất thay vì chạy 4 lần riêng lẻ.",
+      "alternativeMd": "Dùng `ansible.builtin.package` nếu chạy hỗn hợp Ubuntu + Rocky.",
+      "extensionMd": "Chạy thử với `--check` trên cụm lab.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Truyền `name:` là một YAML list (`- git`, `- curl`...).",
+        "Có `update_cache: true`."
+      ],
+      "verifyMd": "`--syntax-check` exit 0 và `--list-tasks` hiện `Install base packages`.",
+      "pitfallsMd": "Thụt lề sai hoặc dùng phím Tab trong YAML."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Dùng lineinfile sửa cấu hình một dòng an toàn",
+      "promptMd": "Viết task dùng `ansible.builtin.lineinfile` để đảm bảo trong `/etc/ssh/sshd_config` dòng `PasswordAuthentication` luôn là `PasswordAuthentication no` (bất kể trước đó đang bị comment `#PasswordAuthentication yes` hay đang bật `yes`), có tạo bản sao lưu (`backup: true`).",
+      "hint1": "Regex `^#?PasswordAuthentication` khớp cả dòng có hoặc không có `#` ở đầu.",
+      "hint2": "Nếu chưa có dòng nào khớp `regexp`, `lineinfile` sẽ tự thêm dòng đó vào cuối file.",
+      "solutionMd": "```yaml\n---\n- name: Harden SSH Password Auth\n  hosts: all\n  become: true\n  tasks:\n    - name: Disable SSH password authentication\n      ansible.builtin.lineinfile:\n        path: /etc/ssh/sshd_config\n        regexp: '^#?PasswordAuthentication'\n        line: 'PasswordAuthentication no'\n        backup: true\n        validate: '/usr/sbin/sshd -t -f %s'\n```",
+      "explanationMd": "`regexp` giúp thay thế đúng dòng hiện có thay vì chèn thêm dòng trùng lặp. Tham số `validate` đảm bảo file mới qua được `sshd -t` trước khi ghi đè thật.",
+      "alternativeMd": "Tạo file riêng trong `/etc/ssh/sshd_config.d/99-hardening.conf` bằng `copy`.",
+      "extensionMd": "Kiểm tra file backup `.bak` được tạo cùng thư mục nếu có thay đổi.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `regexp: '^#?PasswordAuthentication'`.",
+        "Dùng `line: 'PasswordAuthentication no'`.",
+        "Có `backup: true`."
+      ],
+      "verifyMd": "Chạy playbook 2 lần: lần 2 báo `ok` (`changed: false`).",
+      "pitfallsMd": "Quên `^#?` khiến khi file đang có `#PasswordAuthentication yes`, `lineinfile` không nhận ra và nối thêm dòng mới xuống cuối file."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Dùng blockinfile quản lý khối cấu hình /etc/hosts",
+      "promptMd": "Viết Playbook dùng `ansible.builtin.blockinfile` để thêm khối 3 dòng IP nội bộ (`192.168.56.11 web01`, `192.168.56.12 web02`, `192.168.56.13 db01`) vào `/etc/hosts` trên tất cả các node, đặt `marker` riêng là `# {mark} ANSIBLE INTERNAL HOSTS`.",
+      "hint1": "Chuỗi `marker` bắt buộc phải chứa `{mark}` để Ansible tự thay thành `BEGIN` và `END`.",
+      "hint2": "Chạy lại lần 2 khối này sẽ không bị nhân đôi.",
+      "solutionMd": "```yaml\n---\n- name: Configure internal hosts entries\n  hosts: all\n  become: true\n  tasks:\n    - name: Insert cluster hosts block\n      ansible.builtin.blockinfile:\n        path: /etc/hosts\n        marker: \"# {mark} ANSIBLE INTERNAL HOSTS\"\n        block: |\n          192.168.56.11 web01\n          192.168.56.12 web02\n          192.168.56.13 db01\n```",
+      "explanationMd": "`blockinfile` dùng cặp dòng comment `BEGIN`/`END` để nhận diện chính xác khối cấu hình do nó quản lý, rất tiện khi cập nhật hoặc gỡ bỏ (`state: absent`).",
+      "alternativeMd": "Dùng template Jinja2 quản lý toàn bộ `/etc/hosts`.",
+      "extensionMd": "Sửa IP của `web02` trong `block:` rồi chạy lại playbook để thấy `blockinfile` tự cập nhật đúng khối đó.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `blockinfile` với `path: /etc/hosts`.",
+        "Có `marker:` tùy biến có `{mark}`.",
+        "Có `block: |`."
+      ],
+      "verifyMd": "`cat /etc/hosts` hiện khối nằm giữa `# BEGIN ANSIBLE INTERNAL HOSTS` và `# END ANSIBLE INTERNAL HOSTS`.",
+      "pitfallsMd": "Quên `{mark}` trong `marker:` khiến lần chạy sau Ansible không phân biệt được điểm đầu/cuối."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Tải và giải nén Artifact bằng get_url và unarchive",
+      "promptMd": "Viết Playbook tải một file nén `.tar.gz` từ URL `https://example.com/releases/app-v1.tar.gz` (giả định) về `/tmp/app-v1.tar.gz` (quyền `0644`), tạo thư mục `/opt/app`, và giải nén file đó vào `/opt/app` bằng `unarchive`.",
+      "hint1": "Vì file `/tmp/app-v1.tar.gz` nằm trên Managed Node (vừa tải bằng `get_url`), phải đặt `remote_src: true` trong `unarchive`!",
+      "hint2": "Thêm `creates: /opt/app/bin` (hoặc file đặc trưng sau giải nén) để tránh giải nén lại không cần thiết.",
+      "solutionMd": "```yaml\n---\n- name: Download and extract application artifact\n  hosts: webservers\n  become: true\n  tasks:\n    - name: Ensure /opt/app directory exists\n      ansible.builtin.file:\n        path: /opt/app\n        state: directory\n        mode: \"0755\"\n\n    - name: Download release archive\n      ansible.builtin.get_url:\n        url: https://example.com/releases/app-v1.tar.gz\n        dest: /tmp/app-v1.tar.gz\n        mode: \"0644\"\n\n    - name: Extract archive into /opt/app\n      ansible.builtin.unarchive:\n        src: /tmp/app-v1.tar.gz\n        dest: /opt/app\n        remote_src: true\n```",
+      "explanationMd": "Mặc định `unarchive` tìm file `src` trên Control Node rồi copy sang giải nén. Khi file đã nằm sẵn trên Managed Node, `remote_src: true` là bắt buộc.",
+      "alternativeMd": "Trên một số trường hợp đơn giản, `unarchive` có thể nhận trực tiếp `src: https://...` với `remote_src: true`.",
+      "extensionMd": "Thêm `checksum: sha256:...` vào `get_url` để xác minh tính toàn vẹn file tải về.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `get_url` tải về `/tmp/app-v1.tar.gz`.",
+        "Dùng `unarchive` với `remote_src: true`."
+      ],
+      "verifyMd": "`ansible-playbook ... --syntax-check` hợp lệ; khi chạy thật file được giải nén vào `/opt/app`.",
+      "pitfallsMd": "Quên `remote_src: true` khiến Ansible báo `Could not find or access '/tmp/app-v1.tar.gz' on the Ansible Controller`."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Tạo User, cấp quyền Sudoers và cài SSH Public Key bằng Playbook",
+      "promptMd": "Viết Playbook tạo user `ci-runner` (nhóm phụ `sudo`, shell `/bin/bash`), thêm public key từ file `~/.ssh/id_ed25519.pub` trên máy Control Node vào `authorized_keys` của `ci-runner` bằng module `ansible.posix.authorized_key`, và cấp quyền `NOPASSWD: ALL` trong `/etc/sudoers.d/ci-runner` (có `validate: 'visudo -cf %s'`).",
+      "hint1": "Dùng `lookup('file', '~/.ssh/id_ed25519.pub')` trong `authorized_key`.",
+      "hint2": "Quyền của file trong `/etc/sudoers.d/` bắt buộc phải là `0440`.",
+      "solutionMd": "```yaml\n---\n- name: Provision CI Runner user with SSH key and NOPASSWD sudo\n  hosts: all\n  become: true\n  tasks:\n    - name: Create ci-runner user\n      ansible.builtin.user:\n        name: ci-runner\n        shell: /bin/bash\n        groups: sudo\n        append: true\n        state: present\n\n    - name: Add SSH public key for ci-runner\n      ansible.posix.authorized_key:\n        user: ci-runner\n        state: present\n        key: \"{{ lookup('file', '~/.ssh/id_ed25519.pub') }}\"\n\n    - name: Grant passwordless sudo to ci-runner\n      ansible.builtin.copy:\n        content: \"ci-runner ALL=(ALL) NOPASSWD:ALL\\n\"\n        dest: /etc/sudoers.d/ci-runner\n        owner: root\n        group: root\n        mode: \"0440\"\n        validate: \"visudo -cf %s\"\n```",
+      "explanationMd": "`validate: 'visudo -cf %s'` kiểm tra file sudoers tạm trước khi ghi đè, loại bỏ hoàn toàn nguy cơ lỗi cú pháp làm khóa `sudo` toàn server.",
+      "alternativeMd": "Dùng `lineinfile` chỉnh trực tiếp `/etc/sudoers` (ít khuyến khích hơn tạo file riêng trong `/etc/sudoers.d/`).",
+      "extensionMd": "Thử đổi `state: absent` trên `authorized_key` để thu hồi quyền truy cập của một nhân viên nghỉ việc trên hàng loạt server.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `user`, `authorized_key`, và `copy` (cho `/etc/sudoers.d/ci-runner`).",
+        "Có `validate: 'visudo -cf %s'` để không bao giờ làm hỏng sudo."
+      ],
+      "verifyMd": "`ssh ci-runner@<node> \"sudo whoami\"` trả về `root` không cần mật khẩu.",
+      "pitfallsMd": "Quên `append: true` trong module `user` làm xóa mất các nhóm phụ khác của user; hoặc đặt mode `0644` cho file sudoers."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Thiết lập Cron Job bằng module ansible.builtin.cron",
+      "promptMd": "Không dùng `lineinfile` hay `shell` sửa crontab thủ công, hãy viết Playbook sử dụng module `ansible.builtin.cron` tạo một cron job tên `\"Backup webroot daily\"` chạy vào lúc `03:15` mỗi ngày dưới user `root` để nén `/var/www/html` thành `/var/backups/web.tar.gz`.",
+      "hint1": "Thuộc tính `name:` cực kỳ quan trọng vì Ansible dùng nó làm comment định danh để giữ tính idempotent.",
+      "hint2": "Muốn xóa cron job này sau này, chỉ cần đổi `state: absent` với đúng `name:` đó.",
+      "solutionMd": "```yaml\n---\n- name: Configure daily backup cron job\n  hosts: webservers\n  become: true\n  tasks:\n    - name: Ensure daily webroot backup cron exists\n      ansible.builtin.cron:\n        name: \"Backup webroot daily\"\n        user: root\n        minute: \"15\"\n        hour: \"3\"\n        job: \"/bin/tar -czf /var/backups/web.tar.gz /var/www/html >/dev/null 2>&1\"\n        state: present\n```",
+      "explanationMd": "Module `cron` tự động ghi dòng `#Ansible: Backup webroot daily` phía trên dòng cron trong crontab để nhận diện, cập nhật hoặc xóa đúng dòng đó ở các lần chạy sau.",
+      "alternativeMd": "Dùng `special_time: daily` thay cho `minute`/`hour`.",
+      "extensionMd": "Viết thêm task tạo cron job ghi vào `/etc/cron.d/web-backup` bằng tham số `cron_file:`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `ansible.builtin.cron` với `name:`, `minute:`, `hour:`, `job:`, `user:`."
+      ],
+      "verifyMd": "Chạy `sudo crontab -l` trên node đích thấy đúng 2 dòng `#Ansible: Backup webroot daily` và `15 3 * * * ...`.",
+      "pitfallsMd": "Thay đổi `name:` giữa 2 lần chạy làm Ansible tạo thêm một cron job thứ hai thay vì cập nhật job cũ."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Dựa theo playbooks_section (Lesson 3): Triển khai WordPress/Apache2 hoàn chỉnh trên Ubuntu",
+      "promptMd": "Dựa theo các playbook thực tế trong `Lesson 3/Ansible/playbooks_section`, hãy viết Playbook `deploy-apache.yml` cho nhóm `webservers` (Ubuntu): cài `apache2` và `php` + `libapache2-mod-php`, bật module `rewrite` của Apache (`community.general.apache2_module`), triển khai file cấu hình VirtualHost `/etc/apache2/sites-available/site.conf`, kích hoạt site bằng `a2ensite`, tắt `000-default.conf` và khởi động lại `apache2`.",
+      "hint1": "Có thể tạo symlink trong `/etc/apache2/sites-enabled/` bằng module `file` (`state: link`) và xóa `000-default.conf` bằng `state: absent` — hoàn toàn idempotent!",
+      "hint2": "Dùng `apache2ctl -t` qua `command` với `changed_when: false` để verify cấu hình.",
+      "solutionMd": "```yaml\n---\n- name: Deploy Apache2 Web Stack on Ubuntu\n  hosts: webservers\n  become: true\n  tasks:\n    - name: Install Apache2 and PHP\n      ansible.builtin.apt:\n        name:\n          - apache2\n          - php\n          - libapache2-mod-php\n        state: present\n        update_cache: true\n        cache_valid_time: 3600\n\n    - name: Create site document root\n      ansible.builtin.file:\n        path: /var/www/mysite\n        state: directory\n        owner: www-data\n        group: www-data\n        mode: \"0755\"\n\n    - name: Deploy sample PHP page\n      ansible.builtin.copy:\n        content: \"<?php echo '<h1>Apache + PHP via Ansible</h1>'; ?>\\n\"\n        dest: /var/www/mysite/index.php\n        owner: www-data\n        group: www-data\n        mode: \"0644\"\n\n    - name: Configure VirtualHost\n      ansible.builtin.copy:\n        content: |\n          <VirtualHost *:80>\n              DocumentRoot /var/www/mysite\n              <Directory /var/www/mysite>\n                  AllowOverride All\n                  Require all granted\n              </Directory>\n          </VirtualHost>\n        dest: /etc/apache2/sites-available/mysite.conf\n        mode: \"0644\"\n\n    - name: Enable mysite VirtualHost\n      ansible.builtin.file:\n        src: /etc/apache2/sites-available/mysite.conf\n        dest: /etc/apache2/sites-enabled/mysite.conf\n        state: link\n\n    - name: Disable default site\n      ansible.builtin.file:\n        path: /etc/apache2/sites-enabled/000-default.conf\n        state: absent\n\n    - name: Validate Apache config\n      ansible.builtin.command: apache2ctl -t\n      changed_when: false\n\n    - name: Ensure Apache2 is started and enabled\n      ansible.builtin.systemd:\n        name: apache2\n        state: reloaded\n        enabled: true\n```",
+      "explanationMd": "Dùng module `file` (`state: link` / `state: absent`) trên `sites-enabled/` thuần túy idempotent hơn gọi lệnh `a2ensite`/`a2dissite` qua `shell`. *(Lưu ý: dùng `notify: Reload Apache` sẽ tối ưu hơn nữa — ta sẽ học `handlers` vào Ngày 18).*",
+      "alternativeMd": "Dùng Nginx + PHP-FPM hoặc Tomcat theo kiến trúc vProfile.",
+      "extensionMd": "Thêm bước cài `ufw` mở port `80/tcp` bằng module `community.general.ufw`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Cài đủ gói `apache2`, `php`, `libapache2-mod-php`.",
+        "Quản lý VirtualHost và `a2ensite`/`a2dissite` (hoặc symlink trong `sites-enabled`).",
+        "Có kiểm tra `apache2ctl -t` trước khi reload."
+      ],
+      "verifyMd": "`curl -s http://<web-ip>/index.php` trả về `<h1>Apache + PHP via Ansible</h1>`.",
+      "pitfallsMd": "Quên tắt `000-default.conf` khiến Apache vẫn phục vụ trang mặc định của Ubuntu."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Dùng Check Mode (--check --diff) an toàn trước khi nâng cấp cấu hình Production",
+      "promptMd": "Viết một Playbook sửa file `/etc/nginx/nginx.conf` (tăng `worker_processes` lên `auto` bằng `lineinfile`). Trình bày cách dùng `--check --diff` để xem trước từng dòng thay đổi trên 1 host mẫu (`--limit web01`) trước khi áp dụng thật toàn cụm, và giải thích điều gì xảy ra nếu trong Playbook có một task `command` không hỗ trợ check mode.",
+      "hint1": "Trong `--check` mode, các module `command`/`shell` mặc định bị **skip** vì Ansible không đoán trước được lệnh shell sẽ thay đổi gì.",
+      "hint2": "Nếu có task đọc thông tin an toàn (như `cat` hoặc `whoami`) cần chạy cả trong `--check` mode, gắn `check_mode: false` cho task đó.",
+      "solutionMd": "```yaml\n---\n- name: Tune Nginx worker_processes\n  hosts: webservers\n  become: true\n  tasks:\n    - name: Set worker_processes to auto\n      ansible.builtin.lineinfile:\n        path: /etc/nginx/nginx.conf\n        regexp: '^worker_processes'\n        line: 'worker_processes auto;'\n        backup: true\n```\n**Kiểm tra an toàn:**\n```bash\nansible-playbook tune-nginx.yml --limit web01 --check --diff\n```\n**Giải thích hành vi Check Mode:**\n- Các module chuẩn (`lineinfile`, `copy`, `apt`, `file`) tự mô phỏng và in diff (`-worker_processes 1;` / `+worker_processes auto;`) mà **không sửa file thật**.\n- Các task `command`/`shell` mặc định bị **bỏ qua (`skipping`)** trong `--check` mode. Nếu Playbook có task sau phụ thuộc output của một lệnh `command` đọc dữ liệu (read-only), cần gắn `check_mode: false` để lệnh đọc đó vẫn chạy thật ngay cả trong dry-run.",
+      "explanationMd": "Kết hợp `--limit`, `--check`, và `--diff` là lá chắn bảo vệ tối quan trọng trước khi thay đổi cấu hình nhạy cảm trên Production.",
+      "alternativeMd": "Dùng Git để review Playbook và test trước trên môi trường Vagrant/Staging giống Production.",
+      "extensionMd": "Thử chạy `--check --diff` trên Playbook ở Bài 2 và quan sát output.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Viết Playbook + lệnh `--check --diff --limit web01`.",
+        "Giải thích `check_mode: false` hoặc hành vi bỏ qua task `command`/`shell` trong Check Mode."
+      ],
+      "verifyMd": "Chạy với `--check --diff` thấy diff đỏ/xanh in trên terminal nhưng kiểm tra `/etc/nginx/nginx.conf` trên `web01` vẫn chưa bị sửa.",
+      "pitfallsMd": "Tin tưởng 100% vào `--check` mode khi Playbook phụ thuộc nhiều vào kết quả của các task `shell` phía trước (có thể gây lỗi ở task sau do biến chưa được gán)."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi YAML Syntax Error do thụt lề và dấu hai chấm không bọc nháy",
+      "promptMd": "Khi chạy `ansible-playbook`, bạn gặp lỗi `ERROR! We were unable to read either as JSON nor YAML`. Hãy tìm và sửa toàn bộ 3 lỗi YAML trong đoạn Playbook sau:\n```yaml\n---\n- name: Setup App\n  hosts: webservers\n  tasks:\n    - name: Print message with colon\n      ansible.builtin.debug:\n        msg: Status: OK\n\n\t  - name: Create dir\n      ansible.builtin.file:\n        path: /opt/app\n        state: directory\n```",
+      "hint1": "Trong YAML, nếu chuỗi giá trị có chứa dấu hai chấm kèm khoảng trắng (`: `), phải bọc toàn bộ chuỗi trong nháy kép hoặc nháy đơn.",
+      "hint2": "YAML cấm tuyệt đối ký tự Tab (`\\t`).",
+      "solutionMd": "**3 lỗi tìm thấy:**\n1. `msg: Status: OK` chứa `: ` bên trong giá trị → YAML hiểu nhầm là nested mapping. Phải bọc nháy: `msg: \"Status: OK\"`.\n2. Dòng `\\t  - name: Create dir` chứa ký tự **Tab** (`\\t`) và thụt vào sâu hơn task trên → phải dùng **spaces** và thẳng cột `- name:` với task phía trên (cùng cấp 4 spaces).\n3. `ansible.builtin.file:` và `path:` thụt lề phải khớp theo cấp của `- name: Create dir`.\n\n**Playbook đã sửa chuẩn:**\n```yaml\n---\n- name: Setup App\n  hosts: webservers\n  tasks:\n    - name: Print message with colon\n      ansible.builtin.debug:\n        msg: \"Status: OK\"\n\n    - name: Create dir\n      ansible.builtin.file:\n        path: /opt/app\n        state: directory\n```",
+      "explanationMd": "90% lỗi syntax của người mới viết Playbook đến từ phím Tab, lệch thụt lề hoặc quên bọc nháy quanh chuỗi chứa `: ` hay `{{ ... }}`.",
+      "alternativeMd": "Cài công cụ `yamllint` và `ansible-lint` để phát hiện lỗi ngay trong VS Code.",
+      "extensionMd": "Cấu hình `.editorconfig` cho repo để tự động ép `indent_style = space` và `indent_size = 2` cho mọi file `*.yml`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Tìm đủ 3 lỗi: giá trị chứa `: ` chưa bọc nháy, ký tự Tab `\\t`, và thụt lề sai giữa các task trong `tasks:`."
+      ],
+      "verifyMd": "`ansible-playbook fixed.yml --syntax-check` thoát với mã `0`.",
+      "pitfallsMd": "Chỉnh editor mặc định dùng Tab thay vì 2 spaces cho file `.yml`/`.yaml`."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Playbook không Idempotent khi chạy command/shell",
+      "promptMd": "Một đồng nghiệp viết task giải nén file hoặc khởi tạo thư mục bằng `shell` như sau:\n```yaml\n- name: Extract app\n  ansible.builtin.shell: tar -xzf /tmp/app.tar.gz -C /opt/app\n```\nMỗi lần chạy lại Playbook, task này đều hiện `changed` (màu vàng) dù `/opt/app/app.py` đã tồn tại rồi, thậm chí ghi đè mất file đang chạy. Làm sao giữ nguyên lệnh `shell`/`command` (hoặc thay thế) để task chỉ chạy khi `/opt/app/app.py` chưa có?",
+      "hint1": "Module `command` và `shell` có tham số `creates:` và `removes:`.",
+      "hint2": "Nếu file chỉ định trong `creates:` đã tồn tại, Ansible sẽ tự bỏ qua task đó (`ok`).",
+      "solutionMd": "**Cách 1 (Giữ `command`/`shell` nhưng thêm `creates:`):**\n```yaml\n- name: Extract app only if not already extracted\n  ansible.builtin.command: tar -xzf /tmp/app.tar.gz -C /opt/app\n  args:\n    creates: /opt/app/app.py\n```\n**Cách 2 (Tốt nhất — dùng đúng module `unarchive`):**\n```yaml\n- name: Extract app idempotently\n  ansible.builtin.unarchive:\n    src: /tmp/app.tar.gz\n    dest: /opt/app\n    remote_src: true\n    creates: /opt/app/app.py\n```",
+      "explanationMd": "Tham số `creates:` bảo với Ansible: 'nếu đường dẫn này đã tồn tại trên máy đích thì không cần chạy lại task nữa'. Ngược lại, `removes:` chỉ chạy khi file đó tồn tại.",
+      "alternativeMd": "Dùng `stat` module kiểm tra trước rồi gắn điều kiện `when: not stat_result.stat.exists`.",
+      "extensionMd": "Tìm hiểu thêm `changed_when:` cho các lệnh `command` chỉ dùng để đọc dữ liệu.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Nêu cách thêm `args: creates: /opt/app/app.py` cho `shell`/`command`.",
+        "Nêu cách thay bằng module `unarchive` chuẩn."
+      ],
+      "verifyMd": "Chạy lần 2 Playbook thấy task báo `ok` (`changed: false`) thay vì `changed`.",
+      "pitfallsMd": "Lạm dụng `changed_when: false` vào một lệnh thực sự có thay đổi trạng thái hệ thống (làm báo cáo sai thực tế)."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Chạy Playbook bảo trì trên 20 server theo từng đợt (Rolling Update)",
+      "promptMd": "Bạn có một Playbook `upgrade-app.yml` chạy trên 20 web server (`web01`..`web20`) đứng sau Load Balancer. Trong quá trình nâng cấp, service trên mỗi máy phải tạm dừng 10 giây. Nếu Ansible chạy mặc định song song tất cả, toàn bộ website sẽ bị sập cùng lúc. Bạn chỉnh sửa Playbook như thế nào để Ansible chỉ nâng cấp **từng nhóm 2 máy một lần**, và dừng ngay toàn bộ chiến dịch nếu có hơn 1 máy bị lỗi?",
+      "hint1": "Thuộc tính `serial:` kiểm soát số lượng host được chạy qua toàn bộ các task trước khi chuyển sang lô tiếp theo.",
+      "hint2": "Có thể truyền số lượng (`serial: 2`) hoặc phần trăm (`serial: \"10%\"`).",
+      "solutionMd": "```yaml\n---\n- name: Rolling update web servers safely\n  hosts: webservers\n  become: true\n  serial: 2\n  max_fail_percentage: 5\n\n  tasks:\n    - name: Stop app for upgrade\n      ansible.builtin.systemd:\n        name: myapp\n        state: stopped\n    # ... deploy code mới ...\n    - name: Start app\n      ansible.builtin.systemd:\n        name: myapp\n        state: started\n```",
+      "explanationMd": "`serial: 2` buộc Ansible hoàn tất toàn bộ Play (stop → deploy → start) trên 2 máy đầu tiên rồi mới làm tiếp 2 máy tiếp theo, đảm bảo luôn còn 18 máy phục vụ traffic. `max_fail_percentage: 5` dừng triển khai ngay nếu lô đầu gặp lỗi, tránh làm hỏng cả 20 server.",
+      "alternativeMd": "Dùng `serial: [1, 5, \"50%\"]` để triển khai kiểu Canary (thử 1 máy trước, rồi 5 máy, rồi 50%).",
+      "extensionMd": "Kết hợp `pre_tasks` và `post_tasks` để gỡ node khỏi Load Balancer trước khi stop app và gắn lại sau khi start.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Dùng từ khóa `serial: 2` ở cấp Play.",
+        "Dùng `max_fail_percentage: 5` (hoặc `any_errors_fatal: true`)."
+      ],
+      "verifyMd": "Khi chạy `ansible-playbook upgrade-app.yml`, log hiển thị từng batch 2 host chạy hết các task trước khi sang batch kế tiếp.",
+      "pitfallsMd": "Nhầm lẫn giữa `forks` (số tiến trình song song trong 1 task) với `serial` (kích thước lô host hoàn thành cả Play)."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Chuyển đổi toàn bộ kịch bản M03 sang Playbook nhiều tầng",
+      "promptMd": "Viết một file Playbook `m05-day17-stack.yml` triển khai đồng thời 2 tầng trên cụm Vagrant (`db01` và `web01`):\n1. Play 1 (`hosts: all`): Cài `curl`, `vim`, tạo user `appops` (shell `/bin/bash`) và chèn khối `/etc/hosts` nội bộ bằng `blockinfile`.\n2. Play 2 (`hosts: db01`): Cài `mariadb-server`, bật `mariadb`, sửa `bind-address = 0.0.0.0` trong `/etc/mysql/mariadb.conf.d/50-server.cnf` bằng `lineinfile`.\n3. Play 3 (`hosts: web01`): Cài `nginx` + `mariadb-client`, tạo `/var/www/html/index.html` có nội dung giới thiệu hệ thống, bật `nginx`.\n4. Chạy `--syntax-check`, `--check --diff`, rồi chạy thật 2 lần liên tiếp.",
+      "hint1": "Nhớ restart `mariadb` nếu `bind-address` mới được sửa (có thể tạm để `state: restarted` hoặc `started` rồi học `handlers` ở Ngày 18).",
+      "hint2": "Chạy `ansible-playbook m05-day17-stack.yml --syntax-check` trước khi chạy thật.",
+      "solutionMd": "```yaml\n---\n- name: Common configuration for all nodes\n  hosts: all\n  become: true\n  tasks:\n    - name: Install base tools\n      ansible.builtin.apt:\n        name: [curl, vim]\n        state: present\n        update_cache: true\n        cache_valid_time: 3600\n\n    - name: Ensure appops user exists\n      ansible.builtin.user:\n        name: appops\n        shell: /bin/bash\n        state: present\n\n    - name: Manage internal /etc/hosts block\n      ansible.builtin.blockinfile:\n        path: /etc/hosts\n        marker: \"# {mark} ANSIBLE STACK HOSTS\"\n        block: |\n          192.168.56.51 db01\n          192.168.56.52 web01\n\n- name: Configure Database Node\n  hosts: dbservers\n  become: true\n  tasks:\n    - name: Install MariaDB\n      ansible.builtin.apt:\n        name: mariadb-server\n        state: present\n\n    - name: Allow remote connections in MariaDB\n      ansible.builtin.lineinfile:\n        path: /etc/mysql/mariadb.conf.d/50-server.cnf\n        regexp: '^bind-address'\n        line: 'bind-address = 0.0.0.0'\n\n    - name: Ensure MariaDB service is running\n      ansible.builtin.systemd:\n        name: mariadb\n        state: started\n        enabled: true\n\n- name: Configure Web Node\n  hosts: webservers\n  become: true\n  tasks:\n    - name: Install Nginx and MariaDB client\n      ansible.builtin.apt:\n        name: [nginx, mariadb-client]\n        state: present\n\n    - name: Deploy index.html\n      ansible.builtin.copy:\n        content: \"<h1>Day 17 Multi-Play Ansible Stack</h1>\\n\"\n        dest: /var/www/html/index.html\n        mode: \"0644\"\n\n    - name: Ensure Nginx service is running\n      ansible.builtin.systemd:\n        name: nginx\n        state: started\n        enabled: true\n```",
+      "explanationMd": "Playbook thay thế toàn bộ hai shell script ở Module 3 bằng cấu trúc YAML tường minh, có thể đọc, kiểm tra trước (`--check --diff`) và mở rộng cho 100 máy dễ dàng.",
+      "alternativeMd": "Kết hợp với Vagrant `ansible` provisioner để tự chạy playbook này ngay lúc `vagrant up`.",
+      "extensionMd": "Thêm module `community.mysql.mysql_db` để tạo sẵn database `appdb` ngay trong Play 2.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đủ 3 Play đúng mục tiêu.",
+        "Sử dụng đúng các module `apt`, `user`, `blockinfile`, `lineinfile`, `copy`, `systemd`.",
+        "Idempotent khi chạy lần 2."
+      ],
+      "verifyMd": "`ansible-playbook m05-day17-stack.yml --syntax-check` pass; chạy thật xong `curl http://192.168.56.52` trả về `<h1>Day 17 Multi-Play Ansible Stack</h1>`.",
+      "pitfallsMd": "Quên đặt `update_cache: true` ở Play 1 nên Play 2/3 trên VM mới tinh báo không tìm thấy gói `mariadb-server` hoặc `nginx`."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Descriptive (Khai báo trạng thái) thay vì Imperative (Mệnh lệnh từng bước)",
+      "scenarioMd": "Trong Bash, bạn viết 'chạy lệnh này, rồi lệnh kia'. Trong Ansible Playbook, bạn khai báo 'gói nginx phải đang được cài (present) và service phải đang chạy (started)'.",
+      "reflectionMd": "Tư duy khai báo trạng thái đích (Desired State) mang lại lợi ích gì cho vận hành hệ thống lớn?",
+      "suggestedAnswerMd": "Bạn không cần quan tâm server đang ở trạng thái nào trước đó (mới cài hay đã cài một nửa). Ansible tự kiểm tra trạng thái thực tế và chỉ thực hiện phần còn thiếu để đưa server về đúng trạng thái đích, giúp Playbook an toàn khi chạy lại nhiều lần."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Ưu tiên Built-in Modules trước khi nghĩ tới shell/command",
+      "scenarioMd": "Một thành viên thấy `lineinfile` hơi khó viết regex nên chuyển sang dùng `ansible.builtin.shell: echo '...' >> /etc/ssh/sshd_config`.",
+      "reflectionMd": "Rủi ro của việc lạm dụng `shell` thay cho module chuẩn là gì?",
+      "suggestedAnswerMd": "`echo >>` không kiểm tra dòng cũ đã tồn tại chưa, dẫn tới mỗi lần chạy lại nối thêm một dòng trùng lặp, đồng thời không hỗ trợ `--check --diff` và không có `validate:` trước khi ghi đè file hệ thống."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Validate Config trước khi Reload Service",
+      "scenarioMd": "Playbook vừa sửa file `/etc/nginx/nginx.conf` hoặc `/etc/ssh/sshd_config` rồi tự động reload dịch vụ.",
+      "reflectionMd": "Nếu file cấu hình mới bị lỗi cú pháp, chuyện gì xảy ra khi restart dịch vụ trên 50 server?",
+      "suggestedAnswerMd": "Dịch vụ trên cả 50 server sẽ chết đồng loạt (hoặc khóa mất SSH!). Luôn sử dụng tham số `validate:` của `copy`/`lineinfile`/`template` (như `validate: 'nginx -t -c %s'` hay `validate: 'sshd -t -f %s'`) để Ansible kiểm tra hợp lệ TRƯỚC khi ghi đè file thật."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Trong định dạng YAML của Ansible Playbook, ký tự nào TUYỆT ĐỐI không được dùng để thụt lề?",
+      "payload": {
+        "options": [
+          "Dấu cách (Space)",
+          "Phím Tab",
+          "Dấu gạch ngang (-)",
+          "Dấu hai chấm (:)"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "YAML chỉ cho phép thụt lề bằng khoảng trắng (spaces, thường là 2 spaces), không cho phép dùng Tab.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi chạy `ansible-playbook`, trạng thái `ok` (màu xanh lá) có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Task vừa sửa đổi thành công file trên máy đích",
+          "Trạng thái trên máy đích đã khớp sẵn với yêu cầu của task nên không cần thay đổi gì",
+          "Task bị bỏ qua do sai điều kiện when",
+          "Máy đích không kết nối được"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`ok` (`changed: false`) là màu xanh lá (không có thay đổi); `changed` (màu vàng) là có thực hiện thay đổi; `skipping` (xanh dương) là bị bỏ qua.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tùy chọn nào của `ansible-playbook` chạy mô phỏng (dry-run) và hiển thị chi tiết từng dòng thay đổi dự kiến mà KHÔNG tác động thật lên server?",
+      "payload": {
+        "options": [
+          "--syntax-check",
+          "--check --diff",
+          "--list-tasks",
+          "--dry-run"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Ansible sử dụng cặp cờ `--check --diff` để chạy mô phỏng và xem diff (không có cờ tên `--dry-run`).",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Đúng hay Sai: Một file Playbook YAML có thể chứa nhiều hơn một Play (ví dụ Play 1 cho `dbservers`, Play 2 cho `webservers`).",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Nội dung cấp cao nhất của Playbook là một YAML list các Play, mỗi Play bắt đầu bằng `- name: ...` / `hosts: ...`.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Để kiểm tra lỗi cú pháp YAML và cấu trúc của file `site.yml` mà không kết nối tới server nào, ta chạy `ansible-playbook site.yml ______`.",
+      "payload": {
+        "acceptedAnswers": [
+          "--syntax-check"
+        ]
+      },
+      "explanationMd": "`--syntax-check` kiểm tra cú pháp YAML và cấu trúc Playbook cục bộ.",
+      "type": "fill",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Khi sử dụng module `unarchive` để giải nén một file `.tar.gz` ĐÃ ĐƯỢC TẢI SẴN nằm trên Managed Node (không phải trên Control Node), tham số nào bắt buộc phải đặt là `true`?",
+      "payload": {
+        "options": [
+          "backup: true",
+          "remote_src: true",
+          "become: true",
+          "force: true"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Mặc định `remote_src: false` tìm file ở Control Node; đặt `remote_src: true` báo cho Ansible tìm file ngay trên Managed Node.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Chọn TẤT CẢ các module có hỗ trợ tham số `validate:` để kiểm tra tính hợp lệ của file cấu hình (như `sshd -t -f %s`, `visudo -cf %s`) trước khi ghi đè thật:",
+      "payload": {
+        "options": [
+          "copy",
+          "lineinfile",
+          "template",
+          "ping"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Các module thao tác file cấu hình như `copy`, `lineinfile`, `blockinfile`, `template` đều hỗ trợ `validate:`.",
+      "type": "multi",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Ghép mỗi module với đúng tình huống sử dụng:",
+      "payload": {
+        "pairs": {
+          "lineinfile": "Đảm bảo 1 dòng cấu hình cụ thể có mặt hoặc được cập nhật theo regex",
+          "blockinfile": "Chèn và quản lý một khối nhiều dòng có đánh dấu BEGIN/END",
+          "get_url": "Tải file từ đường dẫn HTTP/HTTPS xuống Managed Node",
+          "cron": "Tạo, cập nhật hoặc xóa tác vụ định kỳ trong crontab"
+        }
+      },
+      "explanationMd": "Chọn đúng module giúp Playbook ngắn gọn và idempotent tự nhiên.",
+      "type": "match",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Khi dùng module `command` hoặc `shell` để chạy lệnh tạo file, làm sao để Ansible tự bỏ qua (không chạy lại) nếu file `/opt/app/.initialized` đã tồn tại?",
+      "payload": {
+        "options": [
+          "Dùng tham số `creates: /opt/app/.initialized`",
+          "Dùng tham số `removes: /opt/app/.initialized`",
+          "Dùng `backup: true`",
+          "Dùng `state: present`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`creates:` bỏ qua task nếu đường dẫn chỉ định đã tồn tại; `removes:` ngược lại chỉ chạy khi đường dẫn tồn tại.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Thuộc tính `serial: 2` ở cấp độ Play có tác dụng gì?",
+      "payload": {
+        "options": [
+          "Chạy Playbook đúng 2 lần liên tiếp",
+          "Thực thi toàn bộ các task trên từng lô 2 máy chủ một lần (rolling update) trước khi sang lô tiếp theo",
+          "Chỉ chạy 2 task đầu tiên",
+          "Giới hạn RAM tối đa 2GB"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`serial` chia nhỏ nhóm host thành các batch (ví dụ 2 máy mỗi đợt) để triển khai cuốn chiếu không gây downtime toàn bộ.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Sắp xếp đúng thứ tự kiểm tra an toàn khi chuẩn bị chạy một Playbook mới viết lên server quan trọng:",
+      "payload": {
+        "items": [
+          "Chạy --check --diff --limit <1-node> để xem trước thay đổi",
+          "Chạy --syntax-check để kiểm tra cú pháp YAML",
+          "Chạy thật trên toàn cụm và kiểm chứng lần 2 đạt changed=0",
+          "Chạy --list-hosts và --list-tasks để rà soát phạm vi"
+        ],
+        "correctOrder": [
+          "Chạy --syntax-check để kiểm tra cú pháp YAML",
+          "Chạy --list-hosts và --list-tasks để rà soát phạm vi",
+          "Chạy --check --diff --limit <1-node> để xem trước thay đổi",
+          "Chạy thật trên toàn cụm và kiểm chứng lần 2 đạt changed=0"
+        ]
+      },
+      "explanationMd": "Kiểm tra syntax → rà soát phạm vi host/task → dry-run trên 1 node mẫu → chạy thật và verify idempotency.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Đúng hay Sai: Khi thêm nhóm phụ cho một user có sẵn bằng `ansible.builtin.user`, nếu bạn quên đặt `append: true`, user đó có thể bị xóa khỏi các nhóm phụ hiện có khác.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Mặc định `append: false` sẽ ghi đè danh sách nhóm phụ của user chỉ còn đúng những nhóm khai báo trong `groups:`.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Trong `ansible.builtin.apt`, tham số `cache_valid_time: 3600` giúp ích gì?",
+      "payload": {
+        "options": [
+          "Tự động xóa gói sau 3600 giây",
+          "Chỉ chạy `apt-get update` nếu cache hiện tại đã cũ hơn 3600 giây (1 giờ), giúp Playbook chạy nhanh hơn",
+          "Giới hạn thời gian cài đặt tối đa 3600 giây",
+          "Lưu mật khẩu sudo trong 1 giờ"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`cache_valid_time` tránh việc chạy lại `apt-get update` ở mọi lần chạy Playbook liên tiếp trong thời gian ngắn.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Trong YAML, dòng `msg: Port: 8080` bị lỗi parser vì lý do gì và sửa thế nào?",
+      "payload": {
+        "options": [
+          "Vì số 8080 quá lớn; đổi thành 80",
+          "Vì chuỗi giá trị có chứa dấu hai chấm + khoảng trắng (`: `); cần bọc toàn bộ giá trị trong nháy kép `msg: \"Port: 8080\"`",
+          "Vì thiếu dấu `;` ở cuối dòng",
+          "Vì `debug` không nhận `msg`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Chuỗi chứa `: ` trong YAML bị hiểu là một key-value lồng nhau nếu không bọc trong dấu nháy.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Khi sử dụng `blockinfile`, chuỗi cấu hình `marker:` bắt buộc phải chứa từ khóa `______` để Ansible tự thay thế bằng `BEGIN` và `END`.",
+      "payload": {
+        "acceptedAnswers": [
+          "{mark}"
+        ]
+      },
+      "explanationMd": "Ví dụ: `marker: \"# {mark} ANSIBLE MANAGED BLOCK\"`.",
+      "type": "fill",
+      "level": "remember"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "Các màu trạng thái trong Ansible Playbook",
+      "back": "Xanh lá (ok - không đổi), Vàng (changed - có thay đổi), Đỏ (failed/unreachable), Xanh dương (skipping)."
+    },
+    {
+      "front": "4 cờ kiểm tra Playbook an toàn",
+      "back": "--syntax-check, --list-hosts, --list-tasks, --check --diff (dry-run)."
+    },
+    {
+      "front": "lineinfile vs blockinfile",
+      "back": "lineinfile quản lý 1 dòng theo regexp; blockinfile quản lý cả khối nhiều dòng giữa marker BEGIN/END."
+    },
+    {
+      "front": "validate trong copy / lineinfile / template",
+      "back": "Chạy lệnh kiểm tra cú pháp file tạm trước khi ghi đè file thật (VD: validate: 'sshd -t -f %s', 'visudo -cf %s')."
+    },
+    {
+      "front": "serial trong Playbook",
+      "back": "Chia nhóm host thành từng lô nhỏ (rolling update) để không làm downtime toàn cụm cùng lúc."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Làm sao đảm bảo một Ansible Playbook đạt tính Idempotent?",
+      "sampleAnswer": "Ưu tiên sử dụng các module khai báo chuẩn (`apt`, `copy`, `lineinfile`, `blockinfile`, `user`, `systemd`) thay vì `command`/`shell`. Nếu bắt buộc phải dùng `command`/`shell`, kết hợp `creates:`, `removes:`, hoặc `stat` + `when`, và dùng `changed_when: false` cho các lệnh chỉ đọc dữ liệu."
+    },
+    {
+      "question": "Quy trình bạn kiểm thử một Playbook trước khi chạy lên môi trường Production?",
+      "sampleAnswer": "Chạy `yamllint` / `ansible-lint` và `--syntax-check`; kiểm tra phạm vi bằng `--list-hosts` và `--list-tasks`; chạy thử trên Staging/Vagrant giống Production; chạy `--check --diff --limit <1-node>` để xem trước thay đổi; dùng `serial` cho rolling update trên Production."
+    },
+    {
+      "question": "Sự khác biệt giữa `become: true` ở cấp Play và ở cấp Task?",
+      "sampleAnswer": "Đặt `become: true` ở cấp Play áp dụng cho mọi task trong Play đó; đặt ở cấp Task chỉ áp dụng (hoặc ghi đè) cho riêng task đó — hữu ích khi đa số task chạy bằng user thường và chỉ 1-2 task cần quyền `root`."
+    }
+  ],
+  "resources": [
+    {
+      "title": "Lesson 3: Ansible Slide 2 - Playbooks & Modules",
+      "sourcePath": "Lesson 3/Ansible/Slide_ 2.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "Lesson 3: Playbooks Examples",
+      "sourcePath": "Lesson 3/Ansible/playbooks_section",
+      "resourceType": "code"
+    },
+    {
+      "title": "Lesson 3: DevOps Playbooks Collection",
+      "sourcePath": "Lesson 3/Ansible/playbooks-ansible/devops",
+      "resourceType": "code"
+    }
+  ]
+}

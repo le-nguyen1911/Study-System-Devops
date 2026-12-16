@@ -1,0 +1,580 @@
+{
+  "dayNumber": 61,
+  "moduleCode": "M15",
+  "title": "Mini-Project 2 (2/3): Triển khai Microservices với Helm Chart, Helmfile, RBAC & NetworkPolicy",
+  "type": "project",
+  "week": 9,
+  "durationMinutes": 270,
+  "objectives": [
+    "Xây dựng Helm Chart chuẩn Production cho microservice `shop-api` (Probes, `securityContext` non-root, Resources, Service, Ingress, HPA, ServiceAccount)",
+    "Cấu hình `helmfile.yaml` triển khai đồng bộ `ingress-nginx`, `redis` (StatefulSet/Bitnami) và `shop-api` theo từng môi trường (`dev`/`prod`)",
+    "Thiết lập bảo mật Kubernetes tầng Cluster: RBAC Least Privilege (`ServiceAccount` + `Role`) và `NetworkPolicy` Zero-Trust cô lập Redis",
+    "Kiểm chứng thực tế Helm Chart bằng `alpine/helm:3.16.2` (`helm lint` & `helm template`) trong Docker"
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 60 (Hạ tầng EKS/K8s & ECR URL)",
+    "Kubernetes Core, Helm/Helmfile, RBAC, NetworkPolicy (M12)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Ngày 61 thực hành đóng gói Helm Chart, `helm lint`, `helm template` và test trên Minikube/kind hoàn toàn miễn phí. Nếu chạy `helmfile sync` trên EKS thật, chú ý xóa `Ingress`/`LoadBalancer` trước khi `terraform destroy`.",
+  "theoryMd": "## Mục tiêu Phần 2/3 của Mini-Project 2\n\nSau khi Terraform chuẩn bị xong cụm Kubernetes (hoặc Minikube/kind cho lab), Phần 2 tập trung **đóng gói và bảo mật workloads** trên Kubernetes:\n1. **Helm Chart `charts/shop-api/`:** Tham số hóa `replicaCount`, `image.repository`, `image.tag`, `resources`, `hpa`, `ingress`, `probes` và `securityContext` non-root.\n2. **Helmfile (`helmfile.yaml`):** Điều phối cài đặt đồng bộ theo thứ tự: `ingress-nginx` → `redis` (kèm `metrics.enabled: true` cho M14) → `shop-api`.\n3. **Zero-Trust Security:** RBAC cho `shop-api-sa` và `NetworkPolicy` chỉ cho phép Pod `shop-api` truy cập Redis port `6379`.\n\n---\n\n## Sơ đồ Luồng Traffic & Bảo mật trong Kubernetes\n\n```mermaid\nflowchart LR\n  User[Client HTTPS] --> ALB[AWS ALB / NGINX Ingress]\n  ALB -->|\"Ingress /api\"| Svc[\"Service: shop-api (ClusterIP :80)\"]\n  Svc --> HPA[HPA 2..8 Pods]\n  HPA --> Pod1[\"Pod: shop-api (non-root + probes)\"]\n  Pod1 -->|\"NetworkPolicy: TCP 6379 Only\"| RedisSvc[\"Service: redis-master :6379\"]\n  RedisSvc --> RedisPod[\"Redis StatefulSet + PVC\"]\n```\n\n---\n\n## Checklist nghiệm thu Ngày 61 (Phần 2/3)\n- [ ] `helm lint ./charts/shop-api` báo `0 chart(s) failed`.\n- [ ] `helm template` render đầy đủ `Deployment`, `Service`, `ServiceAccount`, `HPA`, `NetworkPolicy` không lỗi YAML.\n- [ ] Deployment chạy non-root (`runAsNonRoot: true`, `allowPrivilegeEscalation: false`), có `readinessProbe`, `livenessProbe` và `resources`.\n- [ ] `helmfile.yaml` khai báo `needs:` để đảm bảo `redis` và `ingress-nginx` lên trước `shop-api`.",
+  "walkthroughMd": "## Kiến trúc mẫu từng bước: Helm Chart & Helmfile\n\n### Bước 1: `charts/shop-api/Chart.yaml` & `values.yaml`\n```yaml\n# Chart.yaml\napiVersion: v2\nname: shop-api\nversion: 1.0.0\nappVersion: \"1.0.0\"\n\n# values.yaml\nreplicaCount: 2\nimage:\n  repository: 123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/shop-api\n  tag: \"1.0.0\"\nservice:\n  port: 8080\nhpa:\n  enabled: true\n  minReplicas: 2\n  maxReplicas: 8\n  targetCPUUtilizationPercentage: 70\n```\n\n### Bước 2: Kiểm chứng nhanh bằng `alpine/helm` trong Docker (đã chạy thử thật)\n```bash\ndocker run --rm -v \"$(pwd)/charts/shop-api:/chart\" alpine/helm:3.16.2 lint /chart\n# Output: 1 chart(s) linted, 0 chart(s) failed\ndocker run --rm -v \"$(pwd)/charts/shop-api:/chart\" alpine/helm:3.16.2 template shop-api /chart\n```",
+  "summaryMd": "- Đã hoàn thành bộ **Helm Chart `shop-api`** chuẩn Production (non-root, probes, HPA, RBAC, NetworkPolicy) và **kiểm chứng `helm lint` 0 lỗi** trong Docker.\n- Đã thiết kế **`helmfile.yaml`** điều phối cài đặt `ingress-nginx`, `redis`, và `shop-api` tách biệt cấu hình `staging`/`prod`.",
+  "nextDayNoteMd": "Ngày mai (Ngày 62 — Phần 3/3), chúng ta ghép mảnh **Observability (Prometheus, Alertmanager, Grafana, `redis_exporter`, `prom-client`) + Python/Boto3 Automation** và nghiệm thu toàn bộ Mini-Project 2!",
+  "lab": {
+    "title": "Lab MP2-02: Hoàn thiện Helm Chart `shop-api` + `helmfile.yaml` & Kiểm chứng `helm lint`/`template`",
+    "objectiveMd": "Xây dựng đầy đủ Helm Chart `./charts/shop-api` (gồm `Chart.yaml`, `values.yaml`, `templates/deployment.yaml`, `templates/service.yaml`, `templates/hpa.yaml`, `templates/networkpolicy.yaml`) + `helmfile.yaml`, và chạy `helm lint` + `helm template` kiểm chứng thành công.",
+    "requirementsMd": "1. `templates/deployment.yaml` khai báo `resources`, `readinessProbe`, `livenessProbe`, `securityContext` (`runAsNonRoot: true`, `allowPrivilegeEscalation: false`) và đặt tên port `name: http` (phục vụ `ServiceMonitor` ở Ngày 62).\n2. `templates/service.yaml` đặt tên port `name: http` (hoặc `metrics`) khớp Deployment.\n3. `helmfile.yaml` khai báo `environments: staging, prod` và 2 releases `redis` + `shop-api`.\n4. Chạy `helm lint` bằng Docker `alpine/helm:3.16.2` đạt `0 chart(s) failed`.",
+    "verifyMd": "- `helm lint /chart` báo `1 chart(s) linted, 0 chart(s) failed`.\n- `helm template` sinh YAML hợp lệ không có giá trị `<nil>` hay thụt lề sai.",
+    "solutionMd": "```yaml\n# charts/shop-api/templates/deployment.yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\nspec:\n  replicas: {{ .Values.replicaCount }}\n  selector:\n    matchLabels:\n      app: {{ .Release.Name }}\n  template:\n    metadata:\n      labels:\n        app: {{ .Release.Name }}\n    spec:\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 1000\n      containers:\n        - name: api\n          image: \"{{ .Values.image.repository }}:{{ .Values.image.tag }}\"\n          ports:\n            - name: http\n              containerPort: {{ .Values.service.port }}\n          securityContext:\n            allowPrivilegeEscalation: false\n          resources:\n            requests: { cpu: \"100m\", memory: \"128Mi\" }\n            limits: { cpu: \"300m\", memory: \"256Mi\" }\n          readinessProbe:\n            httpGet: { path: /health, port: http }\n            periodSeconds: 5\n          livenessProbe:\n            httpGet: { path: /health, port: http }\n            initialDelaySeconds: 15\n            periodSeconds: 10\n```\n```yaml\n# helmfile.yaml\nenvironments:\n  staging:\n    values: [{ replicas: 1 }]\n  prod:\n    values: [{ replicas: 3 }]\n\nrepositories:\n  - name: bitnami\n    url: https://charts.bitnami.com/bitnami\n\nreleases:\n  - name: redis\n    namespace: shop-{{ .Environment.Name }}\n    createNamespace: true\n    chart: bitnami/redis\n    version: 19.6.0\n    set:\n      - name: architecture\n        value: standalone\n      - name: metrics.enabled\n        value: true\n\n  - name: shop-api\n    namespace: shop-{{ .Environment.Name }}\n    createNamespace: true\n    needs: [\"shop-{{ .Environment.Name }}/redis\"]\n    chart: ./charts/shop-api\n    set:\n      - name: replicaCount\n        value: {{ .Values.replicas }}\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Đặt tên Port nhất quán giữa Deployment, Service và ServiceMonitor",
+      "promptMd": "Trong Helm Chart `shop-api`, tại sao ta nên đặt `name: http` ở cả `Deployment.spec.template.spec.containers[].ports` và `Service.spec.ports` (với `targetPort: http`) thay vì viết số cổng `8080` lặp lại nhiều nơi?",
+      "criteria": [
+        "Giải thích lợi ích tránh lệch cổng và bắt buộc phải có tên port cho `ServiceMonitor` của Prometheus Operator."
+      ],
+      "hint1": "Đổi port ứng dụng trong `values.yaml` chỉ cần sửa 1 chỗ nếu `targetPort` trỏ vào tên `http`.",
+      "hint2": "`ServiceMonitor` của Prometheus Operator bắt buộc dùng **tên** port.",
+      "solutionMd": "1. Tránh lệch số port giữa Deployment và Service (`targetPort: http` tự động ánh xạ đúng `containerPort`).\n2. `ServiceMonitor` của Prometheus Operator (Ngày 62) **bắt buộc** tham chiếu `endpoints[].port` bằng **tên port** (`http`/`metrics`), không chấp nhận số cổng.",
+      "explanationMd": "Đây là chuẩn viết manifest Kubernetes chuyên nghiệp kết hợp giữa M12 và M14.",
+      "verifyMd": "Kiểm tra `helm template` thấy `name: http` xuất hiện ở cả Deployment và Service.",
+      "pitfallsMd": "Đặt tên port ở Deployment là `http` nhưng ở Service lại không đặt `name:` (làm `ServiceMonitor` không scrape được).",
+      "alternativeMd": "Đặt thêm port riêng `name: metrics` nếu app mở port metrics tách biệt (ví dụ Actuator port `9091`).",
+      "extensionMd": "Kiểm tra `kubectl describe svc shop-api` xem trường `TargetPort` hiển thị `http/TCP`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Viết `templates/hpa.yaml` có điều kiện bật/tắt theo `values.yaml`",
+      "promptMd": "Ở môi trường `staging` ta không cần Autoscaling, còn `prod` mới bật HPA. Viết file `charts/shop-api/templates/hpa.yaml` chỉ render `HorizontalPodAutoscaler` (`autoscaling/v2`) khi `.Values.hpa.enabled` là `true`.",
+      "criteria": [
+        "Bọc toàn bộ file trong `{{- if .Values.hpa.enabled }} ... {{- end }}`.",
+        "Dùng `autoscaling/v2` trỏ tới `Deployment` `{{ .Release.Name }}`."
+      ],
+      "hint1": "Đặt `scaleTargetRef.name: {{ .Release.Name }}` khớp tên Deployment.",
+      "hint2": "Kiểm tra bằng `helm template` với `--set hpa.enabled=false` và `true`.",
+      "solutionMd": "```yaml\n{{- if .Values.hpa.enabled }}\napiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: {{ .Release.Name }}-hpa\nspec:\n  scaleTargetRef:\n    apiVersion: apps/v1\n    kind: Deployment\n    name: {{ .Release.Name }}\n  minReplicas: {{ .Values.hpa.minReplicas }}\n  maxReplicas: {{ .Values.hpa.maxReplicas }}\n  metrics:\n    - type: Resource\n      resource:\n        name: cpu\n        target:\n          type: Utilization\n          averageUtilization: {{ .Values.hpa.targetCPUUtilizationPercentage }}\n{{- end }}\n```",
+      "explanationMd": "Dùng cờ boolean `enabled` trong `values.yaml` giúp kiểm soát tính năng theo từng môi trường sạch sẽ.",
+      "verifyMd": "`helm lint /chart` pass và `helm template --set hpa.enabled=false` không sinh ra HPA.",
+      "pitfallsMd": "Bật HPA nhưng trong `deployment.yaml` lại quên khai báo `resources.requests.cpu`.",
+      "alternativeMd": "Thêm metric thứ 2 cho Memory utilization trong `metrics:`.",
+      "extensionMd": "Khi bật HPA, trong `deployment.yaml` nên đặt `{{- if not .Values.hpa.enabled }} replicas: {{ .Values.replicaCount }} {{- end }}` để `helm upgrade` không reset số replica đang được HPA scale!",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Viết `NetworkPolicy` bảo vệ Redis trong Mini-Project 2",
+      "promptMd": "Trong namespace `shop-prod`, viết `NetworkPolicy` tên `allow-api-to-redis` áp dụng cho Pod Redis (có label `app.kubernetes.io/name: redis`), chỉ cho phép kết nối TCP port `6379` từ các Pod có label `app: shop-api`.",
+      "criteria": [
+        "Đặt `podSelector` trúng Pod Redis.",
+        "Đặt `ingress[].from[].podSelector` trúng `app: shop-api` ở TCP `6379`."
+      ],
+      "hint1": "Nhớ khai báo `policyTypes: [\"Ingress\"]`.",
+      "hint2": "Trong Mini-Project 2, `redis_exporter` (hoặc Prometheus) cũng cần scrape port `9121` nếu bật metrics — đừng quên mở thêm port `9121` cho namespace `monitoring`!",
+      "solutionMd": "```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-api-to-redis\n  namespace: shop-prod\nspec:\n  podSelector:\n    matchLabels:\n      app.kubernetes.io/name: redis\n  policyTypes:\n    - Ingress\n  ingress:\n    - from:\n        - podSelector:\n            matchLabels:\n              app: shop-api\n      ports:\n        - protocol: TCP\n          port: 6379\n```",
+      "explanationMd": "Cô lập Redis ở tầng mạng Kubernetes ngăn chặn các Pod khác trong cùng namespace hoặc khác namespace truy cập trái phép vào dữ liệu cache.",
+      "verifyMd": "`kubectl apply --dry-run=client` hợp lệ.",
+      "pitfallsMd": "Chặn port `6379` thành công nhưng quên mở rule cho `prometheus` scrape port `9121` (khiến `redis_exporter` bị `context deadline exceeded` ở Ngày 62!).",
+      "alternativeMd": "Đưa `NetworkPolicy` vào thành 1 template trong Helm Chart `charts/shop-api/templates/networkpolicy.yaml`.",
+      "extensionMd": "Thêm rule thứ 2 cho phép `namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }` vào port `9121`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Xử lý xung đột `replicas` giữa Helm và HPA khi `helm upgrade`",
+      "promptMd": "Trên Production, HPA vừa tự động scale `shop-api` từ `2` lên `6` Pods vì traffic giờ cao điểm. Đúng lúc đó, Jenkins chạy `helm upgrade --install` với `values.yaml` có ghi `replicas: 2`. Điều gì xảy ra và sửa template `deployment.yaml` thế nào để tránh hạ tải đột ngột?",
+      "criteria": [
+        "Giải thích Helm ghi đè `spec.replicas: 2` làm tụt 6 Pod xuống 2 Pod ngay lúc cao điểm.",
+        "Dùng `{{- if not .Values.hpa.enabled }}` bọc quanh `replicas:`."
+      ],
+      "hint1": "Nếu `spec.replicas` không xuất hiện trong `Deployment` khi upgrade, Kubernetes giữ nguyên số replicas hiện tại do HPA quản lý.",
+      "hint2": "Đây là best practice chính thức trong Helm documentation khi dùng chung với HPA.",
+      "solutionMd": "**Hiện tượng:** `helm upgrade` sẽ ép `spec.replicas` về lại `2`, xóa bớt 4 Pod đang gánh tải giờ cao điểm cho đến tận chu kỳ tính toán tiếp theo của HPA → gây quá tải/503 tạm thời!\n\n**Cách sửa trong `templates/deployment.yaml`:**\n```yaml\nspec:\n  {{- if not .Values.hpa.enabled }}\n  replicas: {{ .Values.replicaCount }}\n  {{- end }}\n```",
+      "explanationMd": "Khi `hpa.enabled: true`, bỏ qua trường `replicas` trong Deployment để nhường toàn quyền điều chỉnh số lượng Pod cho HPA.",
+      "verifyMd": "`helm template --set hpa.enabled=true` không còn xuất hiện dòng `replicas:` trong Deployment.",
+      "pitfallsMd": "Giữ nguyên `replicas: {{ .Values.replicaCount }}` trong khi đã bật HPA.",
+      "alternativeMd": "Dùng KEDA hoặc Argo Rollouts để quản lý scaling nâng cao.",
+      "extensionMd": "Thêm `PodDisruptionBudget` (`minAvailable: 1` hoặc `50%`) cho `shop-api`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Cấu hình `Ingress` dùng AWS Load Balancer Controller (ALB) trên EKS",
+      "promptMd": "Ở Minikube ta dùng `ingressClassName: nginx`, nhưng ở Mini-Project 2 trên AWS EKS (đã tạo IRSA cho AWS Load Balancer Controller ở Ngày 60), hãy viết manifest `Ingress` sử dụng `ingressClassName: alb` với các annotation chuẩn để tạo Internet-facing ALB, healthcheck `/health` và gộp nhiều Ingress vào chung 1 ALB (`alb.ingress.kubernetes.io/group.name: mp2-shared`).",
+      "criteria": [
+        "Dùng `ingressClassName: alb`.",
+        "Có annotations `scheme: internet-facing`, `target-type: ip`, `healthcheck-path: /health`, `group.name`."
+      ],
+      "hint1": "Trên AWS EKS với VPC CNI, nên đặt `target-type: ip` để ALB gửi traffic thẳng tới Pod IP thay vì qua NodePort.",
+      "hint2": "`group.name` giúp nhiều `Ingress` dùng chung 1 AWS ALB để tiết kiệm $16–20/tháng mỗi cái!",
+      "solutionMd": "```yaml\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: shop-api-alb\n  namespace: shop-prod\n  annotations:\n    alb.ingress.kubernetes.io/scheme: internet-facing\n    alb.ingress.kubernetes.io/target-type: ip\n    alb.ingress.kubernetes.io/healthcheck-path: /health\n    alb.ingress.kubernetes.io/group.name: mp2-shared\nspec:\n  ingressClassName: alb\n  rules:\n    - http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: shop-api\n                port:\n                  name: http\n```",
+      "explanationMd": "Dùng `target-type: ip` và `group.name` là chuẩn tối ưu hiệu năng và chi phí khi dùng AWS ALB trên EKS.",
+      "verifyMd": "Sau khi apply trên EKS có ALB Controller, `kubectl get ingress` hiển thị cột `ADDRESS` là DNS `*.elb.amazonaws.com`.",
+      "pitfallsMd": "Quên tag `kubernetes.io/role/elb = 1` trên Public Subnets ở Ngày 60 khiến ALB bị lỗi `Failed build model due to couldn't auto-discover subnets`.",
+      "alternativeMd": "Vẫn có thể dùng `ingress-nginx` (1 LoadBalancer NLB duy nhất) nếu muốn đồng nhất cấu hình giữa Minikube và EKS.",
+      "extensionMd": "Thêm annotation `certificate-arn` từ AWS ACM và `listen-ports: '[{\"HTTPS\":443}]'` để bật SSL miễn phí từ AWS.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Quản lý `helmfile` theo từng Môi trường (`helmfile -e staging diff/sync`)",
+      "promptMd": "Viết câu lệnh `helmfile` để: (1) xem trước sự khác biệt (dry-run diff) cho môi trường `staging` trước khi áp dụng, (2) đồng bộ triển khai chỉ riêng release `shop-api` (không đụng tới `redis`) cho môi trường `prod`.",
+      "criteria": [
+        "Dùng `-e staging diff`.",
+        "Dùng `-e prod -l name=shop-api sync`."
+      ],
+      "hint1": "Cờ `-e` (environment) chọn môi trường trong `helmfile.yaml`.",
+      "hint2": "Cờ `-l name=shop-api` (selector) lọc chính xác release cần sync.",
+      "solutionMd": "```bash\nhelmfile -e staging diff\nhelmfile -e prod -l name=shop-api sync\n```",
+      "explanationMd": "`helmfile diff` đóng vai trò tương tự `terraform plan` cho Kubernetes, giúp kiểm tra chính xác manifest nào sắp thay đổi trước khi `sync`.",
+      "verifyMd": "`helmfile -e staging template` render đúng `namespace: shop-staging` và `replicaCount: 1`.",
+      "pitfallsMd": "Chạy `helmfile sync` toàn bộ không lọc `-l` khi chỉ muốn deploy nhanh 1 microservice.",
+      "alternativeMd": "Truyền `--set image.tag=$APP_TAG` qua biến môi trường `IMAGE_TAG` đọc bằng `{{ env \"IMAGE_TAG\" }}` trong `helmfile.yaml`.",
+      "extensionMd": "Tích hợp `helmfile -e prod diff --detailed-exitcode` vào Jenkins.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế `PodDisruptionBudget (PDB)` & `topologySpreadConstraints` cho HA trên EKS",
+      "promptMd": "Khi AWS nâng cấp EKS Node Group hoặc Cluster Autoscaler thu hồi bớt Node, làm thế nào để đảm bảo không bao giờ toàn bộ các Pod `shop-api` bị tắt cùng lúc (hoặc bị dồn hết vào cùng 1 AZ)? Viết YAML cho `PodDisruptionBudget` (`minAvailable: 1`) và `topologySpreadConstraints` rải đều Pod qua các AZ.",
+      "criteria": [
+        "Viết đúng `PodDisruptionBudget` (`policy/v1`).",
+        "Viết đúng `topologySpreadConstraints` với `topologyKey: topology.kubernetes.io/zone`."
+      ],
+      "hint1": "Label chuẩn xác định Availability Zone trên Worker Node Kubernetes là `topology.kubernetes.io/zone`.",
+      "hint2": "`whenUnsatisfiable: ScheduleAnyway` (soft) hoặc `DoNotSchedule` (hard).",
+      "solutionMd": "```yaml\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: shop-api-pdb\nspec:\n  minAvailable: 1\n  selector:\n    matchLabels:\n      app: shop-api\n---\n# Trong spec.template.spec cua Deployment:\ntopologySpreadConstraints:\n  - maxSkew: 1\n    topologyKey: topology.kubernetes.io/zone\n    whenUnsatisfiable: ScheduleAnyway\n    labelSelector:\n      matchLabels:\n        app: shop-api\n```",
+      "explanationMd": "PDB bảo vệ số lượng Pod sống tối thiểu khi có sự kiện bảo trì chủ động (`kubectl drain`), còn `topologySpreadConstraints` giúp rải đều Pod qua nhiều AZ tránh mất dịch vụ khi 1 AZ gặp sự cố.",
+      "verifyMd": "`kubectl apply --dry-run=client` hợp lệ.",
+      "pitfallsMd": "Đặt `minAvailable: 2` khi `replicas` cũng bằng `2` — khiến `kubectl drain` bị treo vĩnh viễn không thể tắt nổi Node nào để bảo trì!",
+      "alternativeMd": "Dùng `maxUnavailable: 1` trong PDB khi số replicas có thể thay đổi bởi HPA.",
+      "extensionMd": "Thêm `terminationGracePeriodSeconds: 30` và `preStop` sleep 5s cho Graceful Shutdown.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Tự động Restart Pod khi `ConfigMap` thay đổi bằng Helm Annotation Checksum",
+      "promptMd": "Khi bạn sửa giá trị trong `ConfigMap` (tiêm qua `envFrom`) và chạy `helm upgrade`, `Deployment` không thấy thay đổi gì trong `pod.spec` nên không tự restart Pod để nạp biến môi trường mới! Hãy viết dòng annotation chuẩn trong `templates/deployment.yaml` của Helm để tự động kích hoạt Rolling Update mỗi khi `configmap.yaml` thay đổi.",
+      "criteria": [
+        "Dùng `checksum/config: {{ include (print $.Template.BasePath \"/configmap.yaml\") . | sha256sum }}` trong `spec.template.metadata.annotations`."
+      ],
+      "hint1": "Mọi thay đổi trong `spec.template.metadata.annotations` đều buộc Kubernetes Deployment thực hiện Rolling Update tạo Pod mới!",
+      "hint2": "Hàm `sha256sum` có sẵn trong Helm Sprig template functions.",
+      "solutionMd": "```yaml\nspec:\n  template:\n    metadata:\n      labels:\n        app: {{ .Release.Name }}\n      annotations:\n        checksum/config: {{ include (print $.Template.BasePath \"/configmap.yaml\") . | sha256sum }}\n```",
+      "explanationMd": "Mỗi lần nội dung `configmap.yaml` đổi, mã SHA-256 trên Pod template đổi theo, giúp `helm upgrade` tự động rollout Pod mới nhận config mới không cần chạy `kubectl rollout restart` tay.",
+      "verifyMd": "Sửa 1 giá trị trong `values.yaml` cho ConfigMap và chạy `helm template` thấy chuỗi `checksum/config` thay đổi.",
+      "pitfallsMd": "Đặt annotation trên `Deployment.metadata.annotations` thay vì `Deployment.spec.template.metadata.annotations` (đặt ở ngoài không kích hoạt rollout Pod!).",
+      "alternativeMd": "Cài đặt **Reloader** (`stakater/Reloader`) trong cluster để tự động theo dõi và restart Pod khi ConfigMap/Secret đổi.",
+      "extensionMd": "Áp dụng tương tự cho `secret.yaml` nếu quản lý Secret qua Helm.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: `helm lint` báo lỗi `parse error` hoặc YAML `did not find expected key` khi render Template",
+      "promptMd": "Trong `templates/deployment.yaml`, một kỹ sư viết:\n```yaml\n          resources:\n{{ toYaml .Values.resources | indent 12 }}\n```\nnhưng `helm template` báo lỗi YAML thụt lề sai hoặc thừa khoảng trắng ở dòng đầu tiên! Hãy giải thích nguyên nhân và sửa bằng `nindent`.",
+      "criteria": [
+        "Giải thích sự khác nhau giữa `indent 12` (thụt dòng hiện tại) và `nindent 12` (xuống dòng mới rồi thụt 12 spaces)."
+      ],
+      "hint1": "Ở dòng `resources:` ta đã xuống dòng và viết sẵn 12 dấu cách trước `{{` hoặc chưa xuống dòng; dùng `{{- toYaml .Values.resources | nindent 12 }}` ngay sau `resources:` sẽ an toàn tuyệt đối!",
+      "hint2": "`nindent` = **n**ewline + **indent**.",
+      "solutionMd": "**Nguyên nhân:** Nếu đặt khoảng trắng trước `{{ toYaml ... | indent 12 }}`, dòng đầu tiên bị thụt 2 lần (24 spaces), còn các dòng sau thụt 12 spaces → sai cú pháp YAML.\n\n**Cách sửa chuẩn:**\n```yaml\n          resources:\n            {{- toYaml .Values.resources | nindent 12 }}\n```",
+      "explanationMd": "`{{- ... | nindent 12 }}` tự động cắt khoảng trắng trước đó (`{{-`), xuống dòng mới (`n`) và thụt chính xác 12 dấu cách cho toàn bộ các dòng của block.",
+      "verifyMd": "Chạy `helm lint` và `helm template` render ra khối `resources:` thẳng hàng chuẩn xác.",
+      "pitfallsMd": "Đếm sai số dấu cách `nindent` (ví dụ `resources:` ở cột 10 thì các key con phải `nindent 12`).",
+      "alternativeMd": "Luôn chạy `helm lint` + `helm template | kubectl apply --dry-run=client -f -` trong CI.",
+      "extensionMd": "Kiểm tra tương tự với `{{- with .Values.nodeSelector }}`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: `shop-api` kết nối Redis bị Timeout ngay sau khi áp dụng `NetworkPolicy`",
+      "promptMd": "Trước khi áp dụng `NetworkPolicy`, Pod `shop-api` gọi `redis-master:6379` bình thường. Sau khi apply `default-deny-ingress` và `allow-api-to-redis`, `shop-api` bỗng nhiên báo lỗi `getaddrinfo EAI_AGAIN redis-master` (lỗi phân giải DNS) hoặc `Connection timed out`! Kiểm tra thấy bạn vừa thêm cả `Egress` vào `default-deny`. Tìm nguyên nhân.",
+      "criteria": [
+        "Giải thích `Egress` chặn port `53` (UDP/TCP) tới `kube-dns`/`CoreDNS` trong namespace `kube-system`."
+      ],
+      "hint1": "Nếu bạn chặn `Egress` trong `NetworkPolicy`, Pod sẽ không thể gọi tới **CoreDNS** (UDP/TCP port `53`) để phân giải tên miền `redis-master` thành IP!",
+      "hint2": "Kiểm tra lại cả nhãn của Pod `shop-api` so với `from.podSelector` trong `allow-api-to-redis`.",
+      "solutionMd": "**Nguyên nhân:** Khi bật `policyTypes: [\"Ingress\", \"Egress\"]` với rule chặn toàn bộ Egress mặc định, mọi kết nối đi ra từ Pod — bao gồm cả truy vấn DNS tới **CoreDNS** (port `53` UDP/TCP ở namespace `kube-system`) — đều bị chặn, gây ra lỗi `EAI_AGAIN`!\n\n**Cách sửa:** Thêm rule cho phép Egress tới DNS (UDP/TCP port `53`):\n```yaml\n  egress:\n    - to:\n        - namespaceSelector: {}\n          podSelector:\n            matchLabels:\n              k8s-app: kube-dns\n      ports:\n        - protocol: UDP\n          port: 53\n        - protocol: TCP\n          port: 53\n```",
+      "explanationMd": "Lỗi quên mở port `53` cho CoreDNS là lỗi kinh điển nhất khi cấu hình `Egress` NetworkPolicy trong Kubernetes.",
+      "verifyMd": "Sau khi mở Egress port 53, `nslookup redis-master` và kết nối `6379` thành công.",
+      "pitfallsMd": "Mở chỉ `UDP 53` mà quên `TCP 53` (các DNS response lớn dùng TCP).",
+      "alternativeMd": "Nếu chỉ cần bảo vệ chiều vào, chỉ khai báo `policyTypes: [\"Ingress\"]` (giữ nguyên Egress mở).",
+      "extensionMd": "Mở thêm Egress tới Redis port `6379` cho Pod `shop-api`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Jenkins CD chạy `helmfile sync` báo lỗi khi một release bị `pending-upgrade`",
+      "promptMd": "Trong pipeline CD của Mini-Project 2, một lần `helmfile -e prod sync` bị timeout do node thiếu RAM để kéo image mới. Lần chạy sau báo `another operation is in progress`. Làm thế nào để cấu hình ngay trong `helmfile.yaml` để Helm tự động rollback khi timeout/lỗi (không bị kẹt `pending-upgrade`)?",
+      "criteria": [
+        "Cấu hình `atomic: true`, `wait: true`, `timeout: 300` trong `helmfile.yaml` (`helmDefaults:` hoặc từng release)."
+      ],
+      "hint1": "`helmfile.yaml` hỗ trợ khối `helmDefaults:` áp dụng cho tất cả các release bên trong.",
+      "hint2": "`atomic: true` tương đương cờ `--atomic` của `helm upgrade --install`.",
+      "solutionMd": "Thêm khối `helmDefaults:` vào đầu file `helmfile.yaml`:\n```yaml\nhelmDefaults:\n  atomic: true\n  wait: true\n  timeout: 300\n  cleanupOnFail: true\n```\n- `atomic: true`: nếu deploy lỗi hoặc quá 300 giây chưa Ready, Helm tự động rollback sạch sẽ về bản cũ (nếu upgrade) hoặc xóa (nếu install mới), không bao giờ để lại trạng thái kẹt `pending-upgrade`.",
+      "explanationMd": "`helmDefaults` giúp chuẩn hóa hành vi an toàn cho mọi release được quản lý bởi `helmfile.yaml`.",
+      "verifyMd": "`helmfile sync` tự rollback khi giả lập một image tag không tồn tại.",
+      "pitfallsMd": "Đặt `timeout: 60` quá ngắn cho ứng dụng Java khởi động chậm hoặc khi cluster đang scale thêm Node mới.",
+      "alternativeMd": "Dùng `helm rollback <release> <rev>` nếu release đã lỡ bị kẹt trước khi bật `atomic: true`.",
+      "extensionMd": "Thêm `historyMax: 5` trong `helmDefaults` để tránh giữ quá nhiều Secret lịch sử Helm trong `etcd`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project 2 (Checkpoint Ngày 61): Đóng gói & Kiểm chứng Helm Chart bằng Docker",
+      "promptMd": "Viết script `verify_mp2_helm.sh` tạo/kiểm tra cấu trúc Helm Chart `./charts/shop-api` (đủ `Chart.yaml`, `values.yaml`, `templates/deployment.yaml`, `templates/service.yaml`, `templates/hpa.yaml`), chạy `helm lint` và `helm template` qua container `alpine/helm:3.16.2`, đồng thời kiểm tra YAML output có chứa `runAsNonRoot: true`, `readinessProbe`, và `HorizontalPodAutoscaler`.",
+      "criteria": [
+        "Chạy `helm lint` trả về `0 chart(s) failed`.",
+        "Xác nhận các trường bảo mật/production xuất hiện trong YAML đã render."
+      ],
+      "hint1": "Dùng `docker run --rm -v \"$(pwd)/charts/shop-api:/chart\" alpine/helm:3.16.2 ...`.",
+      "hint2": "Pipe output của `helm template` qua `grep -q`.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nCHART_DIR=\"$(pwd)/charts/shop-api\"\ndocker run --rm -v \"$CHART_DIR:/chart\" alpine/helm:3.16.2 lint /chart\nRENDERED=$(docker run --rm -v \"$CHART_DIR:/chart\" alpine/helm:3.16.2 template shop-api /chart)\n\necho \"$RENDERED\" | grep -q 'runAsNonRoot: true'\necho \"$RENDERED\" | grep -q 'readinessProbe:'\necho \"$RENDERED\" | grep -q 'kind: HorizontalPodAutoscaler'\necho \"MINI-PROJECT 2 PART 2 (HELM CHART) VERIFIED!\"\n```",
+      "explanationMd": "Kiểm chứng tự động bằng container `alpine/helm` đảm bảo Helm Chart không lỗi cú pháp trước khi đẩy lên EKS thật.",
+      "verifyMd": "Đã kiểm chứng `docker run --rm -v ... alpine/helm:3.16.2 lint /chart` in `1 chart(s) linted, 0 chart(s) failed`.",
+      "pitfallsMd": "Quên đặt `set -euo pipefail` khiến script bỏ qua lỗi nếu một dòng `grep -q` fail.",
+      "alternativeMd": "Kết hợp `kubeconform` để kiểm tra schema Kubernetes API của YAML đã render.",
+      "extensionMd": "Kiểm tra thêm trường hợp `--set hpa.enabled=false` không sinh `HorizontalPodAutoscaler`.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao trong Helm Chart `shop-api` ta nên đặt `{{- if not .Values.hpa.enabled }}` quanh trường `replicas:` của `Deployment`?",
+      "suggestedAnswerMd": "Để tránh xung đột giữa **Helm** (desired state tĩnh trong `values.yaml`) và **HPA** (số replica động theo tải thực tế). Nếu không bỏ `replicas:` khi bật HPA, mỗi lần CI chạy `helm upgrade` sẽ kéo tụt số Pod xuống gây quá tải đột ngột."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Tại sao khi cấu hình `NetworkPolicy` chặn cả `Egress`, hệ thống thường mất luôn kết nối DNS nội bộ?",
+      "suggestedAnswerMd": "Vì `NetworkPolicy` chặn Egress mặc định sẽ chặn cả gói tin UDP/TCP port `53` tới `kube-dns` (`CoreDNS`) trong namespace `kube-system`. Khi chặn Egress, luôn phải mở ngoại lệ cho DNS port `53`."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Lợi ích của `helmfile.yaml` so với việc chạy nhiều lệnh `helm upgrade --install` rời rạc trong bash script là gì?",
+      "suggestedAnswerMd": "`helmfile.yaml` khai báo tập trung toàn bộ releases, thứ tự phụ thuộc (`needs:`), môi trường (`environments: staging/prod`), và hỗ trợ `helmfile diff` để xem trước toàn bộ thay đổi trên cụm K8s trước khi `sync`."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi kết hợp **HPA (`HorizontalPodAutoscaler`)** và **Helm** cho một Deployment, tại sao nên bọc `replicas:` trong `{{- if not .Values.hpa.enabled }}`?",
+      "payload": {
+        "options": [
+          "Để `helm lint` chạy nhanh hơn",
+          "Để mỗi lần `helm upgrade` không ghi đè reset số replicas đang được HPA tự động scale lên",
+          "Vì Kubernetes cấm dùng `replicas`",
+          "Để HPA scale xuống 0 Pod"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Nhường quyền quản lý `spec.replicas` cho HPA khi `hpa.enabled` là `true`.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong Helm template, sự khác biệt giữa `indent 12` và `nindent 12` là gì?",
+      "payload": {
+        "options": [
+          "Không khác gì nhau",
+          "`nindent 12` tự động xuống dòng mới rồi mới thụt 12 dấu cách, tránh lỗi thụt lề kép ở dòng đầu",
+          "`nindent 12` xóa bỏ 12 dấu cách",
+          "`indent 12` dùng cho JSON"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Luôn dùng `{{- toYaml ... | nindent <N> }}` khi chèn khối YAML trong Helm.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Khi bật `NetworkPolicy` chặn toàn bộ `Egress` mặc định trên một Pod, Pod đó vẫn tự động gọi được CoreDNS (port 53) để phân giải tên Service.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Chặn Egress sẽ chặn luôn cả truy vấn DNS port `53` tới CoreDNS; phải mở tường minh rule Egress UDP/TCP `53`.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong `helmfile.yaml`, trường nào giúp thiết lập `atomic: true`, `wait: true`, `timeout: 300` áp dụng chung cho tất cả các Helm release?",
+      "payload": {
+        "options": ["globalSettings:", "helmDefaults:", "defaultFlags:", "syncOptions:"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`helmDefaults:` thiết lập các tùy chọn mặc định cho mọi release trong `helmfile.yaml`.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Annotation nào trên `Ingress` của AWS Load Balancer Controller giúp gom nhiều Ingress từ các service khác nhau vào chung **1 AWS ALB** để tiết kiệm chi phí?",
+      "payload": {
+        "options": [
+          "alb.ingress.kubernetes.io/share: true",
+          "alb.ingress.kubernetes.io/group.name: <ten-nhom>",
+          "alb.ingress.kubernetes.io/single-alb: true",
+          "kubernetes.io/ingress.merge: true"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Các Ingress có cùng `alb.ingress.kubernetes.io/group.name` sẽ dùng chung một Application Load Balancer.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Để `helm upgrade` tự động kích hoạt Rolling Update Pod mỗi khi nội dung `configmap.yaml` trong Helm Chart thay đổi, ta đặt gì trong `spec.template.metadata.annotations`?",
+      "payload": {
+        "options": [
+          "version: {{ .Chart.Version }}",
+          "checksum/config: {{ include (print $.Template.BasePath \"/configmap.yaml\") . | sha256sum }}",
+          "reload-on-change: true",
+          "configmap-watch: yes"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Khi mã hash SHA-256 thay đổi, Deployment tự động rollout Pod mới để nạp ConfigMap mới.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `PodDisruptionBudget (PDB)`, nếu Deployment của bạn có `replicas: 2`, điều gì xảy ra nếu bạn đặt `minAvailable: 2`?",
+      "payload": {
+        "options": [
+          "Cluster chạy nhanh hơn",
+          "`kubectl drain` để bảo trì/nâng cấp Worker Node sẽ bị chặn vĩnh viễn vì không được phép tắt bất kỳ Pod nào",
+          "HPA tự động tăng lên 4 Pods",
+          "Không có ảnh hưởng gì"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Luôn đặt `minAvailable < replicas` (hoặc `maxUnavailable: 1`) để cho phép bảo trì Node.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những cấu hình nào giúp tăng tính sẵn sàng (High Availability) cho `shop-api` trên Amazon EKS?",
+      "payload": {
+        "options": [
+          "`replicas >= 2` kết hợp `PodDisruptionBudget`",
+          "`topologySpreadConstraints` theo `topology.kubernetes.io/zone`",
+          "`readinessProbe` và `maxUnavailable: 0` trong RollingUpdate",
+          "Đặt `replicas: 1` và `privileged: true`"
+        ],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "3 cấu hình đầu đảm bảo ứng dụng chịu được lỗi AZ, bảo trì Node và cập nhật zero-downtime.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trong `helmfile.yaml`, để khai báo release `shop-api` chỉ được cài đặt SAU KHI release `redis` trong namespace `shop-prod` đã hoàn tất, ta dùng thuộc tính `______: [\"shop-prod/redis\"]`.",
+      "payload": {
+        "acceptedAnswers": ["needs"]
+      },
+      "explanationMd": "`needs:` xác định đồ thị phụ thuộc giữa các release trong Helmfile.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Lệnh `helmfile` nào giúp bạn xem trước những thay đổi sắp xảy ra ở môi trường `prod` mà KHÔNG thực sự áp dụng lên cluster?",
+      "payload": {
+        "options": [
+          "helmfile -e prod plan",
+          "helmfile -e prod diff",
+          "helmfile -e prod dry-run",
+          "helmfile -e prod check"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`helmfile -e prod diff` sử dụng plugin `helm-diff` để so sánh manifest mới với release đang chạy.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trên AWS EKS dùng AWS Load Balancer Controller, giá trị `alb.ingress.kubernetes.io/target-type: ip` khác gì với `instance`?",
+      "payload": {
+        "options": [
+          "`ip` định tuyến traffic từ ALB trực tiếp tới Pod IP (nhanh hơn, không qua thêm hop NodePort); `instance` đi qua NodePort",
+          "`ip` chỉ dùng cho NodePort",
+          "`instance` không hỗ trợ HTTP",
+          "Không có sự khác biệt"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`target-type: ip` hoạt động trực tiếp với AWS VPC CNI Pod IPs và hỗ trợ cả EKS Fargate.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Lệnh Helm nào kiểm tra lỗi cú pháp Go template và cấu trúc bắt buộc của một Helm Chart cục bộ?",
+      "payload": {
+        "options": ["helm validate", "helm lint", "helm verify", "helm check"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`helm lint <path>` kiểm tra cú pháp và cảnh báo các lỗi thường gặp của Chart.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự triển khai và kiểm thử Phần 2 của Mini-Project 2:",
+      "payload": {
+        "items": [
+          "Chạy `helmfile -e staging sync` để cài đặt Redis và shop-api",
+          "Chạy `helm lint ./charts/shop-api` và `helm template` kiểm tra YAML",
+          "Chạy `helmfile -e staging diff` để xem trước thay đổi",
+          "Kiểm tra Pod `Running`, `Endpoints`, và `HPA` trên cluster"
+        ],
+        "correctOrder": [
+          "Chạy `helm lint ./charts/shop-api` và `helm template` kiểm tra YAML",
+          "Chạy `helmfile -e staging diff` để xem trước thay đổi",
+          "Chạy `helmfile -e staging sync` để cài đặt Redis và shop-api",
+          "Kiểm tra Pod `Running`, `Endpoints`, và `HPA` trên cluster"
+        ]
+      },
+      "explanationMd": "Lint/Template → Helmfile Diff → Helmfile Sync → Verify.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi đối tượng Kubernetes trong Mini-Project 2 với vai trò tương ứng:",
+      "payload": {
+        "pairs": {
+          "HPA": "Tự động scale số lượng Pod shop-api theo CPU",
+          "PDB": "Đảm bảo số Pod tối thiểu luôn sống khi bảo trì Node",
+          "NetworkPolicy": "Chặn truy cập trái phép vào Redis port 6379",
+          "Helmfile": "Điều phối đồng bộ nhiều Helm releases theo môi trường"
+        }
+      },
+      "explanationMd": "4 thành phần hoàn thiện lớp điều phối ứng dụng trên Kubernetes.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Vì sao đặt tên cổng `name: http` (hoặc `metrics`) trong cả `Deployment` lẫn `Service` của `shop-api` là điều kiện cần cho Ngày 62?",
+      "payload": {
+        "options": [
+          "Vì Prometheus Operator `ServiceMonitor` tham chiếu cổng cần scrape thông qua **tên cổng**, không dùng số cổng",
+          "Vì Redis yêu cầu tên cổng là `http`",
+          "Vì `helm lint` báo lỗi nếu thiếu tên cổng",
+          "Vì Kubernetes Service không hỗ trợ số cổng"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Chuẩn bị sẵn tên cổng ở Ngày 61 giúp Ngày 62 gắn `ServiceMonitor` hoạt động ngay lập tức.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Cách tránh Helm ghi đè `replicas` khi đang bật HPA?",
+      "backMd": "Bọc `replicas:` trong `{{- if not .Values.hpa.enabled }}` bên trong `templates/deployment.yaml`."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Cách tự động rollout Pod khi ConfigMap trong Helm Chart thay đổi?",
+      "backMd": "Thêm annotation vào `spec.template.metadata.annotations`:\n`checksum/config: {{ include (print $.Template.BasePath \"/configmap.yaml\") . | sha256sum }}`"
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Tại sao `helmfile.yaml` nên đặt `atomic: true` trong `helmDefaults`?",
+      "backMd": "Để tự động rollback khi deploy lỗi/timeout, tránh kẹt trạng thái `pending-upgrade`."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Khi viết `NetworkPolicy` có `Egress`, luôn phải mở thêm port nào?",
+      "backMd": "Port **53 (UDP & TCP)** tới `kube-dns` / `CoreDNS` để Pod không bị lỗi phân giải DNS."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Label chuẩn để rải Pod qua các Availability Zones bằng `topologySpreadConstraints`?",
+      "backMd": "`topologyKey: topology.kubernetes.io/zone`"
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Khi dùng Helm để deploy một Deployment có gắn HPA (`HorizontalPodAutoscaler`), bạn xử lý trường `replicas` như thế nào để tránh xung đột?",
+      "answerMd": "Tôi dùng điều kiện `{{- if not .Values.hpa.enabled }} replicas: {{ .Values.replicaCount }} {{- end }}` trong `templates/deployment.yaml`. Nhờ vậy khi HPA đang bật, Helm sẽ không ghi đè lại số replica đang được HPA scale theo tải thực tế."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Làm thế nào để khi bạn sửa ConfigMap trong Helm Chart và chạy `helm upgrade`, các Pod đang chạy tự động nhận cấu hình mới?",
+      "answerMd": "Thêm `checksum/config: {{ include (print $.Template.BasePath \"/configmap.yaml\") . | sha256sum }}` vào `spec.template.metadata.annotations` của Deployment. Khi nội dung ConfigMap đổi, giá trị hash đổi theo khiến Kubernetes tự động thực hiện Rolling Update."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Giải thích vai trò của `PodDisruptionBudget` và `NetworkPolicy` khi triển khai Microservices lên EKS.",
+      "answerMd": "**PDB** đảm bảo luôn giữ tối thiểu số Pod sống (`minAvailable` < `replicas`) khi AWS/Admin thực hiện drain node nâng cấp. **NetworkPolicy** thiết lập mô hình Zero-Trust ở tầng mạng (ví dụ chỉ cho Pod `shop-api` kết nối Redis port `6379`, chặn các Pod khác)."
+    }
+  ],
+  "resources": [
+    {
+      "title": "10 - Kubernetes Handout (Helm, Helmfile, RBAC, NetworkPolicy, HPA)",
+      "sourcePath": "NEW handouts + checklists/10 - Kubernetes Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "11 - K8s on AWS Handout (ALB Controller, EKS)",
+      "sourcePath": "NEW handouts + checklists/11 - K8s on AWS Handout.pdf",
+      "resourceType": "handout"
+    }
+  ]
+}

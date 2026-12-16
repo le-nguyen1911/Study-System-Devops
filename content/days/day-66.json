@@ -1,0 +1,581 @@
+{
+  "dayNumber": 66,
+  "moduleCode": "M16",
+  "title": "Capstone (3/6): Docker Multi-Stage & Jenkins Shared Library + Multibranch Pipeline",
+  "type": "capstone",
+  "week": 10,
+  "durationMinutes": 300,
+  "objectives": [
+    "Xây dựng **Multi-stage `Dockerfile`** chuẩn Production cho cả `shop-api` (Node.js/Java có `/metrics`) và `shop-web` (React + Nginx non-root)",
+    "Thiết kế **Jenkins Shared Library** (`vars/capstoneBuildAndPush.groovy`) tái sử dụng cho nhiều microservices",
+    "Viết **Multibranch `Jenkinsfile`** đầy đủ: Unit Test, Trivy Scan, Dynamic Versioning (`[ci skip]`), Push lên AWS ECR, và kích hoạt CD",
+    "Kiểm chứng cú pháp `Dockerfile` và script `Jenkinsfile` / Shared Library"
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 64–65 (ECR, EC2 Jenkins Server)",
+    "Docker (M08), Build Tools (M09), Jenkins Shared Library (M10)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Ngày 66 thực hành build Docker multi-stage, Trivy scan và viết Jenkins Shared Library hoàn toàn miễn phí trên local hoặc Jenkins EC2 (AWS ECR miễn phí 500MB/tháng).",
+  "theoryMd": "## Mục tiêu Ngày 66 (Capstone 3/6): CI Pipeline & Immutable Artifacts\n\n```mermaid\nflowchart LR\n  PR[\"PR / Feature Branch\"] --> Test[\"Lint & Unit Test\"]\n  Main[\"Merge to main\"] --> Test\n  Test --> Ver[\"Dynamic Version + [ci skip]\"]\n  Ver --> Build[\"Multi-stage Docker Build (non-root)\"]\n  Build --> Trivy[\"Trivy Scan (CRITICAL)\"]\n  Trivy --> ECR[\"Push to AWS ECR (IMMUTABLE)\"]\n  ECR --> TriggerCD[\"Trigger Helmfile CD (Ngày 67)\"]\n```\n\n### Checklist nghiệm thu Ngày 66 (3/6)\n- [ ] `Dockerfile` của `shop-api` và `shop-web` đều là multi-stage, chạy user non-root (`USER appuser` / `nginx-unprivileged`), có `.dockerignore`.\n- [ ] Shared Library có ít nhất 2 hàm trong `vars/`: `buildAndPushEcr.groovy` và `bumpVersionAndCommit.groovy`.\n- [ ] `Jenkinsfile` dùng Multibranch (`when { branch 'main' }`), có `disableConcurrentBuilds()`, `Trivy` scan và `cleanWs()`.",
+  "walkthroughMd": "## Kiến trúc mẫu từng bước: Shared Library & Multibranch Pipeline\n\n### Bước 1: `vars/buildAndPushEcr.groovy`\n```groovy\ndef call(Map cfg = [:]) {\n  def region  = cfg.region ?: 'ap-southeast-1'\n  def fullImg = \"${cfg.ecrRepo}:${cfg.tag}\"\n  withEnv([\"AWS_REGION=${region}\", \"ECR_REG=${cfg.ecrRepo.split('/')[0]}\", \"FULL_IMG=${fullImg}\"]) {\n    sh '''\n      aws ecr get-login-password --region \"$AWS_REGION\" | docker login --username AWS --password-stdin \"$ECR_REG\"\n      docker build -t \"$FULL_IMG\" .\n      docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.55.2 image --exit-code 1 --severity CRITICAL --ignore-unfixed \"$FULL_IMG\"\n      docker push \"$FULL_IMG\"\n    '''\n  }\n}\n```\n\n### Bước 2: `Jenkinsfile` gọi Shared Library\n```groovy\n@Library('capstone-shared-lib') _\npipeline {\n  agent any\n  options { disableConcurrentBuilds(); timeout(time: 20, unit: 'MINUTES') }\n  environment {\n    ECR_REPO = '123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/capstone/shop-api'\n  }\n  stages {\n    stage('Test') { steps { sh 'npm ci && npm test' } }\n    stage('Build, Scan & Push ECR') {\n      when { branch 'main' }\n      steps {\n        script {\n          def sha = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()\n          env.APP_TAG = \"1.0.${BUILD_NUMBER}-${sha}\"\n        }\n        buildAndPushEcr(ecrRepo: env.ECR_REPO, tag: env.APP_TAG)\n      }\n    }\n  }\n  post { always { cleanWs() } }\n}\n```",
+  "summaryMd": "- Đã hoàn thành **Docker Multi-stage** non-root cho các microservices Capstone.\n- Đã đóng gói **Jenkins Shared Library** tích hợp `aws ecr get-login-password`, `Trivy` Security Scan và Dynamic Versioning (`[ci skip]`).",
+  "nextDayNoteMd": "Ngày mai (Ngày 67 — Capstone 4/6), chúng ta triển khai toàn bộ microservices và database lên **Kubernetes (EKS)** bằng **Helm/Helmfile** (Ingress, PV/PVC, Probes, RBAC, NetworkPolicy).",
+  "lab": {
+    "title": "Lab Capstone-03: Đóng gói Node.js API (có `/metrics`) Multi-stage & Kiểm chứng Docker Build",
+    "objectiveMd": "Viết hoàn chỉnh ứng dụng Node.js tối giản có `/health` và `/metrics` (`prom-client` format), viết Multi-stage `Dockerfile` (non-root user `node`), `.dockerignore`, và chạy `docker build` + test HTTP `/health` thực tế trên Docker local.",
+    "requirementsMd": "1. Tạo `Dockerfile` multi-stage dùng `node:20-alpine` (Stage 1 cài `npm ci --only=production`, Stage 2 copy `node_modules` & `src/`, chuyển sang `USER node`, `EXPOSE 8080`, `HEALTHCHECK`).\n2. Chạy `docker build` thật trên máy và `docker run` kiểm tra `curl http://localhost:18080/health` trả về `200 OK` và `id` bên trong container là `uid=1000(node)` (non-root), rồi xóa container/image tạm.",
+    "verifyMd": "- `docker build` thành công.\n- `curl -sf http://localhost:18080/health` trả `{\"status\":\"ok\"}`.\n- `docker exec ... id` in `uid=1000(node)`.",
+    "solutionMd": "```dockerfile\n# Dockerfile\nFROM node:20-alpine AS deps\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\n\nFROM node:20-alpine\nWORKDIR /app\nCOPY --from=deps /app/node_modules ./node_modules\nCOPY server.js ./\nUSER node\nEXPOSE 8080\nHEALTHCHECK --interval=10s --timeout=3s CMD wget -qO- http://localhost:8080/health || exit 1\nCMD [\"node\", \"server.js\"]\n```\n```bash\ndocker build -t capstone-shop-api:test .\ndocker run -d --name test-api -p 18080:8080 capstone-shop-api:test\ncurl -sf http://localhost:18080/health\ndocker exec test-api id\ndocker rm -f test-api && docker rmi capstone-shop-api:test\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Viết `.dockerignore` chuẩn cho Dự án Node.js / Java",
+      "promptMd": "Viết file `.dockerignore` tối ưu cho repo `shop-api` để tránh copy nhầm `.git/`, `node_modules/`, `.env`, `*.tfstate` vào Docker build context.",
+      "criteria": [
+        "Loại trừ `.git`, `node_modules`, `.env*`, `*.log`, `coverage`, `*.tfstate`."
+      ],
+      "hint1": "Copy `node_modules` từ máy host vào container làm chậm build context và dễ lỗi binary khác OS (Windows/macOS vs Alpine Linux).",
+      "hint2": "Loại `.env` giúp không bao giờ lỡ lộ mật khẩu vào Docker image layer.",
+      "solutionMd": "```text\n.git\n.gitignore\nnode_modules\nnpm-debug.log*\n.env\n.env.*\ncoverage\n*.md\n*.tfstate*\n```",
+      "explanationMd": "`.dockerignore` giúp `docker build` gửi context nhỏ gọn gấp 10 lần và đảm bảo an toàn bảo mật.",
+      "verifyMd": "Kiểm tra `Sending build context to Docker daemon` nhỏ gọn (< 1MB) khi build.",
+      "pitfallsMd": "Quên `.git` trong `.dockerignore` làm tăng hàng trăm MB vào build context.",
+      "alternativeMd": "Tương tự cho Java: thêm `target/` vào `.dockerignore` khi dùng multi-stage build.",
+      "extensionMd": "Dùng `docker history <image>` kiểm tra các layer đã tạo.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Cấu hình `npm ci --omit=dev` trong Stage Builder của Dockerfile",
+      "promptMd": "Tại sao trong `Dockerfile` Capstone ta dùng `npm ci --omit=dev` thay vì `npm install`? Giải thích 2 lợi ích chính.",
+      "criteria": [
+        "Nêu đúng: `npm ci` cài chính xác phiên bản trong `package-lock.json` (deterministic) và `--omit=dev` loại bỏ `devDependencies` (jest, eslint) giảm kích thước & CVE."
+      ],
+      "hint1": "`npm install` có thể tự nâng version minor/patch và sửa `package-lock.json`.",
+      "hint2": "`--omit=dev` (thay cho `--only=production` cũ) chỉ cài thư viện cần cho runtime.",
+      "solutionMd": "1. **`npm ci` (Clean Install):** Cài đặt đúng 100% phiên bản khóa trong `package-lock.json` và chạy nhanh hơn `npm install` trên CI.\n2. **`--omit=dev`:** Bỏ qua các thư viện chỉ dùng lúc test/lint (`jest`, `eslint`, `nodemon`), giúp giảm kích thước `node_modules` trong image cuối và giảm số lỗ hổng bảo mật.",
+      "explanationMd": "Đây là chuẩn mực đóng gói Node.js container ở môi trường Production.",
+      "verifyMd": "Chạy `npm ci --omit=dev` với `package-lock.json` hợp lệ.",
+      "pitfallsMd": "Chạy `npm ci` nhưng quên commit `package-lock.json` lên Git (lệnh `npm ci` sẽ báo lỗi ngay!).",
+      "alternativeMd": "Dùng `yarn install --frozen-lockfile --production` nếu dự án dùng Yarn.",
+      "extensionMd": "Ở stage `Test` của Jenkinsfile mới chạy `npm ci` đầy đủ để có `jest` chạy unit test.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Viết `vars/bumpSemVer.groovy` tăng Patch Version cho Node.js & Commit-back",
+      "promptMd": "Viết hàm Shared Library `vars/bumpSemVer.groovy` tăng `patch` version trong `package.json` bằng `npm version patch --no-git-tag-version`, đọc version mới và đẩy commit kèm `[ci skip]` lên nhánh `main`.",
+      "criteria": [
+        "Dùng `--no-git-tag-version`.",
+        "Commit kèm `[ci skip]` và push `HEAD:main`."
+      ],
+      "hint1": "Đọc version mới bằng `node -p \"require('./package.json').version\"`.",
+      "hint2": "Chạy `git pull --rebase origin main` trước `git push origin HEAD:main`.",
+      "solutionMd": "```groovy\n// vars/bumpSemVer.groovy\ndef call(String gitCredId) {\n  sh 'npm version patch --no-git-tag-version'\n  def ver = sh(script: \"node -p \\\"require('./package.json').version\\\"\", returnStdout: true).trim()\n  sshagent([gitCredId]) {\n    sh \"\"\"\n      git config user.name \"Jenkins Bot\"\n      git config user.email \"jenkins@capstone.local\"\n      git add package.json package-lock.json\n      git commit -m \"ci: release ${ver} [ci skip]\"\n      git pull --rebase origin main\n      git push origin HEAD:main\n    \"\"\"\n  }\n  return ver\n}\n```",
+      "explanationMd": "Trả về chuỗi `ver` để `Jenkinsfile` dùng ngay làm tag cho Docker image (`1.0.15-<git_sha>`).",
+      "verifyMd": "Trong `Jenkinsfile`, gọi `env.APP_VER = bumpSemVer('git-ssh-key')`.",
+      "pitfallsMd": "Quên thêm `package-lock.json` vào `git add` (vì `npm version` cập nhật cả 2 file JSON!).",
+      "alternativeMd": "Nếu không muốn ghi commit lại Git, ghép tag từ `package.json` version + `$BUILD_NUMBER`.",
+      "extensionMd": "Gắn thêm `git tag v${ver} && git push origin v${ver}`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Tối ưu tốc độ Docker Build trong Jenkins với BuildKit & ECR Layer Cache",
+      "promptMd": "Trên Jenkins EC2, khi build lại Docker image cho `shop-api` và `shop-web`, bạn muốn tận dụng Docker BuildKit để tăng tốc và cache layer giữa các lần build. Viết lệnh `docker build` bật `DOCKER_BUILDKIT=1` sử dụng `--cache-from` từ ECR.",
+      "criteria": [
+        "Bật `DOCKER_BUILDKIT=1`.",
+        "Dùng `docker pull ... || true` + `--cache-from`."
+      ],
+      "hint1": "Dùng `|| true` khi pull cache tag phòng trường hợp lần build đầu tiên tag cache chưa tồn tại trên ECR!",
+      "hint2": "Nếu chạy trên Jenkins Ephemeral Agent mới toanh, `--cache-from` giúp tải layer cache từ ECR về thay vì build từ đầu.",
+      "solutionMd": "```bash\nexport DOCKER_BUILDKIT=1\ndocker pull \"${ECR_REPO}:cache\" || true\ndocker build \\\n  --cache-from \"${ECR_REPO}:cache\" \\\n  --build-arg BUILDKIT_INLINE_CACHE=1 \\\n  -t \"${ECR_REPO}:${APP_TAG}\" \\\n  -t \"${ECR_REPO}:cache\" .\ndocker push \"${ECR_REPO}:${APP_TAG}\"\ndocker push \"${ECR_REPO}:cache\"\n```",
+      "explanationMd": "Lưu ý: vì ở Ngày 64 ta bật `IMMUTABLE` cho ECR, tag `:cache` cố định sẽ không ghi đè được nếu giữ `IMMUTABLE` — hoặc đặt ECR repo riêng `shop-api-cache` kiểu `MUTABLE`, hoặc chỉ dùng local Docker cache trên EC2 Jenkins cố định.",
+      "verifyMd": "Quan sát `BUILDKIT_INLINE_CACHE=1` tái sử dụng layer cache khi build.",
+      "pitfallsMd": "Đẩy tag `:cache` ghi đè lên ECR repo đang bật `image_tag_mutability = \"IMMUTABLE\"` (sẽ báo lỗi `ImageTagAlreadyExistsException`!).",
+      "alternativeMd": "Dùng Buildx `--cache-to=type=registry` đẩy vào repo cache riêng có chế độ `MUTABLE`.",
+      "extensionMd": "So sánh thời gian build có cache vs không cache.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Viết `Jenkinsfile` hỗ trợ Build Song Song (`parallel`) cho Monorepo (`shop-api` & `shop-web`)",
+      "promptMd": "Nếu `shop-api/` và `shop-web/` nằm chung trong 1 Monorepo, viết stage `Build & Test Parallel` trong Declarative `Jenkinsfile` sử dụng block `parallel { ... }` để build và test cả 2 service cùng lúc, giúp giảm một nửa thời gian chạy CI.",
+      "criteria": [
+        "Dùng đúng cú pháp `parallel { stage('...') { ... } stage('...') { ... } }` và `dir('shop-api')`."
+      ],
+      "hint1": "Dùng `dir('shop-api') { ... }` để chuyển thư mục làm việc cho từng nhánh song song.",
+      "hint2": "Có thể kết hợp `changeset \"shop-api/**\"` trong `when` để chỉ build service nào thực sự có thay đổi code!",
+      "solutionMd": "```groovy\nstage('Test & Build Services') {\n  parallel {\n    stage('shop-api') {\n      when { anyOf { branch 'main'; changeset 'shop-api/**' } }\n      steps {\n        dir('shop-api') {\n          sh 'npm ci && npm test'\n        }\n      }\n    }\n    stage('shop-web') {\n      when { anyOf { branch 'main'; changeset 'shop-web/**' } }\n      steps {\n        dir('shop-web') {\n          sh 'npm ci && npm run build'\n        }\n      }\n    }\n  }\n}\n```",
+      "explanationMd": "Kết hợp `parallel` và `when { changeset ... }` là kỹ thuật tối ưu CI pipeline cực kỳ hiệu quả cho dự án nhiều microservices.",
+      "verifyMd": "Trên Jenkins Blue Ocean / Stage View, 2 nhánh `shop-api` và `shop-web` chạy song song cùng thời điểm.",
+      "pitfallsMd": "Chạy `parallel` nhưng không dùng `dir(...)` riêng khiến 2 nhánh ghi đè `node_modules` hoặc `dist/` của nhau!",
+      "alternativeMd": "Tách mỗi microservice thành 1 Git repo riêng nếu team lớn và release độc lập.",
+      "extensionMd": "Thêm `failFast true` vào block `parallel` để dừng ngay nhánh còn lại nếu 1 nhánh bị lỗi.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Viết bước Cập nhật Tag & Kích hoạt Helmfile Deploy trong `Jenkinsfile`",
+      "promptMd": "Ở cuối stage CI của Ngày 66, Jenkins cần chuyển sang thư mục `deploy/k8s/` để cập nhật kubeconfig EKS và gọi `helmfile -e prod sync` truyền tag mới `APP_TAG` vừa push lên ECR. Viết stage `Deploy to EKS` hoàn chỉnh.",
+      "criteria": [
+        "Gọi `aws eks update-kubeconfig`.",
+        "Truyền `APP_TAG` qua biến môi trường cho `helmfile -e prod -l name=shop-api sync`."
+      ],
+      "hint1": "Chỉ chạy stage Deploy này khi `branch 'main'`.",
+      "hint2": "Kiểm tra lại rollout bằng `kubectl rollout status` sau `helmfile sync`.",
+      "solutionMd": "```groovy\nstage('Deploy to EKS') {\n  when { branch 'main' }\n  steps {\n    dir('deploy/k8s') {\n      withEnv([\"IMAGE_TAG=${env.APP_TAG}\"]) {\n        sh '''\n          aws eks update-kubeconfig --region ap-southeast-1 --name shop-capstone-eks\n          helmfile -e prod -l name=shop-api sync\n          kubectl rollout status deployment/shop-api -n shop-prod --timeout=180s\n        '''\n      }\n    }\n  }\n}\n```",
+      "explanationMd": "Dùng `-l name=shop-api` chỉ nâng cấp đúng microservice vừa build mà không tác động tới Redis hay Prometheus stack.",
+      "verifyMd": "Trên EKS, `kubectl get deploy shop-api -n shop-prod -o wide` hiển thị đúng tag `${APP_TAG}` mới.",
+      "pitfallsMd": "Không dùng `-l name=shop-api` làm `helmfile sync` kiểm tra/cập nhật lại toàn bộ các chart khác không liên quan.",
+      "alternativeMd": "Mô hình GitOps: Jenkins chỉ sửa `image.tag` trong repo `gitops-manifests` và để ArgoCD tự sync lên EKS.",
+      "extensionMd": "Thêm stage `Verify` gọi Prometheus API kiểm tra `up` và `5xx` sau deploy 1 phút.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế Jenkins Shared Library `vars/trivyGate.groovy` với Báo cáo & Ngưỡng tùy biến",
+      "promptMd": "Viết hàm Shared Library `vars/trivyGate.groovy` nhận Map tham số (`image`, `severity` mặc định `'CRITICAL,HIGH'`, `exitCode` mặc định `1`), quét image bằng `aquasec/trivy`, xuất báo cáo JSON ra `trivy-report.json` để `archiveArtifacts` lưu lại trên Jenkins UI ngay cả khi quét thất bại (`try/finally`).",
+      "criteria": [
+        "Dùng `try ... finally { archiveArtifacts ... }` để luôn lưu được báo cáo lỗi CVE cho developer xem."
+      ],
+      "hint1": "Nếu lệnh `sh` trả exit code `1` trước khi `archiveArtifacts` chạy, Jenkins sẽ nhảy thẳng sang `post` nếu không dùng `try/finally`!",
+      "hint2": "Chạy Trivy xuất JSON trước (`--exit-code 0 --format json -o trivy-report.json`), rồi chạy Trivy dạng table với `--exit-code` để fail gate.",
+      "solutionMd": "```groovy\n// vars/trivyGate.groovy\ndef call(Map cfg = [:]) {\n  def img  = cfg.image\n  def sev  = cfg.severity ?: 'CRITICAL'\n  def code = cfg.exitCode != null ? cfg.exitCode : 1\n  try {\n    withEnv([\"IMG=${img}\", \"SEV=${sev}\", \"EC=${code}\"]) {\n      sh '''\n        docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v \"$(pwd):/out\" \\\n          aquasec/trivy:0.55.2 image --ignore-unfixed --severity \"$SEV\" --format json -o /out/trivy-report.json \"$IMG\"\n        docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \\\n          aquasec/trivy:0.55.2 image --ignore-unfixed --severity \"$SEV\" --exit-code \"$EC\" \"$IMG\"\n      '''\n    }\n  } finally {\n    archiveArtifacts artifacts: 'trivy-report.json', allowEmptyArchive: true\n  }\n}\n```",
+      "explanationMd": "Lưu `trivy-report.json` trong `finally` giúp developer mở ngay trang Jenkins Build để biết chính xác thư viện nào bị CVE cần nâng cấp.",
+      "verifyMd": "Khi scan fail, tab *Build Artifacts* trên Jenkins vẫn có file `trivy-report.json`.",
+      "pitfallsMd": "Quên mount `$(pwd):/out` khi chạy Trivy trong Docker khiến file `trivy-report.json` nằm bên trong container Trivy và biến mất khi container `--rm`!",
+      "alternativeMd": "Xuất định dạng SARIF đẩy lên GitHub Security tab.",
+      "extensionMd": "Thêm file `.trivyignore` trong repo để tạm ngoại trừ CVE có lý do được Security Lead phê duyệt.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Quản lý Đa Kiến trúc (Multi-Arch `linux/amd64` & `linux/arm64`) với `docker buildx`",
+      "promptMd": "Developer dùng máy Mac Apple Silicon (`arm64`) hoặc AWS Graviton (`arm64`) nhưng EKS Node Group lại dùng `t3.small` (`amd64`). Giải thích lỗi `exec format error` xảy ra khi build trên `arm64` đẩy lên `amd64` và viết lệnh `docker buildx build` build đúng kiến trúc `--platform linux/amd64` (hoặc multi-arch).",
+      "criteria": [
+        "Giải thích lỗi `exec /usr/local/bin/docker-entrypoint.sh: exec format error`.",
+        "Viết lệnh `docker buildx build --platform linux/amd64,linux/arm64 --push`."
+      ],
+      "hint1": "Image build trên Mac M1/M2/M3 mặc định là `linux/arm64`; khi chạy trên EC2 Intel/AMD (`x86_64` / `amd64`) sẽ báo `exec format error`!",
+      "hint2": "Dùng `docker buildx build --platform linux/amd64` (hoặc hỗ trợ cả 2 `linux/amd64,linux/arm64`).",
+      "solutionMd": "**Nguyên nhân `exec format error`:** Image được biên dịch cho kiến trúc CPU `arm64` không thể thực thi trên nhân CPU `amd64` (`x86_64`) của EC2 `t3.small`.\n\n**Cách sửa với Docker Buildx:**\n```bash\ndocker buildx create --use --name multiarch || true\ndocker buildx build \\\n  --platform linux/amd64,linux/arm64 \\\n  -t \"${ECR_REPO}:${APP_TAG}\" \\\n  --push .\n```",
+      "explanationMd": "Đây là lỗi thực tế rất phổ biến khi đội ngũ dùng Mac M-series nhưng server Production chạy Intel/AMD (hoặc ngược lại chuyển sang AWS Graviton ARM64 để tiết kiệm 20% chi phí).",
+      "verifyMd": "`docker manifest inspect ${ECR_REPO}:${APP_TAG}` hiển thị cả 2 kiến trúc `amd64` và `arm64`.",
+      "pitfallsMd": "Quên cờ `--push` (hoặc `--load` cho single-arch) trong `docker buildx build` khiến image nằm trong buildkit cache mà không xuất hiện ở `docker images`.",
+      "alternativeMd": "Chạy Jenkins build trực tiếp trên EC2 cùng kiến trúc `amd64` với EKS Node Group.",
+      "extensionMd": "Thử chạy EKS Node Group hỗn hợp `t4g.small` (ARM64) và `t3.small` (AMD64) với multi-arch image.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Pod trên EKS báo `exec format error` hoặc `no matching manifest for linux/amd64`",
+      "promptMd": "Một thành viên tự build image từ laptop và push lên ECR, sau đó EKS Pod báo `CrashLoopBackOff` với log duy nhất:\n`exec /app/entrypoint.sh: exec format error`\n(hoặc khi pull báo `no matching manifest for linux/amd64 in the manifest list entries`).\nGiải thích nguyên nhân và cách sửa.",
+      "criteria": [
+        "Xác định đúng lỗi lệch kiến trúc CPU (`arm64` vs `amd64`)."
+      ],
+      "hint1": "Kiểm tra kiến trúc của image bằng `docker inspect <img_id> --format '{{.Architecture}}'`.",
+      "hint2": "Build lại trên Jenkins `amd64` hoặc dùng `docker buildx build --platform linux/amd64`.",
+      "solutionMd": "**Nguyên nhân:** Image được build trên máy `arm64` (Mac Apple Silicon) chỉ chứa manifest `linux/arm64`, trong khi EKS Worker Node chạy CPU `linux/amd64` (`t3.small`).\n\n**Cách sửa:**\n1. Cấm developer push tay từ laptop lên Production ECR; mọi image phải do Jenkins (`amd64` hoặc `buildx --platform linux/amd64,linux/arm64`) build và push.\n2. Build lại image mới với tag mới (vì ECR bật `IMMUTABLE`) bằng `--platform linux/amd64`.",
+      "explanationMd": "Chuẩn hóa build qua CI server giúp loại bỏ hoàn toàn sự cố lệch kiến trúc giữa máy dev và server Production.",
+      "verifyMd": "`docker manifest inspect` xác nhận có `architecture: amd64`.",
+      "pitfallsMd": "Cố đẩy đè lên cùng tag cũ trên ECR đang bật `IMMUTABLE`.",
+      "alternativeMd": "Chuyển Node Group sang AWS Graviton (`t4g`) nếu muốn dùng thuần `arm64`.",
+      "extensionMd": "Kiểm tra kiến trúc của Node trong cluster bằng `kubectl get nodes -o wide` (cột `ARCHITECTURE` / `OS-IMAGE`).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Jenkins báo `WorkflowScript: @Library('capstone-shared-lib') was not found`",
+      "promptMd": "Bạn vừa tạo repo `capstone-shared-lib` chứa `vars/buildAndPushEcr.groovy` và khai báo `@Library('capstone-shared-lib') _` ở đầu `Jenkinsfile`, nhưng pipeline lỗi ngay lúc khởi tạo:\n`ERROR: Could not find any definition of library 'capstone-shared-lib'`.\nNêu 2 bước cấu hình cần kiểm tra trong Jenkins.",
+      "criteria": [
+        "Kiểm tra cấu hình trong *Manage Jenkins → System → Global Trusted Pipeline Libraries* (tên library & Git SCM/Default version)."
+      ],
+      "hint1": "Tên truyền vào `@Library('...')` phải khớp chính xác với trường **Name** trong *Global Trusted Pipeline Libraries*.",
+      "hint2": "Kiểm tra cả **Default version** (`main` vs `master`) và Credentials nếu repo Shared Library là Private.",
+      "solutionMd": "**Nguyên nhân & Cách sửa:**\n1. Vào **Manage Jenkins → System → Global Trusted Pipeline Libraries**, thêm Library có **Name** chính xác là `capstone-shared-lib` (không thừa khoảng trắng), đặt **Default version** là `main` (hoặc `@Library('capstone-shared-lib@main') _`).\n2. Chọn **Retrieval method: Modern SCM → Git**, điền URL repo Shared Library và gắn Credentials nếu là repo riêng tư.",
+      "explanationMd": "Jenkins cần biết địa chỉ Git của Shared Library trong phần cấu hình hệ thống trước khi chạy `Jenkinsfile`.",
+      "verifyMd": "Console log đầu build in `Loading library capstone-shared-lib@main` thành công.",
+      "pitfallsMd": "Đặt Default version là `master` trong khi repo Git dùng nhánh `main`.",
+      "alternativeMd": "Khai báo trực tiếp qua JCasC (`casc.yaml`) mục `unclassified.globalLibraries` để không bao giờ quên khi dựng mới Jenkins.",
+      "extensionMd": "Bật *Allow default version to be overridden* nếu muốn test nhánh thử nghiệm `@Library('capstone-shared-lib@dev')`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Đẩy mật khẩu `.env` hoặc Private Key vào Docker Build khiến nó nằm vĩnh viễn trong Image History",
+      "promptMd": "Một lập trình viên sửa `Dockerfile` thêm `COPY .env /app/.env`, sau đó ở dòng cuối lại thêm `RUN rm -f /app/.env` vì nghĩ rằng xóa đi là sạch! Tại sao file `.env` vẫn có thể bị trích xuất dễ dàng từ image đó, và giải pháp đúng trong Docker + Kubernetes là gì?",
+      "criteria": [
+        "Giải thích cấu trúc UnionFS / Layers của Docker (`rm` ở layer sau chỉ che giấu chứ không xóa khỏi layer trước).",
+        "Giải pháp: `.dockerignore` + truyền secret lúc runtime qua K8s `Secret` / AWS Secrets Manager."
+      ],
+      "hint1": "Mỗi lệnh `COPY` / `RUN` trong `Dockerfile` tạo một Layer bất biến (immutable); xóa file ở Layer 4 không xóa dữ liệu đã lưu ở Layer 3!",
+      "hint2": "Ai có quyền `docker pull` đều có thể `docker save` và giải nén từng layer để đọc `.env`!",
+      "solutionMd": "- **Lý do vẫn lộ:** Hệ thống layer của Docker mang tính cộng dồn (UnionFS). Lệnh `RUN rm -f /app/.env` chỉ tạo một layer mới đánh dấu file đã xóa (whiteout file), còn nội dung `.env` vẫn nằm nguyên trong layer `COPY .env` trước đó!\n- **Cách làm đúng:**\n  1. Đưa `.env*` vào `.dockerignore` và tuyệt đối không `COPY` secret vào `Dockerfile`.\n  2. Nếu cần secret lúc *build* (vd private npm token), dùng BuildKit secret mount (`RUN --mount=type=secret,id=npmrc ...` — không lưu vào layer nào!).\n  3. Nếu cần secret lúc *chạy* (DB password, API key), truyền qua **Kubernetes `Secret` / External Secrets** lúc runtime.",
+      "explanationMd": "Hiểu bản chất Docker image layers giúp tránh lỗ hổng rò rỉ secret kinh điển nhất trong containerization.",
+      "verifyMd": "Chạy `docker history <image>` không thấy bất kỳ bước nào copy `.env` hay chứa secret.",
+      "pitfallsMd": "Tưởng `RUN rm` trong Dockerfile sẽ xóa sạch dấu vết trong image.",
+      "alternativeMd": "Dùng Trivy secret scan (`trivy image --scanners secret`) để phát hiện sớm secret sót trong layer.",
+      "extensionMd": "Thử nghiệm tự kiểm tra một image bằng `docker history --no-trunc`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Capstone Checkpoint (Ngày 66): Kiểm thử Build Multi-Stage & Healthcheck thực tế trên Docker",
+      "promptMd": "Tạo ứng dụng Node.js tối giản (`package.json` + `server.js` mở `/health` và `/metrics` port `8080`), viết `Dockerfile` Multi-stage non-root (`USER node`) + `.dockerignore`, chạy `docker build` thật, khởi chạy container kiểm tra `curl http://localhost:18080/health` và `curl http://localhost:18080/metrics`, kiểm tra `id` non-root, rồi dọn sạch container/image. Chạy kiểm chứng thật!",
+      "criteria": [
+        "Build và chạy thành công container non-root.",
+        "Cả `/health` và `/metrics` trả về HTTP 200."
+      ],
+      "hint1": "Dùng `http` built-in của Node.js trong `server.js` để build siêu nhanh không phụ thuộc mạng.",
+      "hint2": "Dọn sạch bằng `docker rm -f` và `docker rmi` sau khi test.",
+      "solutionMd": "```javascript\n// server.js\nconst http = require('http');\nlet reqs = 0;\nhttp.createServer((req, res) => {\n  if (req.url === '/health') {\n    res.writeHead(200, {'Content-Type': 'application/json'});\n    return res.end(JSON.stringify({status: 'ok'}));\n  }\n  if (req.url === '/metrics') {\n    res.writeHead(200, {'Content-Type': 'text/plain'});\n    return res.end(`# TYPE app_requests_total counter\\napp_requests_total ${reqs}\\n`);\n  }\n  reqs++;\n  res.writeHead(200); res.end('Shop API');\n}).listen(8080);\n```\n```bash\ndocker build -t capstone-api:verify .\ndocker run -d --name cap-api -p 18080:8080 capstone-api:verify\ncurl -sf http://localhost:18080/health\ncurl -sf http://localhost:18080/metrics\ndocker exec cap-api id\ndocker rm -f cap-api && docker rmi capstone-api:verify\n```",
+      "explanationMd": "Xác minh thực tế image của Capstone chạy được non-root và xuất đúng `/health` + `/metrics` trước khi đưa lên Kubernetes Ngày 67–68.",
+      "verifyMd": "Đã chạy thật trên Docker local: `/health` trả `{\"status\":\"ok\"}`, `/metrics` trả Counter hợp lệ, `id` là `uid=1000(node)`.",
+      "pitfallsMd": "Quên lắng nghe `0.0.0.0` (Node `http.createServer().listen(8080)` mặc định lắng nghe `::` / `0.0.0.0`, an toàn).",
+      "alternativeMd": "Dùng Express + `prom-client` cho dự án nhiều routes.",
+      "extensionMd": "Quét thử image vừa build bằng `aquasec/trivy`.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao một **Jenkins Shared Library** lại là yếu tố bắt buộc khi công ty có từ 5–10 microservices trở lên?",
+      "suggestedAnswerMd": "Nếu không có Shared Library, mỗi repo sẽ copy-paste một `Jenkinsfile` dài 100 dòng. Khi cần đổi địa chỉ ECR, cập nhật cờ Trivy hay sửa cách deploy Helm, bạn phải sửa 10 repo cùng lúc. Shared Library gom toàn bộ logic chuẩn về 1 nơi, mỗi repo chỉ cần `Jenkinsfile` 10–15 dòng gọi hàm chuẩn."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Tại sao `RUN rm -f .env` trong `Dockerfile` không làm file `.env` biến mất khỏi lịch sử Docker image?",
+      "suggestedAnswerMd": "Vì mỗi lệnh `Dockerfile` tạo một layer bất biến (immutable). File `.env` đã nằm vĩnh viễn trong layer `COPY` trước đó; lệnh `rm` ở layer sau chỉ ẩn nó khỏi filesystem cuối cùng, nhưng ai pull image về vẫn giải nén đọc được layer cũ."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tại sao mọi image đẩy lên Production ECR đều phải do **CI Server (Jenkins)** build thay vì để developer tự build trên laptop rồi push lên?",
+      "suggestedAnswerMd": "Build trên CI đảm bảo: (1) môi trường build đồng nhất & đúng kiến trúc CPU (`amd64`/`multi-arch`), (2) code chắc chắn đã qua Unit Test & Trivy Scan trước khi push, (3) có nguồn gốc truy vết rõ ràng từ Git commit SHA trên nhánh `main`."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `Dockerfile` cho Node.js, vì sao nên dùng `npm ci --omit=dev` thay cho `npm install`?",
+      "payload": {
+        "options": [
+          "Cài đặt chính xác theo `package-lock.json` (deterministic) và loại bỏ `devDependencies` để giảm kích thước & lỗ hổng",
+          "Tự động nâng cấp mọi gói lên phiên bản mới nhất",
+          "Không cần file `package.json`",
+          "Cho phép chạy Node.js không cần `node_modules`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`npm ci --omit=dev` vừa nhanh, ổn định phiên bản, vừa giữ image runtime gọn nhẹ.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Developer viết `COPY .env /app/.env` ở dòng 4 và `RUN rm -f /app/.env` ở dòng 5 trong `Dockerfile`. File `.env` có thực sự bị xóa khỏi Docker image không?",
+      "payload": {
+        "options": [
+          "Có, không ai đọc được nữa",
+          "Không! Dữ liệu `.env` vẫn tồn tại vĩnh viễn trong Layer của dòng 4 và có thể bị giải nén đọc lại",
+          "Chỉ tồn tại nếu dùng `alpine`",
+          "Docker tự động mã hóa dòng 4"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Docker image cấu tạo từ các layer bất biến xếp chồng; không bao giờ copy secret vào `Dockerfile` (dùng `.dockerignore` và K8s `Secret` lúc runtime).",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Khi ECR Repository bật `image_tag_mutability = \"IMMUTABLE\"`, Jenkins vẫn có thể push ghi đè liên tục lên cùng một tag `:cache` trong repo đó.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! `IMMUTABLE` cấm ghi đè bất kỳ tag nào đã tồn tại trong repository đó (phải dùng tag động mới hoặc dùng repo riêng cho cache).",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Pod trên EKS (`t3.small` x86_64) bị `CrashLoopBackOff` với thông báo `exec /app/entrypoint.sh: exec format error`. Nguyên nhân là gì?",
+      "payload": {
+        "options": [
+          "Thiếu biến môi trường DB",
+          "Image được build cho kiến trúc `arm64` (vd trên Mac Apple Silicon) thay vì `linux/amd64` của Worker Node",
+          "Sai `readinessProbe`",
+          "Hết dung lượng PVC"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Phải build bằng `docker buildx build --platform linux/amd64` (hoặc multi-arch) trên CI.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong `Jenkinsfile` Monorepo có 2 thư mục `shop-api/` và `shop-web/`, cấu trúc nào giúp chạy test cả 2 đồng thời và chỉ chạy khi thư mục tương ứng có thay đổi?",
+      "payload": {
+        "options": [
+          "Dùng `parallel { ... }` kết hợp `dir(...)` và `when { changeset '...' }`",
+          "Viết 2 vòng lặp `for` trong bash",
+          "Tạo 2 nhánh Git khác nhau",
+          "Chạy tuần tự từng stage"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`parallel` + `dir` + `changeset` giảm đáng kể thời gian chạy CI cho Monorepo.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong hàm Shared Library `trivyGate.groovy`, vì sao ta đặt `archiveArtifacts artifacts: 'trivy-report.json'` bên trong khối `finally`?",
+      "payload": {
+        "options": [
+          "Để chỉ lưu báo cáo khi không có lỗi",
+          "Để báo cáo CVE vẫn được lưu lại trên Jenkins UI cho developer xem ngay cả khi Trivy trả về exit code 1 làm fail build",
+          "Để xóa file báo cáo",
+          "Vì Groovy bắt buộc phải có `finally`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Nếu đặt sau lệnh `sh`, khi `trivy --exit-code 1` fail thì lệnh `archiveArtifacts` sẽ bị bỏ qua!",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Lệnh nào trong Shared Library `bumpSemVer.groovy` tăng patch version trong `package.json` và `package-lock.json` mà không tự tạo git commit hay git tag?",
+      "payload": {
+        "options": [
+          "npm version patch --skip-git",
+          "npm version patch --no-git-tag-version",
+          "npm bump patch",
+          "npm update version"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`--no-git-tag-version` để Jenkins chủ động tạo commit kèm `[ci skip]`.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những thành phần nào nên đưa vào `.dockerignore` của ứng dụng Node.js trước khi `docker build`?",
+      "payload": {
+        "options": [".git", "node_modules", ".env và .env.*", "package.json"],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "Không được bỏ `package.json` vì Stage 1 cần nó để chạy `npm ci`!",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Để chạy lệnh `docker buildx` tạo Docker image hỗ trợ đồng thời cả CPU Intel/AMD và ARM64, ta truyền cờ `--______ linux/amd64,linux/arm64`.",
+      "payload": {
+        "acceptedAnswers": ["platform"]
+      },
+      "explanationMd": "`--platform linux/amd64,linux/arm64` build multi-architecture image.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi Jenkins báo `Could not find any definition of library 'capstone-shared-lib'`, bạn cần kiểm tra mục nào trên Jenkins UI?",
+      "payload": {
+        "options": [
+          "Manage Jenkins → Nodes",
+          "Manage Jenkins → System → Global Trusted Pipeline Libraries",
+          "Manage Jenkins → Credentials",
+          "Manage Jenkins → Appearance"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Shared Library toàn cục được cấu hình trong *Global Trusted Pipeline Libraries* (hoặc qua JCasC).",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để cài đặt các công cụ build hoặc đọc secret tạm thời lúc `docker build` mà KHÔNG lưu lại secret vào bất kỳ image layer nào, Docker BuildKit cung cấp tính năng gì?",
+      "payload": {
+        "options": [
+          "ARG SECRET_TOKEN",
+          "RUN --mount=type=secret,id=...",
+          "ENV SECRET_TOKEN",
+          "LABEL secret=..."
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`ARG` và `ENV` đều có thể bị xem lại qua `docker history`; chỉ `RUN --mount=type=secret` là không lưu lại trong image.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong stage cuối của Ngày 66, vì sao ta dùng `helmfile -e prod -l name=shop-api sync` thay vì `helmfile -e prod sync`?",
+      "payload": {
+        "options": [
+          "Để chỉ triển khai/cập nhật đúng microservice `shop-api` vừa build mà không đụng vào các release hạ tầng khác (Redis, Prometheus)",
+          "Để bỏ qua kiểm tra healthcheck",
+          "Để xóa `shop-api`",
+          "Vì `-l` là cờ bắt buộc của mọi lệnh Helmfile"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Selector `-l name=<release>` giúp pipeline CD của từng microservice chạy nhanh và cô lập.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự các bước trong `Jenkinsfile` Capstone Ngày 66 (trên nhánh `main`):",
+      "payload": {
+        "items": [
+          "Push Docker image tag mới lên AWS ECR",
+          "Chạy Unit Test (`npm ci && npm test`)",
+          "Quét lỗ hổng image bằng Trivy (`--exit-code 1`)",
+          "Tăng Dynamic Version (`[ci skip]`) và Build Multi-stage Docker Image",
+          "Cập nhật kubeconfig EKS và gọi `helmfile sync`"
+        ],
+        "correctOrder": [
+          "Chạy Unit Test (`npm ci && npm test`)",
+          "Tăng Dynamic Version (`[ci skip]`) và Build Multi-stage Docker Image",
+          "Quét lỗ hổng image bằng Trivy (`--exit-code 1`)",
+          "Push Docker image tag mới lên AWS ECR",
+          "Cập nhật kubeconfig EKS và gọi `helmfile sync`"
+        ]
+      },
+      "explanationMd": "Test → Bump & Build → Trivy Security Gate → Push ECR → Deploy EKS.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi công cụ/tính năng Ngày 66 với chức năng đúng:",
+      "payload": {
+        "pairs": {
+          "USER node": "Chạy container Node.js bằng user non-root UID 1000",
+          "Shared Library": "Tái sử dụng logic Jenkinsfile qua nhiều microservices",
+          "docker buildx": "Build image đa kiến trúc (amd64 & arm64)",
+          "trivyGate": "Chặn image chứa lỗ hổng CRITICAL trước khi push ECR"
+        }
+      },
+      "explanationMd": "4 trụ cột CI & Container Packaging của Capstone.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi dùng `node:20-alpine` với `USER node`, user `node` trong container có UID mặc định là bao nhiêu?",
+      "payload": {
+        "options": ["0 (root)", "1000", "200", "65534"],
+        "correctIndex": 1
+      },
+      "explanationMd": "Image Node.js chính thức tạo sẵn user `node` với UID `1000` (non-root).",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Vì sao không bao giờ dùng `COPY .env` rồi `RUN rm .env` trong `Dockerfile`?",
+      "backMd": "Vì mỗi lệnh tạo một layer bất biến — file `.env` vẫn nằm nguyên trong layer `COPY` trước đó và có thể giải nén đọc được."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Lệnh Buildx build multi-arch tránh lỗi `exec format error`?",
+      "backMd": "`docker buildx build --platform linux/amd64,linux/arm64 -t <repo>:<tag> --push .`"
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Cách lưu `trivy-report.json` trên Jenkins kể cả khi Trivy fail build?",
+      "backMd": "Chạy Trivy xuất JSON với `--exit-code 0` trước, hoặc bọc trong `try { ... } finally { archiveArtifacts 'trivy-report.json' }`."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Cách tối ưu CI cho Monorepo nhiều service trong `Jenkinsfile`?",
+      "backMd": "Dùng `parallel { ... }` kết hợp `dir('service/')` và `when { changeset 'service/**' }`."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Lệnh cài đặt dependencies Node.js chuẩn cho Production Docker Stage?",
+      "backMd": "`npm ci --omit=dev` (cài đúng `package-lock.json` và bỏ `devDependencies`)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Trong Capstone CI Pipeline, bạn thiết kế các bước kiểm tra chất lượng và bảo mật (Quality & Security Gates) nào trước khi cho phép push image lên ECR?",
+      "answerMd": "1. **Lint & Unit Test** (`Fail Fast`).\n2. **Multi-stage Docker Build** (dùng `.dockerignore`, `npm ci --omit=dev`, `USER node` non-root).\n3. **Trivy Vulnerability Scan** (`--severity CRITICAL --ignore-unfixed --exit-code 1`) kèm lưu report JSON qua `archiveArtifacts`.\nChỉ khi vượt qua tất cả các cổng này mới đẩy image tag immutable (`1.0.x-<sha>`) lên AWS ECR."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Nếu một developer vô tình build image trên Mac M2 và đẩy lên EKS chạy EC2 Intel/AMD, điều gì sẽ xảy ra và bạn khắc phục quy trình thế nào?",
+      "answerMd": "Pod trên EKS sẽ crash với `exec format error` (hoặc `no matching manifest for linux/amd64`). Cách khắc phục: cấm push tay từ laptop (chỉ CI Jenkins mới có quyền push Production ECR), và dùng `docker buildx build --platform linux/amd64,linux/arm64`."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Làm thế nào để giữ thông tin nhạy cảm (như private npm token lúc build, hay DB password lúc chạy) không bị lộ trong Docker image layers?",
+      "answerMd": "Lúc build dùng BuildKit secret mount (`RUN --mount=type=secret,id=...`) thay vì `COPY`/`ARG`/`ENV`; luôn đưa `.env*` vào `.dockerignore`; và lúc runtime truyền qua Kubernetes `Secret` / AWS Secrets Manager."
+    }
+  ],
+  "resources": [
+    {
+      "title": "07 - Docker Handout & 08 - Jenkins Handout",
+      "sourcePath": "NEW handouts + checklists/08 - Jenkins Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "04 - Build Tools Handout",
+      "sourcePath": "NEW handouts + checklists/04 - Build Tools Handout.pdf",
+      "resourceType": "handout"
+    }
+  ]
+}

@@ -1,0 +1,573 @@
+{
+  "dayNumber": 13,
+  "moduleCode": "M04",
+  "title": "Git Core: 3 Trạng thái, Commit, Branching, Merging & Giải quyết Conflict",
+  "type": "learn",
+  "week": 2,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hiểu kiến trúc Distributed Version Control System (DVCS) của Git và 3 vùng làm việc: Working Directory, Staging Area (Index), Local Repository.",
+    "Thực hiện thành thạo quy trình cơ bản: git init, git config, git status, git add, git commit, git diff, git log và cấu hình .gitignore.",
+    "Quản lý nhánh (branch, switch/checkout -b), phân biệt Fast-Forward Merge vs 3-Way Merge và xử lý thành thạo Merge Conflict."
+  ],
+  "prerequisites": [
+    "Hoàn thành Module 2 & 3: quen thuộc CLI, text editor (vim/nano) và quản lý file."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Version Control & Kiến trúc 3 vùng của Git\nGit là hệ thống quản lý phiên bản phân tán (**DVCS**): mỗi máy lập trình viên lưu trọn vẹn lịch sử (`.git/`), cho phép commit, xem log và tạo nhánh ngay cả khi offline.\n\n```mermaid\nflowchart LR\n    WD[\"Working Directory\\n(Thư mục làm việc)\"] -->|\"git add\"| SA[\"Staging Area / Index\\n(Vùng chuẩn bị)\"]\n    SA -->|\"git commit\"| LR[\"Local Repository\\n(.git/objects)\"]\n    LR -->|\"git push\"| RR[\"Remote Repository\\n(GitHub / GitLab)\"]\n    RR -->|\"git fetch / pull\"| LR\n```\n\n### Bốn trạng thái file trong Git\n- **Untracked:** file mới tạo, Git chưa từng theo dõi.\n- **Modified:** file đã theo dõi nhưng vừa bị sửa trong Working Directory.\n- **Staged:** đã `git add`, sẵn sàng đưa vào commit tiếp theo.\n- **Committed:** đã lưu an toàn thành snapshot trong `.git`.\n\n---\n\n## 2. Lệnh Git cốt lõi & `.gitignore`\n| Lệnh | Công dụng |\n| --- | --- |\n| `git config --global user.name / user.email` | Khai báo tác giả gắn vào mỗi commit |\n| `git init -b main` | Khởi tạo repo Git mới với nhánh mặc định `main` |\n| `git status -s` | Xem nhanh trạng thái file (`M`, `A`, `??`) |\n| `git diff` / `git diff --staged` | Xem thay đổi chưa stage / đã stage |\n| `git commit -m \"...\"` | Lưu snapshot từ Staging vào Local Repo |\n| `git log --oneline --graph --all` | Xem cây lịch sử commit trực quan |\n\n### `.gitignore`\nDùng để ngăn Git theo dõi các file tạm, dependency nặng hoặc thông tin nhạy cảm:\n```gitignore\n*.log\n.env\nnode_modules/\n.vagrant/\n```\n*(Lưu ý: `.gitignore` chỉ bỏ qua file **chưa từng** được track. Nếu file đã lỡ commit trước đó, cần chạy `git rm --cached <file>` để ngừng track mà không xóa file khỏi đĩa).* \n\n---\n\n## 3. Branching & Merging\n**Branch** trong Git thực chất chỉ là một con trỏ nhẹ trỏ tới một commit hash (40 ký tự SHA-1). Nhánh hiện tại được trỏ bởi con trỏ **`HEAD`**.\n\n### Fast-Forward vs 3-Way Merge\n- **Fast-Forward Merge:** Khi nhánh `main` không có commit mới nào kể từ lúc tách nhánh `feature`, Git chỉ cần di chuyển con trỏ `main` tiến thẳng tới commit mới nhất của `feature`.\n- **3-Way Merge (`--no-ff` hoặc khi 2 nhánh rẽ hướng):** Khi cả `main` và `feature` đều có commit mới, Git tạo một **Merge Commit** mới kết hợp 2 nhánh.\n\n### Giải quyết Merge Conflict\nKhi 2 nhánh cùng sửa **cùng một đoạn dòng** trong cùng một file, Git dừng lại và đánh dấu conflict:\n```text\n<<<<<<< HEAD\nPORT=8080\n=======\nPORT=9000\n>>>>>>> feat/port-9000\n```\n**Quy trình xử lý:**\n1. Mở file bị conflict, chọn nội dung đúng và xóa sạch 3 dòng đánh dấu `<<<<<<<`, `=======`, `>>>>>>>`.\n2. Chạy `git add <file>` để đánh dấu đã giải quyết.\n3. Chạy `git commit` để hoàn tất merge commit (hoặc `git merge --abort` nếu muốn hủy bỏ quá trình merge).",
+  "walkthroughMd": "## Walkthrough: Thực hành quy trình Git từ Init đến giải quyết Merge Conflict\n\n### Bước 1: Khởi tạo repo và tạo commit đầu tiên\n```bash\nmkdir git-day13 && cd git-day13\ngit init -b main\ngit config user.name \"DevOps Learner\"\ngit config user.email \"learner@example.com\"\necho \"APP_PORT=8080\" > config.env\ngit add config.env\ngit commit -m \"chore: add initial config\"\n```\n\n### Bước 2: Tạo xung đột có chủ đích giữa `main` và `feat/update-port`\n```bash\ngit switch -c feat/update-port\necho \"APP_PORT=9090\" > config.env\ngit commit -am \"feat: change port to 9090\"\n\ngit switch main\necho \"APP_PORT=3000\" > config.env\ngit commit -am \"fix: change port to 3000\"\n```\n\n### Bước 3: Merge và xử lý Conflict\n```bash\ngit merge feat/update-port\n# Git báo: CONFLICT (content): Merge conflict in config.env\n```\nSửa file `config.env` chỉ giữ `APP_PORT=9090`, sau đó:\n```bash\ngit add config.env\ngit commit -m \"merge feat/update-port and keep port 9090\"\ngit log --oneline --graph --all\n```",
+  "summaryMd": "## Tóm tắt Ngày 13\n- **3 vùng của Git:** Working Directory → (`git add`) → Staging Area → (`git commit`) → Local Repository.\n- **`.gitignore`:** Chặn file rác/secret; với file đã lỡ commit phải dùng `git rm --cached`.\n- **Branching:** Rẻ và nhanh vì branch chỉ là con trỏ tới commit; dùng `git switch -c` để tạo và chuyển nhánh.\n- **Merging & Conflict:** Hiểu Fast-forward vs 3-way merge; khi conflict xuất hiện, chỉnh sửa file sạch các dấu `<<<<<<< ======= >>>>>>>`, chạy `git add` và `git commit`.",
+  "nextDayNoteMd": "Ngày mai (Ngày 14) là ngày **Ôn tập & Kiểm tra tổng hợp Tuần 2** (bao gồm Linux Networking/Bash, Vagrant và Git Core). Hãy xem lại ghi chú trước khi làm bộ đề tổng hợp.",
+  "lab": {
+    "title": "Lab Chính: Xây dựng luồng Git Branching + .gitignore + Merge Conflict Resolution",
+    "requirementsMd": "- Đã cài `git` CLI (`git --version`).\n- Làm việc trong thư mục tạm `git-lab13`.",
+    "problemMd": "1. Khởi tạo repo `git-lab13` với nhánh `main`, cấu hình `.gitignore` bỏ qua `*.log` và `.env`.\n2. Tạo file `app.sh` và file `debug.log` + `.env`. Kiểm tra `git status` để chắc chắn `debug.log` và `.env` bị bỏ qua.\n3. Commit `app.sh` và `.gitignore`.\n4. Tạo nhánh `feat/banner`, sửa dòng 1 của `app.sh` thành `echo \"Banner v2\"` và commit.\n5. Quay về `main`, sửa chính dòng 1 của `app.sh` thành `echo \"Banner Hotfix\"` và commit.\n6. Merge `feat/banner` vào `main`, xử lý conflict bằng cách giữ `echo \"Banner v2 - Hotfix\"`, rồi kiểm tra đồ thị lịch sử.",
+    "solutionMd": "```bash\nmkdir git-lab13 && cd git-lab13\ngit init -b main\ngit config user.name \"DevOps Lab\"\ngit config user.email \"lab@example.com\"\n\ncat <<'EOF' > .gitignore\n*.log\n.env\nEOF\n\necho 'echo \"Banner v1\"' > app.sh\necho 'SECRET=123' > .env\necho 'log line' > debug.log\n\ngit status\ngit add .gitignore app.sh\ngit commit -m \"init: add app.sh and gitignore\"\n\ngit checkout -b feat/banner\necho 'echo \"Banner v2\"' > app.sh\ngit commit -am \"feat: update banner v2\"\n\ngit checkout main\necho 'echo \"Banner Hotfix\"' > app.sh\ngit commit -am \"fix: banner hotfix\"\n\n# Merge gây conflict\ngit merge feat/banner || true\n\n# Giải quyết conflict\necho 'echo \"Banner v2 - Hotfix\"' > app.sh\ngit add app.sh\ngit commit -m \"merge feat/banner: combine banner\"\ngit log --oneline --graph --all\n```",
+    "isVerified": true,
+    "objectiveMd": "Thực hành trọn vẹn vòng đời một repo Git chuẩn: thiết lập `.gitignore`, gỡ bỏ file nhạy cảm lỡ stage/commit, tạo 2 nhánh song song, hợp nhất kiểu `--no-ff` và giải quyết conflict trên file cấu hình.",
+    "verifyMd": "- `git status` báo `nothing to commit, working tree clean`, không hiện `debug.log` hay `.env`.\n- `git log --oneline --graph --all` hiển thị rõ nhánh rẽ và merge commit hợp nhất."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Khởi tạo Repo và cấu hình danh tính Git",
+      "promptMd": "Tạo thư mục `ex1-git`, khởi tạo Git repository với nhánh mặc định `main`, cấu hình `user.name` và `user.email` cục bộ cho riêng repo này (dùng `--local`), sau đó kiểm tra lại cấu hình.",
+      "hint1": "Thay `--global` bằng `--local` để cấu hình chỉ lưu trong `.git/config` của repo hiện tại.",
+      "hint2": "Chạy `git status` để xác nhận nhánh đang là `main`.",
+      "solutionMd": "```bash\nmkdir ex1-git && cd ex1-git\ngit init -b main\ngit config --local user.name \"Student DevOps\"\ngit config --local user.email \"student@devops.local\"\ngit config --list --local\n```",
+      "explanationMd": "Cấu hình `--local` hữu ích khi bạn dùng 1 máy cho cả dự án công ty (email công ty) và dự án cá nhân (email cá nhân).",
+      "alternativeMd": "Dùng `git config --global` cho cấu hình mặc định toàn máy.",
+      "extensionMd": "Kiểm tra nội dung file `.git/config` để thấy các giá trị vừa lưu.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `git init -b main`.",
+        "Dùng `git config --local`.",
+        "Kiểm tra bằng `git config --list --local`."
+      ],
+      "verifyMd": "`git config --list --local` in ra `user.name=Student DevOps` và `user.email=student@devops.local`.",
+      "pitfallsMd": "Quên cấu hình `user.name`/`user.email` trước khi `git commit` lần đầu khiến Git báo lỗi `Author identity unknown`."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Quan sát thay đổi giữa Working Directory, Staging và Commit",
+      "promptMd": "Tạo file `README.md` với dòng `Line 1`, stage và commit. Sau đó sửa `README.md` thêm `Line 2`, chạy `git add README.md`, rồi tiếp tục thêm `Line 3` vào `README.md` nhưng KHÔNG `git add`. Hãy dùng `git diff` để xem riêng phần thay đổi chưa stage và phần thay đổi đã stage.",
+      "hint1": "`git diff` (không cờ) so sánh Working Directory với Staging Area.",
+      "hint2": "`git diff --staged` (hoặc `--cached`) so sánh Staging Area với Commit gần nhất (`HEAD`).",
+      "solutionMd": "```bash\necho \"Line 1\" > README.md\ngit add README.md && git commit -m \"init README\"\n\necho \"Line 2\" >> README.md\ngit add README.md\n\necho \"Line 3\" >> README.md\ngit status -s\ngit diff --staged\ngit diff\n```",
+      "explanationMd": "Staging Area lưu snapshot tại thời điểm chạy `git add`. Nếu bạn sửa tiếp file sau khi `git add`, `git status -s` sẽ hiện `MM` (1 bản đã stage, 1 bản mới sửa chưa stage).",
+      "alternativeMd": "Dùng `git diff HEAD` để xem tổng hợp toàn bộ thay đổi từ commit gần nhất.",
+      "extensionMd": "Dùng `git restore --staged README.md` để rút `Line 2` khỏi Staging Area mà không làm mất code trong Working Directory.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Xem sự khác nhau giữa `git diff` và `git diff --staged`.",
+        "Hiểu lý do `README.md` xuất hiện ở cả 2 vùng trong `git status`."
+      ],
+      "verifyMd": "`git diff --staged` hiện `+Line 2`; `git diff` hiện `+Line 3`.",
+      "pitfallsMd": "Tưởng `git commit` sẽ tự lấy cả `Line 3` mới sửa — thực tế `git commit` chỉ lấy đúng những gì đang nằm trong Staging Area (`Line 2`)."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Tạo nhánh, chuyển nhánh và xóa nhánh đã merge",
+      "promptMd": "Từ nhánh `main`, tạo nhánh `feat/login`, tạo file `login.txt` và commit trên nhánh mới. Quay lại `main`, merge `feat/login` vào `main`, kiểm tra log, rồi xóa nhánh `feat/login`.",
+      "hint1": "Đứng ở nhánh đích (`main`) trước khi chạy `git merge feat/login`.",
+      "hint2": "Cờ `-d` chỉ cho phép xóa nhánh đã được merge an toàn.",
+      "solutionMd": "```bash\ngit switch -c feat/login\necho \"login module\" > login.txt\ngit add login.txt && git commit -m \"feat: add login\"\n\ngit switch main\ngit merge feat/login\ngit branch -d feat/login\ngit log --oneline -n 5\n```",
+      "explanationMd": "Khi `main` chưa có commit mới nào, Git thực hiện Fast-Forward merge. `git branch -d` kiểm tra đảm bảo mọi commit của `feat/login` đã nằm trong `main` trước khi xóa con trỏ nhánh.",
+      "alternativeMd": "Dùng `git branch -D` nếu muốn ép xóa một nhánh thử nghiệm chưa merge.",
+      "extensionMd": "Thử merge lại với `git merge --no-ff` để thấy sự khác biệt khi có merge commit.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `git switch -c` (hoặc `git checkout -b`).",
+        "Merge vào `main`.",
+        "Xóa nhánh bằng `git branch -d`."
+      ],
+      "verifyMd": "`git branch` chỉ còn `* main` và file `login.txt` có mặt trên `main`.",
+      "pitfallsMd": "Đứng trên chính nhánh `feat/login` rồi chạy `git branch -d feat/login` (Git không cho xóa nhánh đang checkout)."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Loại trừ file đã lỡ commit bằng git rm --cached và .gitignore",
+      "promptMd": "Giả sử một đồng nghiệp đã lỡ commit file `secrets.env` chứa mật khẩu lên repo. Hãy thêm `secrets.env` vào `.gitignore`, gỡ file này khỏi chỉ mục theo dõi của Git nhưng **vẫn giữ nguyên file trên ổ cứng** để app local dùng, rồi commit thay đổi.",
+      "hint1": "Nếu dùng `git rm secrets.env` (không có `--cached`), file trên ổ cứng sẽ bị xóa mất!",
+      "hint2": "Chạy `git rm --cached secrets.env`.",
+      "solutionMd": "```bash\n# Giả lập tình huống đã lỡ commit secrets.env\necho \"API_KEY=12345\" > secrets.env\ngit add secrets.env && git commit -m \"oops: committed secret\"\n\n# Khắc phục\necho \"secrets.env\" >> .gitignore\ngit rm --cached secrets.env\ngit add .gitignore\ngit commit -m \"chore: untrack secrets.env and ignore it\"\nls -l secrets.env\ngit status\n```",
+      "explanationMd": "`git rm --cached` xóa file khỏi Staging/lần commit tiếp theo mà giữ nguyên file trong thư mục làm việc. (Lưu ý: nếu đã đẩy lên remote công khai, vẫn phải đổi mật khẩu/API key vì lịch sử commit cũ vẫn còn).",
+      "alternativeMd": "Nếu cần xóa sạch dấu vết trong toàn bộ lịch sử commit cũ, dùng `git filter-repo`.",
+      "extensionMd": "Tạo thêm file `secrets.env.example` chỉ chứa key mẫu (`API_KEY=`) để commit lên cho đồng đội tham khảo.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Không làm mất file `secrets.env` trên Working Directory.",
+        "Cập nhật `.gitignore` và dùng `git rm --cached`."
+      ],
+      "verifyMd": "`ls -l secrets.env` vẫn thấy file trên đĩa, nhưng `git ls-files secrets.env` không trả về kết quả và `git status` sạch.",
+      "pitfallsMd": "Chỉ thêm vào `.gitignore` mà không chạy `git rm --cached` khiến Git vẫn tiếp tục track mọi sửa đổi của `secrets.env`."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "So sánh Fast-Forward vs Non-Fast-Forward (--no-ff) Merge",
+      "promptMd": "Tạo hai nhánh `feat/ff` và `feat/noff` từ `main` (mỗi nhánh có 2 commit mới). Merge `feat/ff` bằng mặc định (Fast-Forward) và merge `feat/noff` bằng `--no-ff`. Quan sát và giải thích sự khác biệt trong `git log --oneline --graph`.",
+      "hint1": "Với `feat/noff`, dùng `git merge --no-ff feat/noff -m \"merge feat/noff\"`.",
+      "hint2": "Nhánh `feat/ff` sẽ làm lịch sử thành 1 đường thẳng.",
+      "solutionMd": "```bash\ngit switch -c feat/ff\necho \"1\" > ff1.txt && git add . && git commit -m \"ff 1\"\necho \"2\" > ff2.txt && git add . && git commit -m \"ff 2\"\ngit switch main\ngit merge feat/ff\n\ngit switch -c feat/noff\necho \"1\" > n1.txt && git add . && git commit -m \"noff 1\"\necho \"2\" > n2.txt && git add . && git commit -m \"noff 2\"\ngit switch main\ngit merge --no-ff feat/noff -m \"merge feat/noff\"\n\ngit log --oneline --graph --all\n```",
+      "explanationMd": "Fast-forward giữ lịch sử thẳng hàng nhưng mất dấu tích từng tồn tại nhánh `feat/ff`. `--no-ff` luôn tạo một Merge Commit, giúp dễ dàng thấy nhóm commit nào thuộc về một tính năng và có thể revert cả tính năng chỉ qua 1 merge commit.",
+      "alternativeMd": "Dùng `git merge --squash feat/x` nếu muốn gộp toàn bộ commit của feature thành 1 commit duy nhất trên `main`.",
+      "extensionMd": "Thử `git show --stat HEAD` trên merge commit để xem tổng hợp thay đổi.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Thực hiện cả 2 kiểu merge.",
+        "In `git log --oneline --graph --all` để thấy rõ nhánh rẽ của `--no-ff`."
+      ],
+      "verifyMd": "`git log --oneline --graph` hiển thị 1 nhánh rẽ rõ ràng cho `feat/noff` hội tụ vào `merge feat/noff`.",
+      "pitfallsMd": "Quên xóa hoặc hiểu nhầm `--no-ff` khi `main` đã có commit mới (lúc đó mặc định đã là 3-way merge rồi)."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Sửa lỗi commit gần nhất với git commit --amend",
+      "promptMd": "Bạn vừa commit với message sai chính tả (`\"fix: tpyo\"`) và quên đưa file `helper.sh` vào commit đó. Hãy dùng `git commit --amend` để gộp `helper.sh` và sửa lại message thành `\"fix: typo and add helper\"` mà không tạo thêm commit mới.",
+      "hint1": "Phải `git add helper.sh` trước khi chạy `git commit --amend`.",
+      "hint2": "Chỉ dùng `--amend` cho commit chưa push lên nhánh chung.",
+      "solutionMd": "```bash\necho \"v1\" > main.sh && git add main.sh && git commit -m \"fix: tpyo\"\necho \"helper\" > helper.sh\ngit add helper.sh\ngit commit --amend -m \"fix: typo and add helper\"\ngit log --oneline -n 3\ngit show --stat HEAD\n```",
+      "explanationMd": "`--amend` thay thế commit `HEAD` hiện tại bằng một commit mới (có hash SHA-1 mới) chứa cả thay đổi vừa stage và message mới.",
+      "alternativeMd": "Nếu chỉ muốn giữ nguyên message cũ và thêm file mới: `git commit --amend --no-edit`.",
+      "extensionMd": "Kiểm tra `git reflog` để thấy commit hash cũ trước khi bị `--amend` vẫn được Git lưu tạm.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Stage thêm `helper.sh`.",
+        "Dùng `git commit --amend -m \"...\"`.",
+        "Kiểm tra số lượng commit không tăng lên."
+      ],
+      "verifyMd": "`git log --oneline -n 3` chỉ có 1 commit mới nhất với message `fix: typo and add helper` và `git show --stat HEAD` chứa cả `main.sh` lẫn `helper.sh`.",
+      "pitfallsMd": "Dùng `--amend` cho commit đã push lên nhánh `main` dùng chung rồi cố `push` thường sẽ bị từ chối (hoặc gây xung đột cho đồng đội nếu force push)."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Tìm kiếm lịch sử nâng cao với git log và git blame",
+      "promptMd": "Trong một repo có nhiều commit sửa file `app.sh`, hãy viết các lệnh để: (1) xem lịch sử chỉ riêng những commit có đụng vào file `app.sh` kèm diff từng commit (`-p`); (2) tìm commit nào đã từng thêm hoặc xóa chuỗi `TIMEOUT=` (`-S`); (3) xem từng dòng của `app.sh` được ai sửa ở commit nào (`git blame`).",
+      "hint1": "Tùy chọn `-S <string>` (pickaxe search) tìm các commit làm thay đổi số lần xuất hiện của chuỗi.",
+      "hint2": "Dùng `--` để phân tách rõ tên nhánh và đường dẫn file.",
+      "solutionMd": "```bash\n# 1. Lịch sử + diff của riêng file app.sh\ngit log -p -- app.sh\n\n# 2. Tìm commit đã thêm/xóa chuỗi TIMEOUT=\ngit log -S \"TIMEOUT=\" --oneline\n\n# 3. Xem tác giả và commit của từng dòng trong app.sh\ngit blame app.sh\n```",
+      "explanationMd": "`git log -S` và `git blame` là công cụ điều tra sự cố cực mạnh để biết vì sao một dòng config xuất hiện và ai là người hiểu rõ bối cảnh thay đổi đó.",
+      "alternativeMd": "Dùng `git log -L 1,10:app.sh` để theo dõi lịch sử thay đổi của riêng dòng 1 đến 10 trong `app.sh`.",
+      "extensionMd": "Thử định dạng log tùy biến: `git log --pretty=format:\"%h - %an, %ar : %s\" -n 10`.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `git log -p -- app.sh`.",
+        "Dùng `git log -S \"TIMEOUT=\"`.",
+        "Dùng `git blame app.sh`."
+      ],
+      "verifyMd": "`git blame app.sh` in ra mã commit ngắn, tên tác giả, timestamp và nội dung cho mỗi dòng.",
+      "pitfallsMd": "Quên `--` khi tên file trùng với tên một nhánh."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Giải quyết Conflict phức tạp nhiều file và hủy Merge khi cần",
+      "promptMd": "Thực hành kịch bản 2 nhánh cùng sửa cả 2 file `app.conf` và `nginx.conf` gây conflict hàng loạt: (1) Thử `git merge` rồi hủy ngang bằng `git merge --abort` để kiểm chứng repo trở về nguyên trạng; (2) Thực hiện merge lại và dùng `git checkout --ours` / `git checkout --theirs` để chọn nhanh toàn bộ phiên bản của nhánh hiện tại cho `nginx.conf` và của nhánh đang merge cho `app.conf`.",
+      "hint1": "Khi đang đứng ở `main` và chạy `git merge feat`, `--ours` là `main`, `--theirs` là `feat`.",
+      "hint2": "Sau khi `git checkout --theirs app.conf`, vẫn phải chạy `git add app.conf` trước khi commit.",
+      "solutionMd": "```bash\n# Giả sử đang đứng ở main và vừa chạy git merge feat bị conflict cả app.conf & nginx.conf:\ngit status\ngit merge --abort\n\n# Merge lại và chọn nhanh phiên bản\ngit merge feat || true\ngit checkout --ours nginx.conf\ngit checkout --theirs app.conf\ngit add nginx.conf app.conf\ngit commit -m \"merge feat: keep ours nginx.conf and theirs app.conf\"\n```",
+      "explanationMd": "Với các file lớn hoặc file lock (`package-lock.json`), việc chọn dứt khoát `--ours` hoặc `--theirs` rồi test/rebuild lại nhanh và ít sai sót hơn sửa tay từng dòng conflict.",
+      "alternativeMd": "Mở công cụ trực quan bằng `git mergetool` hoặc VS Code Merge Editor.",
+      "extensionMd": "Tìm hiểu `git merge -X ours <branch>` để tự động ưu tiên `--ours` chỉ ở những chỗ bị conflict.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Thử `git merge --abort` khi đang ở trạng thái conflict.",
+        "Dùng `--ours` và `--theirs` rồi `git add` + `git commit`."
+      ],
+      "verifyMd": "`git status` sạch, `nginx.conf` giữ nội dung của `main` và `app.conf` giữ nội dung của `feat`.",
+      "pitfallsMd": "Nhầm chiều `--ours` và `--theirs` khi đang `git rebase` (trong rebase chiều của `ours`/`theirs` bị đảo ngược so với `merge`!)."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Detached HEAD sau khi checkout một Commit Hash",
+      "promptMd": "Một đồng nghiệp chạy `git checkout a1b2c3d` để xem lại code cũ, sau đó sửa file và chạy `git commit -m \"fix bug\"`. Anh ta nhận được cảnh báo `You are in 'detached HEAD' state`, rồi chuyển về `git switch main` thì không thấy commit vừa tạo đâu nữa. Hãy giải thích hiện tượng và cách cứu commit đó vào một nhánh mới.",
+      "hint1": "Trong trạng thái `detached HEAD`, `HEAD` trỏ thẳng vào 1 commit chứ không trỏ vào nhánh nào.",
+      "hint2": "Commit chưa mất ngay — nó vẫn nằm trong `git reflog` khoảng 30-90 ngày.",
+      "solutionMd": "**Giải thích:** Khi checkout trực tiếp một commit hash, `HEAD` không gắn với bất kỳ nhánh nào (`detached HEAD`). Nếu bạn tạo commit ở đây rồi chuyển sang `main`, không có con trỏ nhánh nào trỏ tới commit mới đó nên nó trở thành 'mồ côi' (dangling commit).\n\n**Cách cứu commit:**\n```bash\ngit reflog -n 10\n# Tìm dòng có message \"fix bug\" và lấy hash, ví dụ e4f5g6h\ngit branch rescue-fix e4f5g6h\ngit switch main\ngit merge rescue-fix\n```",
+      "explanationMd": "`git reflog` ghi lại mọi lần con trỏ `HEAD` di chuyển trên máy local, là chiếc phao cứu sinh quan trọng nhất trong Git.",
+      "alternativeMd": "Nếu vẫn đang đứng ngay tại trạng thái `detached HEAD` chưa chuyển đi, chỉ cần gõ `git switch -c rescue-fix`.",
+      "extensionMd": "Tập thói quen dùng `git switch <branch>` (thay cho `git checkout`) vì `git switch` mặc định từ chối nhảy vào commit hash trừ khi thêm `--detach`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Giải thích `detached HEAD` là gì.",
+        "Hướng dẫn dùng `git reflog` tìm hash commit bị 'rơi' và tạo nhánh từ hash đó."
+      ],
+      "verifyMd": "`git log --oneline` trên `main` hiển thị lại commit `\"fix bug\"`.",
+      "pitfallsMd": "Hoảng loạn xóa thư mục `.git` hoặc tạo lại commit từ đầu mà không kiểm tra `git reflog`."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Lỗi không thể xóa file conflict markers còn sót lại",
+      "promptMd": "Sau khi xử lý merge conflict, developer chạy `git add config.yml && git commit`, nhưng khi chạy app lại báo lỗi cú pháp YAML ở dòng `<<<<<<< HEAD`. Hãy giải thích sai lầm của developer đó và cách kiểm tra không còn conflict marker nào sót lại trước khi commit.",
+      "hint1": "Git coi `git add` là tín hiệu tin tưởng từ người dùng rằng conflict đã được giải quyết.",
+      "hint2": "Lệnh `git diff --check` tự động phát hiện conflict marker và khoảng trắng thừa.",
+      "solutionMd": "**Nguyên nhân:** Git không tự động đọc code để kiểm tra xem bạn đã xóa dấu `<<<<<<<`, `=======`, `>>>>>>>` hay chưa — chỉ cần bạn chạy `git add <file>`, Git mặc định bạn đã giải quyết xong.\n\n**Cách kiểm tra & khắc phục:**\n```bash\n# Kiểm tra trước khi commit (hoặc trên các file đang làm việc):\ngit diff --check\n# Hoặc tìm trực tiếp marker trong repo:\ngrep -rnE '^(<<<<<<<|=======|>>>>>>>)' .\n```\nSau đó mở `config.yml`, xóa các marker và giữ đúng cấu hình YAML hợp lệ, rồi `git add config.yml && git commit --amend --no-edit` (nếu chưa push).",
+      "explanationMd": "`git diff --check` là cờ tích hợp sẵn của Git giúp bắt sót conflict markers (`leftover conflict marker`) và trailing whitespace trước khi commit.",
+      "alternativeMd": "Cấu hình pre-commit hook chạy `git diff --cached --check` để chặn tự động.",
+      "extensionMd": "Tìm hiểu `git status` phần `Unmerged paths: both modified` để không bỏ sót file conflict nào.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Giải thích vì sao Git vẫn cho phép `git add` & `git commit` dù còn marker.",
+        "Đưa ra lệnh `git diff --check` hoặc `grep` để rà soát."
+      ],
+      "verifyMd": "`git diff --check` không in ra cảnh báo nào và trả về exit code `0`.",
+      "pitfallsMd": "Chạy `git add .` vội vàng khi có nhiều file conflict mà mới sửa xong 1 file."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Hotfix khẩn cấp trên Production khi đang code dở tính năng",
+      "promptMd": "Bạn đang phát triển tính năng mới trên nhánh `feat/payment` và vừa sửa dở 3 file (chưa sẵn sàng để commit). Đột nhiên Production báo lỗi nghiêm trọng cần sửa ngay từ nhánh `main`. Bạn làm gì để chuyển sang `main` sửa hotfix sạch sẽ mà không mất code đang viết dở ở `feat/payment`?",
+      "hint1": "Nếu chuyển nhánh trực tiếp khi file sửa dở trùng với `main`, Git sẽ báo lỗi `Your local changes would be overwritten by checkout`.",
+      "hint2": "Dùng `git stash push -m \"wip payment\"` rồi `git stash pop` khi quay lại.",
+      "solutionMd": "**Quy trình chuẩn:**\n```bash\n# 1. Đang ở feat/payment: cất tạm thay đổi chưa hoàn thiện (kèm untracked với -u)\ngit stash push -u -m \"wip: payment changes\"\n\n# 2. Chuyển sang main và tạo nhánh hotfix\ngit switch main\ngit switch -c hotfix/urgent-fix\n# ... sửa code, test ...\ngit commit -am \"fix: urgent production bug\"\n\n# 3. Merge hotfix vào main\ngit switch main\ngit merge --no-ff hotfix/urgent-fix\ngit branch -d hotfix/urgent-fix\n\n# 4. Quay lại feat/payment và lấy lại code đang viết dở\ngit switch feat/payment\ngit stash pop\n```",
+      "explanationMd": "`git stash` lưu tạm các thay đổi trong Working Directory & Staging Area vào một ngăn xếp, đưa workspace về trạng thái sạch để chuyển nhánh xử lý hotfix ngay lập tức.",
+      "alternativeMd": "Dùng `git worktree add ../hotfix-dir main` để mở một thư mục làm việc riêng cho hotfix mà không cần đụng tới thư mục đang code dở.",
+      "extensionMd": "Tìm hiểu `git stash list` và `git stash apply stash@{0}`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Nêu cách tạm cất thay đổi bằng `git stash` (hoặc WIP commit tạm).",
+        "Chuyển về `main`, tạo nhánh `hotfix/...`, sửa và merge.",
+        "Quay lại `feat/payment` khôi phục code đang dở."
+      ],
+      "verifyMd": "Nhánh `main` có commit hotfix sạch sẽ không lẫn code tính năng mới; nhánh `feat/payment` khôi phục nguyên vẹn 3 file đang sửa dở.",
+      "pitfallsMd": "Quên cờ `-u` (`--include-untracked`) trong `git stash push` khi có file mới tạo chưa `git add`, khiến file mới chạy theo sang nhánh `main`."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Mô phỏng quy trình Git 2 lập trình viên với Bare Remote Repo",
+      "promptMd": "Không cần GitHub/GitLab, hãy dùng chính lệnh Git trên máy để tạo một **bare repository** đóng vai trò server trung tâm (`origin.git`), rồi clone ra 2 thư mục `dev-a` và `dev-b`. Cho `dev-a` và `dev-b` cùng phát triển trên 2 nhánh feature, sửa cùng file `version.txt`, đẩy lên `origin`, và thực hiện merge + giải quyết conflict trên `dev-b` rồi push kết quả cuối cùng lên `origin`.",
+      "hint1": "Bare repository không có Working Directory nên dùng làm remote server nội bộ rất tốt.",
+      "hint2": "Khi `dev-b` chạy `git push` bị từ chối (`non-fast-forward`), hãy chạy `git pull` để kéo commit của `dev-a` về và giải quyết conflict.",
+      "solutionMd": "```bash\nmkdir git-day13-mini && cd git-day13-mini\ngit init --bare -b main origin.git\n\n# Dev A khởi tạo dự án đầu tiên\ngit clone origin.git dev-a\ncd dev-a\ngit config user.name \"Dev A\" && git config user.email \"a@example.com\"\necho \"v1.0\" > version.txt\ngit add version.txt && git commit -m \"init v1.0\"\ngit push -u origin main\ncd ..\n\n# Dev B clone về\ngit clone origin.git dev-b\ncd dev-b\ngit config user.name \"Dev B\" && git config user.email \"b@example.com\"\ncd ..\n\n# Dev A sửa version.txt và push trước\ncd dev-a\necho \"v1.1-by-A\" > version.txt\ngit commit -am \"feat A: v1.1\" && git push\ncd ..\n\n# Dev B cũng sửa version.txt ở local và thử push -> bị từ chối\ncd dev-b\necho \"v1.1-by-B\" > version.txt\ngit commit -am \"feat B: v1.1\"\ngit pull --no-rebase || true\n\n# Giải quyết conflict trên dev-b và push\necho \"v1.2-merged\" > version.txt\ngit add version.txt && git commit -m \"merge: resolve version conflict\"\ngit push\ngit log --oneline --graph -n 5\n```",
+      "explanationMd": "Bài tập mô phỏng chính xác cơ chế đồng bộ phân tán của Git: server chỉ là một bare repo; khi 2 người cùng sửa 1 dòng trên cùng nhánh, người push sau bắt buộc phải `pull`, giải quyết conflict ở local rồi mới `push` được.",
+      "alternativeMd": "Làm theo quy trình Pull Request: `dev-a` và `dev-b` push lên 2 nhánh riêng `feat/a`, `feat/b` thay vì push thẳng `main`.",
+      "extensionMd": "Thêm file `.gitignore` ở `dev-a`, push lên và kiểm tra `dev-b` pull về có nhận được `.gitignore` không.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Tạo bare repo bằng `git init --bare origin.git`.",
+        "Clone ra `dev-a` và `dev-b`.",
+        "`dev-a` push thay đổi lên `main` trước; `dev-b` pull/merge, xử lý conflict và push thành công."
+      ],
+      "verifyMd": "Trong `dev-a`, chạy `git pull` nhận được file `version.txt` với nội dung `v1.2-merged` và `git log --oneline` khớp với `dev-b`.",
+      "pitfallsMd": "Push trực tiếp vào một non-bare repo (repo đang checkout nhánh `main`) sẽ bị Git chặn."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Atomic Commits — Mỗi commit làm một việc rõ ràng",
+      "scenarioMd": "Cuối tuần, một lập trình viên chạy `git add . && git commit -m \"update code\"` cho 47 file sửa cả giao diện, API, script deploy lẫn xóa file log.",
+      "reflectionMd": "Vì sao commit khổng lồ với message chung chung lại là ác mộng khi debug hoặc rollback trên Production?",
+      "suggestedAnswerMd": "Nếu 1 trong 47 file gây lỗi trên Production, bạn không thể `git revert` commit đó mà không làm mất luôn các tính năng khác đi kèm. Hãy chia thành các **Atomic Commit** nhỏ, mỗi commit phục vụ một mục đích duy nhất với message rõ ràng (theo chuẩn Conventional Commits như `feat:`, `fix:`, `chore:`)."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Không bao giờ commit Secrets & Binary Artifacts lên Git",
+      "scenarioMd": "Bạn lỡ commit file `.env` chứa mật khẩu AWS/Database lên repo công ty, sau đó nhận ra và xóa file đó ở commit tiếp theo.",
+      "reflectionMd": "Việc xóa file ở commit sau có thực sự xóa mất mật khẩu khỏi Git không?",
+      "suggestedAnswerMd": "Không! Git lưu lịch sử bất biến nên bất kỳ ai `git log -p` hoặc checkout commit cũ vẫn đọc được mật khẩu. Khi lộ secret vào Git: (1) phải thu hồi/đổi mật khẩu (rotate credentials) ngay lập tức; (2) dùng `.gitignore` ngay từ đầu để ngăn chặn."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Merge Conflict là chuyện bình thường, không phải lỗi hệ thống",
+      "scenarioMd": "Người mới dùng Git thường sợ hãi khi thấy `CONFLICT` và chọn cách xóa toàn bộ thư mục để `git clone` lại từ đầu.",
+      "reflectionMd": "Bản chất Merge Conflict là gì và làm sao giảm thiểu tần suất gặp conflict?",
+      "suggestedAnswerMd": "Conflict chỉ xảy ra khi hai người sửa cùng một vùng dòng trên cùng file và Git đủ thông minh để không tự ý ghi đè mất code của ai. Để giảm conflict: tạo nhánh ngắn ngày (short-lived branches), thường xuyên `git pull` cập nhật từ `main` và phân chia module rõ ràng."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Ba vùng làm việc cốt lõi trong kiến trúc cục bộ của Git là gì?",
+      "payload": {
+        "options": [
+          "Editor, Compiler, Server",
+          "Working Directory, Staging Area (Index), Local Repository",
+          "Branch, Tag, Stash",
+          "Origin, Upstream, Fork"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "File được chỉnh sửa ở Working Directory → `git add` đưa vào Staging Area → `git commit` lưu vào Local Repository (`.git`).",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Lệnh `git diff` (không kèm tham số) so sánh hai vùng nào với nhau?",
+      "payload": {
+        "options": [
+          "Local Repository và Remote Repository",
+          "Working Directory và Staging Area",
+          "Staging Area và Commit gần nhất (HEAD)",
+          "Hai nhánh main và develop"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`git diff` xem thay đổi chưa được `git add` (Working Directory vs Staging). Muốn xem thay đổi đã `git add` so với `HEAD`, dùng `git diff --staged`.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Một file `config.env` đã lỡ được commit lên Git trước khi bạn thêm nó vào `.gitignore`. Lệnh nào giúp ngừng theo dõi file này trên Git nhưng VẪN giữ lại file trên máy cá nhân?",
+      "payload": {
+        "options": [
+          "git rm -f config.env",
+          "git rm --cached config.env",
+          "git ignore config.env",
+          "git clean -fd config.env"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`git rm --cached` xóa file khỏi Staging/Index để lần commit tới ngừng track, trong khi giữ nguyên file trong Working Directory.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Đúng hay Sai: Một Branch trong Git là một bản sao chép toàn bộ thư mục mã nguồn ra một thư mục ẩn riêng.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Branch trong Git chỉ là một file nhỏ chứa 40 byte mã hash SHA-1 trỏ tới một commit cụ thể, nên tạo và chuyển nhánh gần như tức thì.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Con trỏ đặc biệt trong Git luôn cho biết bạn đang đứng ở nhánh hoặc commit nào hiện tại có tên là ______ (viết hoa toàn bộ).",
+      "payload": {
+        "acceptedAnswers": [
+          "HEAD"
+        ]
+      },
+      "explanationMd": "`HEAD` trỏ tới nhánh hiện tại (hoặc trực tiếp tới một commit hash nếu ở trạng thái detached HEAD).",
+      "type": "fill",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Khi nào Git thực hiện được **Fast-Forward Merge** khi bạn gộp nhánh `feat/a` vào `main`?",
+      "payload": {
+        "options": [
+          "Khi cả `main` và `feat/a` đều có commit mới",
+          "Khi nhánh `main` không có thêm commit mới nào kể từ lúc tách nhánh `feat/a`",
+          "Khi có ít nhất 1 merge conflict",
+          "Chỉ khi dùng cờ `--no-ff`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Khi `main` đứng yên, Git chỉ cần dịch con trỏ `main` thẳng lên commit mới nhất của `feat/a` mà không cần tạo Merge Commit.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Chọn TẤT CẢ các bước cần làm sau khi bạn đã sửa xong nội dung bị conflict và xóa sạch các dấu `<<<<<<<`, `=======`, `>>>>>>>`:",
+      "payload": {
+        "options": [
+          "Chạy git add <file-da-sua>",
+          "Chạy git commit để hoàn tất merge commit",
+          "Chạy git merge --abort",
+          "Chạy git init lại repo"
+        ],
+        "correctIndices": [
+          0,
+          1
+        ]
+      },
+      "explanationMd": "`git merge --abort` dùng để HỦY bỏ quá trình merge. Để hoàn tất sau khi sửa conflict, cần `git add` rồi `git commit`.",
+      "type": "multi",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Bạn vừa commit với message gõ sai chính tả (chưa push lên remote). Lệnh nào sửa lại message của commit gần nhất đó mà không tạo commit mới?",
+      "payload": {
+        "options": [
+          "git commit --amend -m \"new message\"",
+          "git commit --fixup",
+          "git revert HEAD",
+          "git merge --squash"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`git commit --amend` sửa commit `HEAD` gần nhất (cả message và các file vừa `git add`).",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Sắp xếp đúng thứ tự thực hiện một vòng đời nhánh tính năng cơ bản trên local:",
+      "payload": {
+        "items": [
+          "Chạy git merge feat/ui trên nhánh main",
+          "Tạo và chuyển sang nhánh feat/ui bằng git switch -c feat/ui",
+          "Sửa code, git add và git commit trên feat/ui",
+          "Xóa nhánh đã gộp bằng git branch -d feat/ui"
+        ],
+        "correctOrder": [
+          "Tạo và chuyển sang nhánh feat/ui bằng git switch -c feat/ui",
+          "Sửa code, git add và git commit trên feat/ui",
+          "Chạy git merge feat/ui trên nhánh main",
+          "Xóa nhánh đã gộp bằng git branch -d feat/ui"
+        ]
+      },
+      "explanationMd": "Tạo nhánh → phát triển & commit → về `main` merge → dọn nhánh cũ bằng `git branch -d`.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Ghép mỗi lệnh Git với đúng công dụng:",
+      "payload": {
+        "pairs": {
+          "git log --oneline --graph --all": "Xem cây lịch sử phân nhánh trực quan",
+          "git blame <file>": "Xem từng dòng code do ai sửa ở commit nào",
+          "git stash push -u": "Cất tạm thay đổi đang viết dở (kể cả file mới)",
+          "git diff --check": "Kiểm tra xem còn sót conflict marker hay không"
+        }
+      },
+      "explanationMd": "Đây là 4 lệnh kiểm tra và điều hướng cực kỳ hữu ích hàng ngày.",
+      "type": "match",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Đúng hay Sai: Khi đang merge (`git merge feat` từ nhánh `main`) và xảy ra conflict, `git checkout --ours <file>` sẽ lấy phiên bản file của nhánh `feat`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Khi đang đứng ở `main` để merge `feat`, `--ours` là nhánh hiện tại (`main`), còn `--theirs` mới là nhánh đang được merge vào (`feat`).",
+      "type": "truefalse",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Trạng thái `detached HEAD` xảy ra khi nào?",
+      "payload": {
+        "options": [
+          "Khi bạn xóa nhầm file .gitignore",
+          "Khi bạn checkout trực tiếp một commit hash (hoặc tag) thay vì một nhánh",
+          "Khi remote repository bị mất kết nối mạng",
+          "Khi Staging Area trống rỗng"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Khi `HEAD` trỏ trực tiếp tới một commit hash thay vì một branch ref, Git báo `detached HEAD`.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Lệnh nào dùng để xem danh sách các commit có chứa sự thay đổi (thêm hoặc xóa) của chuỗi `DB_PASSWORD` trong toàn bộ lịch sử?",
+      "payload": {
+        "options": [
+          "git log -S \"DB_PASSWORD\"",
+          "git status \"DB_PASSWORD\"",
+          "git branch --contains \"DB_PASSWORD\"",
+          "git diff \"DB_PASSWORD\""
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`git log -S <string>` (pickaxe search) tìm các commit làm thay đổi số lần xuất hiện của chuỗi chỉ định.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Trong `git status -s`, ký hiệu `??` trước tên file có nghĩa là gì?",
+      "payload": {
+        "options": [
+          "File bị lỗi conflict",
+          "File mới tạo chưa được Git theo dõi (Untracked)",
+          "File đã bị xóa",
+          "File đã được stage"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`??` biểu thị file Untracked; `A` là Added (Staged); `M` là Modified.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Khi đang gặp merge conflict và muốn hủy bỏ hoàn toàn quá trình merge để quay lại trạng thái trước khi gõ `git merge`, ta chạy lệnh `git merge ______`.",
+      "payload": {
+        "acceptedAnswers": [
+          "--abort"
+        ]
+      },
+      "explanationMd": "`git merge --abort` khôi phục workspace về đúng trạng thái trước khi bắt đầu merge.",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "3 vùng trong Git",
+      "back": "Working Directory (thư mục làm việc) -> Staging Area / Index (git add) -> Local Repository (git commit)."
+    },
+    {
+      "front": "git diff vs git diff --staged",
+      "back": "git diff: Working Directory vs Staging. git diff --staged: Staging vs Commit gần nhất (HEAD)."
+    },
+    {
+      "front": "Fast-Forward vs --no-ff Merge",
+      "back": "Fast-Forward dịch thẳng con trỏ nhánh nếu nhánh đích không có commit mới; --no-ff luôn tạo Merge Commit để giữ dấu vết nhánh."
+    },
+    {
+      "front": "git rm --cached <file>",
+      "back": "Ngừng theo dõi file trên Git (Index) nhưng vẫn giữ nguyên file đó trên ổ cứng."
+    },
+    {
+      "front": "Detached HEAD là gì?",
+      "back": "Khi HEAD trỏ trực tiếp tới một commit hash thay vì tên nhánh; nếu commit ở đây cần tạo nhánh mới bằng git switch -c <ten>."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Sự khác biệt giữa Centralized VCS (như SVN) và Distributed VCS (như Git) là gì?",
+      "sampleAnswer": "Trong CVCS, chỉ có một server trung tâm lưu toàn bộ lịch sử; mọi thao tác commit, xem log, tạo nhánh đều phụ thuộc kết nối mạng tới server đó (Single Point of Failure). Trong DVCS như Git, mỗi máy client clone về toàn bộ bản sao lịch sử repository, nên làm việc offline cực nhanh và phân nhánh/merge linh hoạt."
+    },
+    {
+      "question": "Nếu một file mật khẩu `.env` đã lỡ bị commit và push lên GitHub, bạn xử lý thế nào?",
+      "sampleAnswer": "Bước 1 (quan trọng nhất): Thu hồi và đổi ngay toàn bộ mật khẩu/API key đã lộ vì lịch sử commit cũ vẫn có thể đã bị cache/clone. Bước 2: Thêm `.env` vào `.gitignore` và chạy `git rm --cached .env` rồi commit. Bước 3 (nếu cần dọn lịch sử): Dùng `git filter-repo` xóa file khỏi các commit cũ và force push."
+    },
+    {
+      "question": "Giải thích quy trình xử lý khi gặp Merge Conflict.",
+      "sampleAnswer": "Chạy `git status` để xác định các file ở trạng thái `both modified`. Mở từng file, kiểm tra các khối `<<<<<<< HEAD ... ======= ... >>>>>>> branch`, chọn giữ phần code đúng và xóa sạch các dòng marker. Chạy `git diff --check` để chắc chắn không sót marker, chạy test, sau đó `git add <file>` và `git commit` để hoàn tất merge."
+    }
+  ],
+  "resources": [
+    {
+      "title": "Lesson 7: Git Core, Branching & Conflict Resolution",
+      "sourcePath": "Lesson 7/Git",
+      "resourceType": "doc"
+    }
+  ]
+}

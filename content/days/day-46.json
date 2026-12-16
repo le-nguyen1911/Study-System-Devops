@@ -1,0 +1,569 @@
+{
+  "dayNumber": 46,
+  "moduleCode": "M12",
+  "title": "Persistent Storage (PV, PVC, StorageClass), StatefulSets, Helm Charts & Helmfile",
+  "type": "learn",
+  "week": 7,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hiểu cơ chế lưu trữ bền vững trong Kubernetes: `PersistentVolume (PV)`, `PersistentVolumeClaim (PVC)`, `StorageClass`, `AccessModes` và `ReclaimPolicy`",
+    "Phân biệt `Deployment` (Stateless) và `StatefulSet` (Stateful: tên Pod cố định `pod-0`, `volumeClaimTemplates`, Headless Service)",
+    "Sử dụng Helm để cài đặt, nâng cấp, rollback chart có sẵn và tự viết cấu trúc Helm Chart (`Chart.yaml`, `values.yaml`, `templates/`)",
+    "Quản lý đồng bộ nhiều Helm releases qua `helmfile.yaml` với `helmfile sync` và `helmfile diff`"
+  ],
+  "prerequisites": [
+    "Pod, Deployment, Headless Service (Ngày 44–45)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Thực hành trên Minikube sử dụng `StorageClass` mặc định `standard` (hostpath provisioner) hoàn toàn miễn phí. Trên AWS EKS thật, PVC sẽ tự động tạo ổ đĩa **AWS EBS** (`gp2`/`gp3`) có tính phí theo GB/tháng — nhớ `kubectl delete pvc` khi dọn lab.",
+  "theoryMd": "## 1. Persistent Storage (`10 - Kubernetes Handout` p42–49)\n\nContainer trong Pod khi restart sẽ mất dữ liệu trên filesystem tạm. Kubernetes giải quyết bằng **PV / PVC / StorageClass**:\n\n- **PersistentVolume (PV):** Tài nguyên lưu trữ cấp Cluster (như AWS EBS, NFS, GCP PD) do Admin tạo sẵn hoặc do StorageClass tự động cấp.\n- **PersistentVolumeClaim (PVC):** Yêu cầu cấp dung lượng của Pod/người dùng (vd: xin `5Gi`, mode `ReadWriteOnce`).\n- **StorageClass (SC):** Cho phép **Dynamic Provisioning** — tự động tạo PV ngay khi có PVC yêu cầu, không cần Admin tạo PV thủ công trước.\n\n| Access Mode | Viết tắt | Ý nghĩa |\n|---|---|---|\n| `ReadWriteOnce` | **RWO** | Chỉ **1 Node** tại một thời điểm được mount đọc/ghi (vd: AWS EBS) |\n| `ReadOnlyMany` | **ROX** | Nhiều Node cùng mount **chỉ đọc** |\n| `ReadWriteMany` | **RWX** | Nhiều Node cùng mount **đọc/ghi** đồng thời (vd: NFS, AWS EFS) |\n\n---\n\n## 2. StatefulSet vs Deployment (`10 - Kubernetes Handout` p50–54)\n\n```mermaid\nflowchart TB\n  HS[Headless Service: pg-headless] --> P0[Pod: pg-0]\n  HS --> P1[Pod: pg-1]\n  P0 --> PVC0[(PVC: data-pg-0)]\n  P1 --> PVC1[(PVC: data-pg-1)]\n```\n\n- **Deployment** tạo Pod tên ngẫu nhiên (`app-7d9f-x2k`) và dùng chung 1 PVC (nếu có) — phù hợp ứng dụng **stateless**.\n- **StatefulSet** dành cho ứng dụng **stateful** (PostgreSQL, MongoDB, Redis Cluster, Kafka):\n  1. Tên Pod có thứ tự cố định: `pg-0`, `pg-1`, `pg-2` (nếu `pg-0` chết, Pod thay thế vẫn tên `pg-0` và gắn lại đúng PVC cũ).\n  2. Khởi tạo tuần tự (`0 → 1 → 2`) và xóa ngược lại (`2 → 1 → 0`).\n  3. `volumeClaimTemplates`: tự động sinh 1 PVC riêng cho mỗi Pod (`data-pg-0`, `data-pg-1`).\n  4. Cần khai báo `serviceName` trỏ tới một **Headless Service** (`clusterIP: None`).\n\n---\n\n## 3. Helm Charts & Helmfile (`10 - Kubernetes Handout` p55–60)\n\n**Helm** là trình quản lý gói (Package Manager — giống `apt`/`npm`) cho Kubernetes:\n- Cấu trúc 1 Helm Chart:\n  - `Chart.yaml`: tên, version, mô tả chart.\n  - `values.yaml`: các giá trị cấu hình mặc định.\n  - `templates/`: các file manifest YAML chứa biến Go template (`{{ .Values.replicaCount }}`).\n- Lệnh Helm cốt lõi: `helm repo add`, `helm install`, `helm upgrade --install`, `helm list`, `helm rollback`, `helm uninstall`, `helm template`.\n- **Helmfile:** File `helmfile.yaml` khai báo danh sách nhiều Helm chart (ví dụ `ingress-nginx` + `prometheus` + `my-app`) kèm file values cho từng môi trường (`dev`, `prod`) để triển khai đồng loạt chỉ bằng 1 lệnh `helmfile sync`.",
+  "walkthroughMd": "## Demo từng bước: Kiểm tra StorageClass, tạo PVC và chạy Helm Chart\n\n### Bước 1: Kiểm tra StorageClass mặc định và tạo PVC\n```bash\nkubectl get storageclass\nkubectl apply -f pvc-demo.yaml\nkubectl get pvc\n# Kỳ vọng STATUS: Bound\n```\n\n### Bước 2: Tạo nhanh một Helm Chart và kiểm tra render YAML\n```bash\nhelm create my-web-chart\nhelm template my-release ./my-web-chart --set replicaCount=3 | head -n 40\nhelm lint ./my-web-chart\n```\n\n### Bước 3: Cài đặt, nâng cấp và rollback Release\n```bash\nhelm upgrade --install my-release ./my-web-chart --set replicaCount=2\nhelm list\nhelm history my-release\nhelm rollback my-release 1\nhelm uninstall my-release\n```",
+  "summaryMd": "- **PV/PVC/StorageClass:** Tách biệt nhu cầu lưu trữ của ứng dụng (PVC) khỏi hạ tầng vật lý (PV/EBS/NFS); StorageClass tự động cấp phát (Dynamic Provisioning).\n- **StatefulSet:** Duy trì danh tính cố định (`pod-0`), thứ tự tạo/xóa tuần tự và `volumeClaimTemplates` (mỗi Pod 1 PVC riêng) + Headless Service.\n- **Helm & Helmfile:** Đóng gói, tham số hóa manifest K8s thành Chart tái sử dụng, hỗ trợ `upgrade`/`rollback` và quản lý đa release qua `helmfile.yaml`.",
+  "nextDayNoteMd": "Ngày mai (Ngày 47), chúng ta học về **Private Registries (`imagePullSecrets`), Operators, RBAC, Probes, Microservices & Production/Security Best Practices**.",
+  "lab": {
+    "title": "Lab M12-03: Triển khai StatefulSet PostgreSQL có PVC bền vững & Đóng gói Helm Chart",
+    "objectiveMd": "Triển khai một StatefulSet đơn giản kèm Headless Service và `volumeClaimTemplates`, kiểm chứng dữ liệu không mất khi xóa Pod; sau đó đóng gói một ứng dụng web thành Helm Chart tùy chỉnh.",
+    "requirementsMd": "1. Viết `pg-statefulset.yaml` gồm Headless Service `pg-headless` và StatefulSet `pg` (image `postgres:16-alpine`, `replicas: 1`, `volumeClaimTemplates` xin `1Gi` `ReadWriteOnce`).\n2. Kiểm tra Pod `pg-0` và PVC `data-pg-0` ở trạng thái `Bound`.\n3. Tạo bảng/dữ liệu test, xóa Pod `pg-0` (`kubectl delete pod pg-0`), xác minh Pod `pg-0` mới lên lại vẫn còn nguyên dữ liệu.\n4. Tạo Helm chart `webapp` bằng `helm create webapp`, tùy chỉnh `values.yaml` (`replicaCount: 2`, `image.repository: nginx`, `image.tag: 1.27-alpine`), chạy `helm lint` và `helm template`.",
+    "verifyMd": "- `kubectl get statefulset pg` hiển thị `1/1`, `kubectl get pvc` thấy `data-pg-0` `Bound`.\n- `helm lint ./webapp` báo `0 chart(s) failed`.",
+    "solutionMd": "```yaml\n# pg-statefulset.yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: pg-headless\nspec:\n  clusterIP: None\n  selector:\n    app: postgres\n  ports:\n    - port: 5432\n---\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: pg\nspec:\n  serviceName: pg-headless\n  replicas: 1\n  selector:\n    matchLabels:\n      app: postgres\n  template:\n    metadata:\n      labels:\n        app: postgres\n    spec:\n      containers:\n        - name: postgres\n          image: postgres:16-alpine\n          env:\n            - name: POSTGRES_PASSWORD\n              value: labpass123\n          ports:\n            - containerPort: 5432\n          volumeMounts:\n            - name: data\n              mountPath: /var/lib/postgresql/data\n  volumeClaimTemplates:\n    - metadata:\n        name: data\n      spec:\n        accessModes: [\"ReadWriteOnce\"]\n        resources:\n          requests:\n            storage: 1Gi\n```\n```bash\nkubectl apply -f pg-statefulset.yaml\nkubectl wait --for=condition=ready pod/pg-0 --timeout=90s\nkubectl exec pg-0 -- psql -U postgres -c \"CREATE TABLE t1(id int); INSERT INTO t1 VALUES (42);\"\nkubectl delete pod pg-0\nkubectl wait --for=condition=ready pod/pg-0 --timeout=90s\nkubectl exec pg-0 -- psql -U postgres -c \"SELECT * FROM t1;\"   # Van con 42!\n\nhelm create webapp\nhelm lint ./webapp\n```",
+    "isVerified": false
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Viết manifest `PersistentVolumeClaim` và gắn vào Pod",
+      "promptMd": "Viết YAML tạo một `PersistentVolumeClaim` tên `app-pvc` yêu cầu `2Gi` dung lượng với chế độ `ReadWriteOnce`, và viết một Pod `nginx-pvc` mount PVC đó vào `/usr/share/nginx/html`.",
+      "criteria": [
+        "Khai báo đúng `PersistentVolumeClaim` với `accessModes: [ReadWriteOnce]` và `resources.requests.storage: 2Gi`.",
+        "Mount đúng `persistentVolumeClaim.claimName: app-pvc` trong Pod."
+      ],
+      "hint1": "Nếu cluster có StorageClass mặc định, không cần ghi `storageClassName` vẫn tự động cấp PV.",
+      "hint2": "Trong `spec.volumes` của Pod dùng `persistentVolumeClaim: { claimName: app-pvc }`.",
+      "solutionMd": "```yaml\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: app-pvc\nspec:\n  accessModes:\n    - ReadWriteOnce\n  resources:\n    requests:\n      storage: 2Gi\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: nginx-pvc\nspec:\n  containers:\n    - name: nginx\n      image: nginx:1.27-alpine\n      volumeMounts:\n        - name: html-storage\n          mountPath: /usr/share/nginx/html\n  volumes:\n    - name: html-storage\n      persistentVolumeClaim:\n        claimName: app-pvc\n```",
+      "explanationMd": "Pod không gắn trực tiếp với PV mà đi qua lớp trừu tượng PVC giúp dev không cần quan tâm hạ tầng lưu trữ bên dưới là EBS hay NFS.",
+      "verifyMd": "`kubectl get pvc app-pvc` hiển thị `STATUS: Bound`.",
+      "pitfallsMd": "Xin `ReadWriteMany` trên AWS EBS (EBS chỉ hỗ trợ `ReadWriteOnce`, nên PVC sẽ bị kẹt `Pending` mãi).",
+      "alternativeMd": "Chỉ định tường minh `storageClassName: gp3` trên AWS EKS.",
+      "extensionMd": "Kiểm tra `kubectl describe pvc app-pvc` xem tên PV tự sinh ra.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Cài đặt và quản lý Release bằng Helm CLI",
+      "promptMd": "Viết các lệnh Helm CLI để: (1) thêm repo `bitnami` (`https://charts.bitnami.com/bitnami`), (2) cập nhật danh sách chart, (3) cài đặt `bitnami/redis` với tên release `my-redis` trong namespace `cache` (tự tạo namespace nếu chưa có) và tắt xác thực `auth.enabled=false`.",
+      "criteria": [
+        "Dùng `helm repo add`, `helm repo update`.",
+        "Dùng `helm upgrade --install` kèm `--namespace cache --create-namespace --set auth.enabled=false`."
+      ],
+      "hint1": "`helm upgrade --install` vừa cài mới được vừa nâng cấp được (idempotent).",
+      "hint2": "Cờ `--create-namespace` tự tạo namespace nếu chưa tồn tại.",
+      "solutionMd": "```bash\nhelm repo add bitnami https://charts.bitnami.com/bitnami\nhelm repo update\nhelm upgrade --install my-redis bitnami/redis \\\n  --namespace cache --create-namespace \\\n  --set auth.enabled=false\nhelm list -n cache\n```",
+      "explanationMd": "Dùng `helm upgrade --install` trong CI/CD giúp chạy lại pipeline nhiều lần mà không báo lỗi 'release already exists'.",
+      "verifyMd": "`helm list -n cache` hiển thị `my-redis` trạng thái `deployed`.",
+      "pitfallsMd": "Quên `helm repo update` nên cài nhầm phiên bản chart cũ hoặc không tìm thấy chart.",
+      "alternativeMd": "Truyền cấu hình bằng file `-f custom-values.yaml` thay vì `--set` khi có nhiều tham số.",
+      "extensionMd": "Xem toàn bộ giá trị mặc định của chart trước khi cài bằng `helm show values bitnami/redis`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Render trước Manifest từ Helm Chart & Rollback",
+      "promptMd": "Trước khi áp dụng một Helm Chart lên cluster production, bạn muốn kiểm tra xem Chart sẽ sinh ra những file YAML nào khi truyền `values-prod.yaml`. Viết lệnh render YAML cục bộ (không kết nối cluster) và lệnh rollback release `orders-api` về revision `2`.",
+      "criteria": [
+        "Dùng `helm template` với `-f values-prod.yaml`.",
+        "Dùng `helm rollback orders-api 2`."
+      ],
+      "hint1": "`helm template` render template hoàn toàn ở client, không cần kết nối API Server.",
+      "hint2": "Cũng có thể dùng `helm upgrade --dry-run --debug` để kiểm chứng với API Server.",
+      "solutionMd": "```bash\nhelm template orders-api ./charts/orders -f values-prod.yaml > rendered.yaml\nhelm rollback orders-api 2\n```",
+      "explanationMd": "`helm template` cực kỳ hữu ích để review diff YAML hoặc đưa qua công cụ policy check (`k8s_lint.py`, `kubeconform`) trong CI.",
+      "verifyMd": "File `rendered.yaml` chứa đầy đủ YAML đã điền giá trị từ `values-prod.yaml`.",
+      "pitfallsMd": "Quên số revision trong `helm rollback <release> <revision>` (nếu không ghi số, Helm quay về revision ngay trước đó).",
+      "alternativeMd": "Dùng plugin `helm diff upgrade` để xem chính xác dòng nào sẽ thay đổi trên cluster.",
+      "extensionMd": "Xem các values hiện tại đang áp dụng trên cluster bằng `helm get values orders-api`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "So sánh StorageClass `ReclaimPolicy`: `Delete` vs `Retain`",
+      "promptMd": "Viết manifest tạo một `StorageClass` tên `ebs-retain-sc` dùng provisioner `ebs.csi.aws.com` (hoặc `k8s.io/minikube-hostpath` cho lab) với `reclaimPolicy: Retain` và `volumeBindingMode: WaitForFirstConsumer`. Giải thích vì sao 2 cấu hình này quan trọng cho Database trên Production.",
+      "criteria": [
+        "Đúng `kind: StorageClass` (`storage.k8s.io/v1`).",
+        "Giải thích rõ `Retain` (tránh mất dữ liệu khi lỡ xóa PVC) và `WaitForFirstConsumer` (tránh lệch AZ)."
+      ],
+      "hint1": "Mặc định nhiều StorageClass đặt `reclaimPolicy: Delete`, nghĩa là xóa PVC là xóa luôn ổ EBS!",
+      "hint2": "`WaitForFirstConsumer` đợi đến khi Pod được Scheduler chọn AZ xong mới tạo EBS ở đúng AZ đó.",
+      "solutionMd": "```yaml\napiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata:\n  name: ebs-retain-sc\nprovisioner: ebs.csi.aws.com\nreclaimPolicy: Retain\nvolumeBindingMode: WaitForFirstConsumer\nparameters:\n  type: gp3\n```\n- **`reclaimPolicy: Retain`:** Khi ai đó lỡ chạy `kubectl delete pvc`, PV và ổ đĩa EBS vật lý **không bị xóa**, giúp khôi phục dữ liệu DB.\n- **`volumeBindingMode: WaitForFirstConsumer`:** Trì hoãn việc tạo PV cho tới khi Pod gắn PVC được lên lịch vào một Node cụ thể, đảm bảo EBS volume nằm cùng **Availability Zone** với Worker Node (vì EBS không mount chéo AZ được).",
+      "explanationMd": "Hai tùy chọn này là chuẩn bắt buộc cho StorageClass chạy Database trên AWS EKS.",
+      "verifyMd": "`kubectl get sc ebs-retain-sc` hiển thị `RECLAIMPOLICY: Retain`, `VOLUMEBINDINGMODE: WaitForFirstConsumer`.",
+      "pitfallsMd": "Để `Immediate` trên cluster Multi-AZ khiến PV tạo ở AZ-a nhưng Pod lại bị schedule sang AZ-b → Pod kẹt `Pending` với lỗi `volume node affinity conflict`.",
+      "alternativeMd": "Thêm `allowVolumeExpansion: true` để có thể tăng dung lượng PVC trực tiếp về sau mà không cần tạo mới.",
+      "extensionMd": "Tìm hiểu quy trình khôi phục dữ liệu từ một PV đang ở trạng thái `Released`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Viết Template trong Helm Chart (`_helpers.tpl` & `deployment.yaml`)",
+      "promptMd": "Viết nội dung file `templates/deployment.yaml` đơn giản cho một Helm Chart sử dụng các biến từ `values.yaml`: `.Release.Name`, `.Values.replicaCount`, `.Values.image.repository`, `.Values.image.tag`, và thêm khối `{{- if .Values.env }}` để chỉ render phần `env:` khi người dùng khai báo biến môi trường.",
+      "criteria": [
+        "Dùng đúng cú pháp Go template `{{ ... }}`.",
+        "Có điều kiện `{{- if .Values.env }}` và vòng lặp `{{- range $k, $v := .Values.env }}`."
+      ],
+      "hint1": "Dấu `-` trong `{{-` giúp loại bỏ khoảng trắng/dòng trống thừa khi render YAML.",
+      "hint2": "Dùng `quote` cho giá trị env để tránh YAML hiểu nhầm số/boolean.",
+      "solutionMd": "```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}-app\nspec:\n  replicas: {{ .Values.replicaCount }}\n  selector:\n    matchLabels:\n      app: {{ .Release.Name }}\n  template:\n    metadata:\n      labels:\n        app: {{ .Release.Name }}\n    spec:\n      containers:\n        - name: app\n          image: \"{{ .Values.image.repository }}:{{ .Values.image.tag }}\"\n          {{- if .Values.env }}\n          env:\n            {{- range $k, $v := .Values.env }}\n            - name: {{ $k }}\n              value: {{ $v | quote }}\n            {{- end }}\n          {{- end }}\n```",
+      "explanationMd": "Biết viết Go template cơ bản giúp bạn tự đóng gói ứng dụng nội bộ của công ty thay vì copy-paste YAML cho từng môi trường.",
+      "verifyMd": "Chạy `helm template test ./mychart --set env.LOG_LEVEL=debug` render ra YAML hợp lệ không lỗi thụt lề.",
+      "pitfallsMd": "Quên `| quote` khi truyền giá trị như `\"true\"` hoặc `\"1234\"` vào `env` (Kubernetes yêu cầu `value` của `env` bắt buộc là String!).",
+      "alternativeMd": "Dùng `{{- with .Values.resources }}` và `{{- toYaml . | nindent 12 }}` để render nguyên khối YAML.",
+      "extensionMd": "Thêm `checksum/config: {{ include (print $.Template.BasePath \"/configmap.yaml\") . | sha256sum }}` vào `podAnnotations` để tự động restart Pod khi ConfigMap đổi!",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Viết `helmfile.yaml` quản lý đồng bộ nhiều Releases",
+      "promptMd": "Viết file `helmfile.yaml` để triển khai cùng lúc 2 release: (1) `ingress-nginx` từ repo `https://kubernetes.github.io/ingress-nginx` vào namespace `ingress-nginx`, và (2) `my-app` từ chart cục bộ `./charts/my-app` vào namespace `app`, sử dụng file `./values/app-prod.yaml`.",
+      "criteria": [
+        "Khai báo `repositories:` và `releases:`.",
+        "Chỉ định `namespace`, `chart`, `values` cho từng release."
+      ],
+      "hint1": "Repo cục bộ không cần thuộc `repositories:`, dùng đường dẫn tương đối `./charts/my-app`.",
+      "hint2": "Chạy `helmfile diff` trước khi `helmfile sync`.",
+      "solutionMd": "```yaml\nrepositories:\n  - name: ingress-nginx\n    url: https://kubernetes.github.io/ingress-nginx\n\nreleases:\n  - name: ingress-nginx\n    namespace: ingress-nginx\n    createNamespace: true\n    chart: ingress-nginx/ingress-nginx\n    version: 4.11.0\n\n  - name: my-app\n    namespace: app\n    createNamespace: true\n    chart: ./charts/my-app\n    values:\n      - ./values/app-prod.yaml\n```",
+      "explanationMd": "Helmfile giúp quản lý toàn bộ hệ sinh thái microservices + infra charts trên cluster theo chuẩn GitOps chỉ bằng 1 file khai báo.",
+      "verifyMd": "`helmfile template` render toàn bộ manifest của cả 2 release mà không lỗi.",
+      "pitfallsMd": "Không ghim `version:` cho chart từ repo ngoài, dẫn đến lần sau chạy `helmfile sync` tự kéo version mới gây breaking change.",
+      "alternativeMd": "Dùng `environments:` trong `helmfile.yaml` để tách `dev` và `prod`.",
+      "extensionMd": "Thêm `needs: [ingress-nginx/ingress-nginx]` vào `my-app` để đảm bảo thứ tự cài đặt.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế StatefulSet Redis Master-Replica với `initContainer` & `volumeClaimTemplates`",
+      "promptMd": "Trong cụm StatefulSet `redis` có 3 Pod (`redis-0`, `redis-1`, `redis-2`) dùng chung Headless Service `redis-headless`. Hãy giải thích cách cấu hình để `redis-0` tự đóng vai trò **Master**, còn `redis-1` và `redis-2` tự nhận biết mình không phải `redis-0` (qua biến `HOSTNAME`) để kết nối tới `redis-0.redis-headless` làm **Replica**.",
+      "criteria": [
+        "Dùng đặc tính tên Pod cố định (`HOSTNAME=redis-0` vs `redis-1`).",
+        "Dùng DNS đầy đủ `redis-0.redis-headless`."
+      ],
+      "hint1": "Bên trong Pod `redis-1`, lệnh `hostname` luôn trả về `redis-1`.",
+      "hint2": "Có thể dùng `command` hoặc `initContainer` kiểm tra `if [ \"$(hostname)\" = \"redis-0\" ]`.",
+      "solutionMd": "```yaml\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: redis\nspec:\n  serviceName: redis-headless\n  replicas: 3\n  selector:\n    matchLabels:\n      app: redis\n  template:\n    metadata:\n      labels:\n        app: redis\n    spec:\n      containers:\n        - name: redis\n          image: redis:7-alpine\n          command:\n            - sh\n            - -c\n            - |\n              if [ \"$(hostname)\" = \"redis-0\" ]; then\n                exec redis-server\n              else\n                exec redis-server --replicaof redis-0.redis-headless 6379\n              fi\n          ports:\n            - containerPort: 6379\n          volumeMounts:\n            - name: redis-data\n              mountPath: /data\n  volumeClaimTemplates:\n    - metadata:\n        name: redis-data\n      spec:\n        accessModes: [\"ReadWriteOnce\"]\n        resources:\n          requests:\n            storage: 1Gi\n```",
+      "explanationMd": "Nhờ StatefulSet đảm bảo `redis-0` khởi động xong trước và có DNS ổn định `redis-0.redis-headless`, các Pod replica `redis-1`, `redis-2` dễ dàng tự động đồng bộ dữ liệu mà không cần cấu hình IP cứng.",
+      "verifyMd": "`kubectl exec redis-1 -- redis-cli info replication` hiển thị `role:slave` và `master_host:redis-0.redis-headless`.",
+      "pitfallsMd": "Quên khai báo `ReadinessProbe` cho `redis-0` — nếu không có probe, K8s coi `redis-0` Ready ngay khi container lên dù Redis chưa sẵn sàng nhận kết nối.",
+      "alternativeMd": "Trên production dùng **Bitnami Redis Helm Chart** hoặc **Redis Operator** có sẵn Sentinel tự động failover nếu `redis-0` chết.",
+      "extensionMd": "Thử ghi key ở `redis-0` và đọc lại ở `redis-1` để kiểm chứng replication.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Xây dựng Umbrella Helm Chart cho ứng dụng 3 thành phần",
+      "promptMd": "Giải thích kiến trúc **Umbrella Chart** trong Helm (một Chart cha chứa các subcharts `frontend`, `backend`, `postgresql` trong `Chart.yaml` mục `dependencies:`), và viết file `Chart.yaml` + đoạn `values.yaml` mẫu cho phép truyền cấu hình xuống subchart `postgresql` và bật/tắt subchart qua `condition:`.",
+      "criteria": [
+        "Đúng cú pháp `dependencies:` trong `Chart.yaml` (`apiVersion: v2`).",
+        "Truyền values cho subchart bằng key trùng tên subchart trong `values.yaml`."
+      ],
+      "hint1": "Trong Helm v3 (`apiVersion: v2`), dependencies khai báo ngay trong `Chart.yaml` (không còn `requirements.yaml`).",
+      "hint2": "Chạy `helm dependency update` để tải subcharts về thư mục `charts/`.",
+      "solutionMd": "**`Chart.yaml`:**\n```yaml\napiVersion: v2\nname: ecommerce-umbrella\nversion: 1.0.0\ndependencies:\n  - name: frontend\n    version: \"1.0.0\"\n    repository: \"file://../frontend\"\n  - name: backend\n    version: \"1.0.0\"\n    repository: \"file://../backend\"\n  - name: postgresql\n    version: \"15.5.0\"\n    repository: \"https://charts.bitnami.com/bitnami\"\n    condition: postgresql.enabled\n```\n**`values.yaml`:**\n```yaml\nglobal:\n  imageRegistry: 123456789012.dkr.ecr.ap-southeast-1.amazonaws.com\n\npostgresql:\n  enabled: true\n  auth:\n    database: shopdb\n```",
+      "explanationMd": "Umbrella Chart cho phép deploy toàn bộ hệ thống bằng 1 lệnh `helm upgrade --install`, đồng thời vẫn tắt được `postgresql.enabled=false` ở Production để dùng AWS RDS thay thế.",
+      "verifyMd": "Chạy `helm dependency update` tải xong các file `.tgz` vào `charts/`.",
+      "pitfallsMd": "Sửa `Chart.yaml` nhưng quên chạy `helm dependency update` nên `helm install` báo thiếu subchart.",
+      "alternativeMd": "Dùng **Helmfile** nếu các microservice có vòng đời release độc lập với nhau (tránh coupling chặt vào 1 Umbrella Chart).",
+      "extensionMd": "Tìm hiểu phạm vi biến `global:` trong Helm để chia sẻ cấu hình chung cho mọi subchart.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: PVC kẹt ở trạng thái `Pending` trên AWS EKS Multi-AZ",
+      "promptMd": "Một StatefulSet PostgreSQL trên EKS tạo PVC `data-pg-0`, nhưng cả Pod và PVC đều kẹt `Pending` mãi. Chạy `kubectl describe pvc data-pg-0` thấy:\n`waiting for a volume to be created, either by external provisioner \"ebs.csi.aws.com\" or manually created by system administrator`\nCòn trên một trường hợp khác lại báo:\n`0/3 nodes are available: 3 node(s) had volume node affinity conflict`.\n\nHãy giải thích nguyên nhân và cách sửa cho cả 2 thông báo lỗi này.",
+      "criteria": [
+        "Giải thích thiếu EBS CSI Driver (trường hợp 1).",
+        "Giải thích lệch Availability Zone giữa PV và Node (trường hợp 2)."
+      ],
+      "hint1": "Từ EKS 1.23+, AWS không tích hợp sẵn in-tree EBS provisioner mà phải cài **Amazon EBS CSI Driver** add-on!",
+      "hint2": "EBS volume chỉ gắn được vào Worker Node nằm trong **cùng AZ**.",
+      "solutionMd": "**Trường hợp 1 (`waiting for ... ebs.csi.aws.com`):**\n- *Nguyên nhân:* Cluster EKS chưa cài đặt **Amazon EBS CSI Driver** (hoặc IAM Role của CSI Driver thiếu quyền `ec2:CreateVolume`).\n- *Cách sửa:* Cài đặt add-on `aws-ebs-csi-driver` qua `eksctl`/`aws eks create-addon` kèm IAM Role chuẩn.\n\n**Trường hợp 2 (`volume node affinity conflict`):**\n- *Nguyên nhân:* PV đã được tạo ở AZ-a (ví dụ `ap-southeast-1a`), nhưng các Node còn đủ tài nguyên lại nằm ở AZ-b hoặc Pod bị gán sang AZ-b.\n- *Cách sửa:* Đặt `volumeBindingMode: WaitForFirstConsumer` trong `StorageClass` để PV chỉ được tạo ở đúng AZ mà Pod được schedule tới.",
+      "explanationMd": "Đây là 2 lỗi lưu trữ thực tế phổ biến nhất khi vận hành StatefulSet trên AWS EKS.",
+      "verifyMd": "PVC chuyển từ `Pending` sang `Bound` và Pod chuyển sang `Running`.",
+      "pitfallsMd": "Cố tăng dung lượng node hoặc xóa Pod liên tục mà không kiểm tra EBS CSI Driver và `WaitForFirstConsumer`.",
+      "alternativeMd": "Dùng EFS CSI Driver (`ReadWriteMany`) nếu dữ liệu cần chia sẻ giữa nhiều Node ở nhiều AZ khác nhau.",
+      "extensionMd": "Kiểm tra logs của CSI controller bằng `kubectl logs -n kube-system -l app=ebs-csi-controller -c csi-provisioner`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Lỗi `helm upgrade` báo `UPGRADE FAILED: another operation (install/upgrade/rollback) is in progress`",
+      "promptMd": "Jenkins pipeline bị hủy giữa chừng trong lúc đang chạy `helm upgrade --install my-app ...`. Lần chạy pipeline tiếp theo thất bại ngay với thông báo:\n`Error: UPGRADE FAILED: another operation (install/upgrade/rollback) is in progress`\n\nTìm nguyên nhân và cách xử lý an toàn để pipeline tiếp tục được.",
+      "criteria": [
+        "Giải thích Helm lưu trạng thái release (`pending-upgrade`) trong K8s Secret.",
+        "Nêu cách rollback hoặc gỡ trạng thái kẹt, và cờ phòng ngừa `--atomic` / `--timeout`."
+      ],
+      "hint1": "Helm 3 lưu lịch sử release dưới dạng Kubernetes Secret (`sh.helm.release.v1.<release>.v<rev>`) ở cùng namespace.",
+      "hint2": "Chạy `helm history <release>` sẽ thấy revision mới nhất đang ở trạng thái `pending-upgrade`.",
+      "solutionMd": "**Nguyên nhân:** Khi quá trình `helm upgrade` bị ngắt đột ngột giữa chừng, Secret lưu revision mới nhất của Helm vẫn mang trạng thái `pending-upgrade`, khiến Helm khóa không cho chạy upgrade tiếp.\n\n**Cách khắc phục:**\n1. Kiểm tra `helm history my-app -n <ns>` để xác nhận revision đang bị `pending-upgrade`.\n2. Chạy `helm rollback my-app <revision_cu_on_dinh> -n <ns>` (ví dụ quay về revision ổn định trước đó).\n3. Sau đó chạy lại `helm upgrade --install` bình thường.\n\n**Phòng ngừa:** Luôn thêm `--atomic --timeout 5m` vào lệnh `helm upgrade --install` để nếu lỗi/timeout, Helm tự động rollback sạch sẽ không bị kẹt `pending-upgrade`.",
+      "explanationMd": "`--atomic` đảm bảo tính toàn vẹn của lần deploy Helm trong CI/CD.",
+      "verifyMd": "`helm history my-app` không còn trạng thái `pending-*`, bản mới ở trạng thái `deployed`.",
+      "pitfallsMd": "Xóa thẳng toàn bộ release (`helm uninstall`) trên production làm mất hết dịch vụ đang chạy!",
+      "alternativeMd": "Nếu chỉ bị kẹt ở lần install đầu tiên (`pending-install`), có thể dùng `helm uninstall` rồi cài lại.",
+      "extensionMd": "Xem Secret lưu state của Helm bằng `kubectl get secrets -l owner=helm`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Có nên chạy Production Database bên trong StatefulSet Kubernetes hay dùng Managed DB (RDS)?",
+      "promptMd": "Team đang thiết kế kiến trúc cho một sàn thương mại điện tử trên AWS EKS. Một thành viên đề xuất chạy luôn PostgreSQL Primary-Replica bằng StatefulSet trên EKS để 'gộp hết vào K8s cho đồng bộ'. Bạn phân tích ưu/nhược điểm và đưa ra khuyến nghị cho team.",
+      "criteria": [
+        "So sánh vận hành DB trên StatefulSet vs Managed DB (AWS RDS).",
+        "Đưa ra khuyến nghị thực tế dựa trên quy mô team và rủi ro dữ liệu."
+      ],
+      "hint1": "StatefulSet giúp chạy DB trên K8s được, nhưng nâng cấp phiên bản DB, backup PITR, failover, hiệu năng IOPS vẫn rất phức tạp.",
+      "hint2": "Trên AWS, dùng AWS RDS (hoặc Aurora) thường tối ưu hơn cho Production DB chính.",
+      "solutionMd": "**Phân tích:**\n- **Chạy DB trong StatefulSet trên EKS:** Tiết kiệm chi phí license/managed nếu tự quản giỏi, đồng bộ chung pipeline YAML/Helm, dễ dựng môi trường Dev/Test nhanh. *Nhược điểm:* Team phải tự lo backup Point-in-Time Recovery (PITR), tự cấu hình failover, tuning disk/EBS IOPS và rủi ro mất dữ liệu nếu upgrade cluster/node sai cách.\n- **Dùng AWS RDS (Managed DB):** Tự động Multi-AZ failover, automated backup/snapshot, vá lỗi bảo mật, không phụ thuộc vòng đời Worker Node K8s.\n\n**Khuyến nghị:** Với hệ thống Production thương mại điện tử của team nhỏ/trung bình, **nên đặt Stateful apps (microservices, worker) trên EKS và dùng AWS RDS cho Database chính**; chỉ dùng StatefulSet cho Redis cache, hoặc DB môi trường Dev/Test.",
+      "explanationMd": "Kubernetes rất mạnh cho stateless & orchestration, nhưng vận hành Stateful Database ở mức Production đòi hỏi Kubernetes Operator chuyên sâu (như CloudNativePG) và đội ngũ SRE giàu kinh nghiệm.",
+      "verifyMd": "Lập luận cân bằng được rủi ro vận hành, chi phí và độ an toàn dữ liệu.",
+      "pitfallsMd": "Nghĩ rằng cứ có StatefulSet + PVC là đã tự động có High Availability & Backup cho PostgreSQL.",
+      "alternativeMd": "Nếu bắt buộc chạy DB trong K8s (vd On-Premises), sử dụng **Kubernetes Operator** (như CloudNativePG hoặc Zalando Postgres Operator) thay vì tự viết StatefulSet thuần.",
+      "extensionMd": "Tìm hiểu cách dùng Service `type: ExternalName` trong K8s để trỏ tên `db-svc` về endpoint của AWS RDS.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Ngày 46: Đóng gói ứng dụng Stateful + Web thành Helm Chart & Helmfile hoàn chỉnh",
+      "promptMd": "Tạo cấu trúc đầy đủ của một Helm Chart cục bộ `./charts/notes-app` (gồm `Chart.yaml`, `values.yaml`, `templates/deployment.yaml`, `templates/service.yaml`, `templates/pvc.yaml`) và 1 file `helmfile.yaml` triển khai chart đó vào namespace `notes-prod` với `persistence.enabled=true` và `replicaCount=2`.",
+      "criteria": [
+        "Đủ 5 file cấu thành Helm Chart + 1 file `helmfile.yaml`.",
+        "Deployment mount PVC khi `.Values.persistence.enabled` là `true`."
+      ],
+      "hint1": "Dùng `{{- if .Values.persistence.enabled }}` trong `pvc.yaml` và trong `volumeMounts`/`volumes` của `deployment.yaml`.",
+      "hint2": "Chạy `helm lint ./charts/notes-app` và `helm template` để xác nhận cú pháp.",
+      "solutionMd": "**1. `charts/notes-app/Chart.yaml`:**\n```yaml\napiVersion: v2\nname: notes-app\nversion: 0.1.0\nappVersion: \"1.0.0\"\n```\n**2. `charts/notes-app/values.yaml`:**\n```yaml\nreplicaCount: 1\nimage:\n  repository: nginx\n  tag: \"1.27-alpine\"\npersistence:\n  enabled: false\n  size: 1Gi\n```\n**3. `charts/notes-app/templates/pvc.yaml`:**\n```yaml\n{{- if .Values.persistence.enabled }}\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: {{ .Release.Name }}-pvc\nspec:\n  accessModes: [\"ReadWriteOnce\"]\n  resources:\n    requests:\n      storage: {{ .Values.persistence.size }}\n{{- end }}\n```\n**4. `charts/notes-app/templates/deployment.yaml`:**\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\nspec:\n  replicas: {{ .Values.replicaCount }}\n  selector:\n    matchLabels:\n      app: {{ .Release.Name }}\n  template:\n    metadata:\n      labels:\n        app: {{ .Release.Name }}\n    spec:\n      containers:\n        - name: app\n          image: \"{{ .Values.image.repository }}:{{ .Values.image.tag }}\"\n          ports:\n            - containerPort: 80\n          {{- if .Values.persistence.enabled }}\n          volumeMounts:\n            - name: data\n              mountPath: /usr/share/nginx/html\n          {{- end }}\n      {{- if .Values.persistence.enabled }}\n      volumes:\n        - name: data\n          persistentVolumeClaim:\n            claimName: {{ .Release.Name }}-pvc\n      {{- end }}\n```\n**5. `charts/notes-app/templates/service.yaml`:**\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: {{ .Release.Name }}-svc\nspec:\n  selector:\n    app: {{ .Release.Name }}\n  ports:\n    - port: 80\n      targetPort: 80\n```\n**6. `helmfile.yaml`:**\n```yaml\nreleases:\n  - name: notes\n    namespace: notes-prod\n    createNamespace: true\n    chart: ./charts/notes-app\n    set:\n      - name: replicaCount\n        value: 2\n      - name: persistence.enabled\n        value: true\n```",
+      "explanationMd": "Kết hợp điều kiện Go template trong Helm với Helmfile giúp tái sử dụng cùng 1 chart cho nhiều môi trường.",
+      "verifyMd": "`helm lint ./charts/notes-app` và `helm template notes ./charts/notes-app --set persistence.enabled=true` thành công.",
+      "pitfallsMd": "Quên kiểm tra `ReadWriteOnce` khi `replicaCount: 2` trên multi-node cluster (2 Pod trên 2 Node khác nhau không thể cùng mount 1 PVC `ReadWriteOnce`!).",
+      "alternativeMd": "Nếu nhiều replica trên nhiều node cần ghi chung dữ liệu, dùng `ReadWriteMany` (EFS/NFS) hoặc chuyển sang `StatefulSet`.",
+      "extensionMd": "Thêm `templates/NOTES.txt` để in hướng dẫn truy cập sau khi `helm install`.",
+      "isSupplement": true,
+      "isVerified": false
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao **Deployment** không phù hợp để chạy cụm Database có Master-Replica, mà phải dùng **StatefulSet**?",
+      "suggestedAnswerMd": "Deployment coi các Pod là giống hệt nhau và có thể thay thế ngẫu nhiên (tên ngẫu nhiên, dùng chung 1 PVC nếu mount volume, khởi tạo/xóa đồng loạt). StatefulSet cấp cho mỗi Pod một **danh tính cố định** (`db-0`, `db-1`), một **PVC riêng biệt** gắn chặt với danh tính đó qua `volumeClaimTemplates`, và **khởi tạo tuần tự** giúp phân biệt rõ Primary và Replica."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi đã có `kubectl apply -f`, tại sao các đội ngũ DevOps vẫn cần **Helm** và **Helmfile**?",
+      "suggestedAnswerMd": "Khi quản lý 10–50 microservices trên 3 môi trường (`dev`, `staging`, `prod`), việc duy trì hàng trăm file YAML thuần copy-paste rất dễ sai sót. Helm cung cấp **tham số hóa (templating)**, **quản lý phiên bản release & rollback 1 lệnh**, và hệ sinh thái chart cộng đồng có sẵn (Prometheus, Ingress, Redis); còn Helmfile điều phối cài đặt đồng bộ toàn bộ các release đó."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Vì sao nguyên tắc phòng vệ cho dữ liệu trên Kubernetes luôn là: đặt `reclaimPolicy: Retain` cho StorageClass dữ liệu quan trọng và vẫn phải có backup ngoài cluster?",
+      "suggestedAnswerMd": "Vì `reclaimPolicy: Delete` sẽ xóa bay ổ đĩa vật lý ngay khi có người lỡ xóa PVC/Namespace. Ngoài ra, PV/EBS vẫn có thể hỏng hoặc bị xóa nhầm ở tầng cloud — chỉ backup định kỳ ra S3/Object Storage ngoài cluster mới đảm bảo phục hồi thảm họa (DR)."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Thành phần nào trong Kubernetes cho phép tự động cấp phát PersistentVolume (Dynamic Provisioning) mỗi khi có PVC được tạo?",
+      "payload": {
+        "options": ["ConfigMap", "StorageClass", "DaemonSet", "Endpoint"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`StorageClass` định nghĩa provisioner (như `ebs.csi.aws.com`) để tự động tạo PV tương ứng với yêu cầu của PVC.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Chế độ truy cập (AccessMode) nào cho phép **một Node duy nhất** tại một thời điểm gắn volume để đọc và ghi (đặc trưng của AWS EBS)?",
+      "payload": {
+        "options": ["ReadOnlyMany (ROX)", "ReadWriteOnce (RWO)", "ReadWriteMany (RWX)", "ReadWriteOncePod (RWOP)"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`ReadWriteOnce (RWO)` cho phép 1 Node mount đọc/ghi; còn `ReadWriteMany (RWX)` cho phép nhiều Node cùng mount đọc/ghi (như EFS/NFS).",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Khi chạy StatefulSet tên `mongo` với `replicas: 3`, Kubernetes tạo các Pod với tên ngẫu nhiên như `mongo-7f8b9-x2k`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. StatefulSet đặt tên Pod cố định theo thứ tự: `mongo-0`, `mongo-1`, `mongo-2`.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong `StatefulSet`, trường nào dùng để tự động tạo một PersistentVolumeClaim riêng biệt cho từng Pod (`pod-0`, `pod-1`, ...)?",
+      "payload": {
+        "options": ["persistentVolumes", "volumeClaimTemplates", "storageTemplates", "dynamicClaims"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`volumeClaimTemplates` sinh ra PVC riêng cho mỗi replica (ví dụ `data-mongo-0`, `data-mongo-1`).",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Mục đích của `volumeBindingMode: WaitForFirstConsumer` trong StorageClass là gì?",
+      "payload": {
+        "options": [
+          "Xóa PV ngay khi Pod dừng",
+          "Chờ Pod sử dụng PVC được Scheduler chọn Node/AZ xong mới tạo PV ở đúng AZ đó",
+          "Tăng gấp đôi tốc độ đọc/ghi ổ đĩa",
+          "Cho phép nhiều Pod dùng chung 1 ổ EBS"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Tránh tình trạng PV bị tạo ở AZ-1a trong khi Pod lại được schedule ở AZ-1b gây lỗi `volume node affinity conflict`.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong cấu trúc một Helm Chart, file nào chứa các giá trị cấu hình mặc định để điền vào các file trong thư mục `templates/`?",
+      "payload": {
+        "options": ["Chart.yaml", "values.yaml", "config.yaml", "helmfile.yaml"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`values.yaml` chứa cấu hình mặc định (có thể ghi đè bằng `-f custom.yaml` hoặc `--set`).",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Lệnh Helm nào vừa có thể cài đặt mới nếu release chưa tồn tại, vừa có thể nâng cấp nếu release đã tồn tại (rất hay dùng trong CI/CD)?",
+      "payload": {
+        "options": [
+          "helm apply",
+          "helm upgrade --install",
+          "helm install --force",
+          "helm deploy"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`helm upgrade --install <release> <chart>` đảm bảo tính idempotent khi chạy lại nhiều lần.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để kiểm tra nội dung YAML thực tế mà Helm Chart sẽ sinh ra mà KHÔNG cần kết nối tới Kubernetes cluster, bạn chạy lệnh nào?",
+      "payload": {
+        "options": ["helm lint --yaml", "helm template <release> <chart>", "helm show manifest", "helm preview"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`helm template` render toàn bộ Go template ở phía client và in ra YAML chuẩn.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trong `StatefulSet`, trường bắt buộc phải trỏ tới tên một Headless Service để cấp DNS ổn định cho từng Pod là `______`.",
+      "payload": {
+        "acceptedAnswers": ["serviceName"]
+      },
+      "explanationMd": "`spec.serviceName` của StatefulSet liên kết với một Headless Service (`clusterIP: None`).",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những điểm nào là đặc trưng của `StatefulSet` so với `Deployment`?",
+      "payload": {
+        "options": [
+          "Tên Pod cố định theo chỉ số (`app-0`, `app-1`)",
+          "Tạo và xóa Pod theo thứ tự tuần tự",
+          "Mỗi Pod có thể tự động gắn 1 PVC riêng qua `volumeClaimTemplates`",
+          "Không hỗ trợ gắn ConfigMap"
+        ],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "StatefulSet vẫn hỗ trợ ConfigMap/Secret bình thường như Deployment; 3 đặc điểm đầu là điểm khác biệt cốt lõi.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi `StorageClass` có `reclaimPolicy: Delete`, điều gì xảy ra nếu bạn chạy `kubectl delete pvc my-db-pvc`?",
+      "payload": {
+        "options": [
+          "Chỉ xóa PVC, giữ nguyên PV và dữ liệu trên Cloud",
+          "PV và ổ đĩa lưu trữ vật lý (ví dụ AWS EBS) cũng bị xóa theo",
+          "Kubernetes tự động backup dữ liệu lên S3 trước khi xóa",
+          "Lệnh bị chặn không cho xóa"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`reclaimPolicy: Delete` tự động xóa cả PV và backend storage khi PVC bị xóa; hãy dùng `Retain` cho dữ liệu quan trọng.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Bạn chạy `helm upgrade` trong Jenkins nhưng job bị Cancel giữa chừng. Lần sau chạy lại bị lỗi `another operation (install/upgrade/rollback) is in progress`. Cách xử lý đúng là gì?",
+      "payload": {
+        "options": [
+          "Chạy `helm rollback <release> <prev-rev>` để gỡ trạng thái pending-upgrade rồi upgrade lại",
+          "Xóa toàn bộ namespace rồi cài lại từ đầu",
+          "Cài lại Helm CLI",
+          "Restart toàn bộ Worker Nodes"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Rollback về revision ổn định gần nhất sẽ giải phóng khóa `pending-upgrade` an toàn (nên dùng `--atomic` để tự động rollback nếu lỗi).",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự quy trình Dynamic Provisioning khi tạo một StatefulSet có `volumeClaimTemplates`:",
+      "payload": {
+        "items": [
+          "Pod `db-0` mount PV và khởi chạy container",
+          "StatefulSet tạo PVC `data-db-0` tham chiếu tới StorageClass",
+          "StorageClass Provisioner tự động tạo PV và ổ đĩa thực tế (EBS)",
+          "PV được gắn (Bound) với PVC `data-db-0`"
+        ],
+        "correctOrder": [
+          "StatefulSet tạo PVC `data-db-0` tham chiếu tới StorageClass",
+          "StorageClass Provisioner tự động tạo PV và ổ đĩa thực tế (EBS)",
+          "PV được gắn (Bound) với PVC `data-db-0`",
+          "Pod `db-0` mount PV và khởi chạy container"
+        ]
+      },
+      "explanationMd": "PVC → StorageClass Provisioner tạo PV → Bound → Pod mount PVC.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi lệnh Helm/Helmfile với chức năng tương ứng:",
+      "payload": {
+        "pairs": {
+          "helm lint": "Kiểm tra lỗi cú pháp và cấu trúc của Helm Chart",
+          "helm rollback": "Quay lui một Helm release về revision trước đó",
+          "helmfile sync": "Đồng bộ triển khai tất cả các release trong helmfile.yaml",
+          "helm repo update": "Cập nhật danh sách chart mới nhất từ các repository đã thêm"
+        }
+      },
+      "explanationMd": "Các lệnh thao tác phổ biến nhất của Helm và Helmfile.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Tại sao **Helmfile** thường được dùng bổ sung bên cạnh **Helm**?",
+      "payload": {
+        "options": [
+          "Vì Helm không thể tạo Service",
+          "Vì Helmfile giúp khai báo và triển khai đồng bộ nhiều Helm releases + values theo từng môi trường trong 1 file duy nhất",
+          "Vì Helmfile thay thế Kubernetes API Server",
+          "Vì Helmfile tự động viết Dockerfile"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Helm quản lý từng release riêng lẻ; Helmfile điều phối hàng loạt release (infra + app) một cách khai báo (declarative).",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Phân biệt `PV`, `PVC`, và `StorageClass`?",
+      "backMd": "- **PV:** Tài nguyên lưu trữ thực tế trong cluster.\n- **PVC:** Yêu cầu xin dung lượng/mode của Pod.\n- **StorageClass:** Khuôn mẫu tự động cấp phát PV (Dynamic Provisioning) khi có PVC."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "3 điểm khác biệt chính của `StatefulSet` so với `Deployment`?",
+      "backMd": "1. Tên Pod cố định có thứ tự (`app-0`, `app-1`).\n2. Tạo/xóa Pod tuần tự.\n3. Mỗi Pod có PVC riêng qua `volumeClaimTemplates` + dùng Headless Service (`serviceName`)."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Lệnh Helm cài hoặc nâng cấp idempotent + tự rollback nếu lỗi?",
+      "backMd": "`helm upgrade --install <release> <chart> --atomic --timeout 5m`"
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Khác biệt giữa `ReadWriteOnce (RWO)` và `ReadWriteMany (RWX)`?",
+      "backMd": "`RWO`: chỉ **1 Node** tại 1 thời điểm mount đọc/ghi (AWS EBS).\n`RWX`: **nhiều Node** cùng mount đọc/ghi (AWS EFS, NFS)."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Tại sao Production StorageClass nên đặt `reclaimPolicy: Retain` và `WaitForFirstConsumer`?",
+      "backMd": "`Retain` tránh xóa mất ổ đĩa vật lý khi lỡ xóa PVC; `WaitForFirstConsumer` đảm bảo PV tạo ở đúng AZ với Pod."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Giải thích mối quan hệ giữa PersistentVolume (PV), PersistentVolumeClaim (PVC) và StorageClass trong Kubernetes?",
+      "answerMd": "**PV** đại diện cho tài nguyên lưu trữ thực tế (EBS, NFS); **PVC** là yêu cầu cấp phát lưu trữ từ phía ứng dụng (xin dung lượng và AccessMode). **StorageClass** cho phép **Dynamic Provisioning**: khi có PVC mới trỏ tới StorageClass, Provisioner sẽ tự động tạo ổ đĩa trên Cloud và tạo PV tương ứng để gắn (Bound) với PVC đó mà không cần admin tạo PV thủ công."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi nào dùng StatefulSet thay cho Deployment? Nêu các thành phần đi kèm bắt buộc của StatefulSet.",
+      "answerMd": "Dùng **StatefulSet** cho các ứng dụng có trạng thái (DB, message queue, distributed cache) cần danh tính mạng ổn định, thứ tự khởi động/tắt tuần tự, hoặc mỗi replica cần ổ đĩa dữ liệu riêng. StatefulSet thường đi kèm **Headless Service** (`clusterIP: None` qua `serviceName`) để cấp DNS riêng cho từng Pod (`pod-0.svc`) và **`volumeClaimTemplates`** để sinh PVC riêng cho mỗi Pod."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Helm giải quyết vấn đề gì trong Kubernetes và bạn dùng cờ nào khi chạy Helm trong CI/CD?",
+      "answerMd": "Helm đóng gói tập hợp manifest YAML thành **Chart** có tham số hóa (`values.yaml`), giúp tái sử dụng giữa nhiều môi trường (`dev`/`prod`), quản lý version release và rollback nhanh chóng. Trong CI/CD, tôi thường dùng `helm upgrade --install --atomic --timeout 5m` để vừa idempotent vừa tự động rollback nếu triển khai thất bại."
+    }
+  ],
+  "resources": [
+    {
+      "title": "10 - Kubernetes Handout (Trang 42–60: Volumes, StatefulSets, Helm, Helmfile)",
+      "sourcePath": "NEW handouts + checklists/10 - Kubernetes Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "10 - Kubernetes Checklist",
+      "sourcePath": "NEW handouts + checklists/10 - Kubernetes Checklist.pdf",
+      "resourceType": "checklist"
+    }
+  ]
+}

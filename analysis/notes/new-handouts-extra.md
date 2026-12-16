@@ -1,0 +1,13 @@
+# Ghi chú phân tích: Các Handouts & Checklists bổ sung trong `NEW handouts + checklists`
+
+Ngoài các handout/checklist gắn trực tiếp với Lesson 1–9 (`0`, `01`, `02`, `03`, `04`, `06`, `07`, `08`, `15`), thư mục `NEW handouts + checklists` còn chứa các module sau (sẽ được đối chiếu phạm vi trong `ASSUMPTIONS.md`):
+
+- **`05 - Cloud & IaaS Basics` (Handout 14p, Checklist 3p)**: IaaS/PaaS/SaaS/Serverless, DigitalOcean Droplet, Firewall (port 22, 7071), deploy `.jar`, tạo user Linux riêng cho từng app.
+- **`09 - AWS` (Handout 27p, Checklist 11p)**: IAM (Users/Groups/Policies/Roles), Regions/AZs, VPC/Subnets/CIDR/NACL/Security Groups, EC2, tích hợp Jenkins deploy Docker/Docker-Compose lên EC2 & ECR, AWS CLI (`ec2`, `iam`).
+- **`10 - Kubernetes` (Handout 84p, Checklist 15p)**: Pods, Services (ClusterIP/NodePort/LoadBalancer), Ingress, ConfigMap, Secret, Volumes (PV/PVC/SC), Deployments, StatefulSets, Architecture (Control Plane + Worker Nodes), Minikube, `kubectl`, Helm, Operators, RBAC, Microservices deployment & Production/Security Best Practices.
+- **`11 - K8s on AWS` (Handout 21p, Checklist 8p)**: ECS, Fargate, EKS (Node Group, Autoscaler, Fargate, `eksctl`), ECR, Jenkins CI/CD deploy lên EKS / LKE.
+- **`12 - Terraform` (Handout 26p, Checklist 14p)**: Declarative IaC, State (`terraform.tfstate`), `plan`/`apply`/`destroy`/`refresh`, Providers, Resources vs Data Sources, Variables & `.tfvars` & `TF_VAR_*`, `user_data` vs Provisioners, Modules, EKS via Terraform, Jenkins + Terraform CI/CD, Remote State (S3 + locking + versioning).
+- **`13 - Programming` (Handout 20p, Checklist 7p)**: Python cơ bản cho DevOps (biến, hàm, conditionals, `try/except`, loops, list/set/dict, modules/packages/PyPI/`pip`, OOP, `requests` API, PEP 8; 3 project: Countdown, Spreadsheets, GitLab API).
+- **`14 - Automation` (Handout 11p, Checklist 7p)**: Python Automation với `boto3` (VPC, EC2 status checks, tagging, EKS info, EBS snapshot backup/cleanup/restore), Website monitoring (`requests`, `smtplib`, `paramiko`, `linode-api4`), Error handling.
+- **`16 - Prometheus` (Handout 31p, Checklist 9p)**: Pull vs Push, Server/Targets/Exporters (`node_exporter`, `redis_exporter`), Client Libraries (`Counter`, `Gauge`, `Histogram`, `Summary`), Pushgateway, Alertmanager, PromQL, Federation, Prometheus Operator + Helm + Grafana trong K8s, `PrometheusRule`, `AlertmanagerConfig`, `ServiceMonitor`.
+- **`Bonus - Databases` (Handout 20p)**: CRUD, Dev/Test/Prod DB config, Replication/Backup/Performance, 6 loại DB (Key-Value, Wide-Column, Document, Relational SQL/ACID, Graph, Search-Engine) & Polyglot Persistence.

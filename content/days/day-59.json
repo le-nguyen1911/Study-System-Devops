@@ -1,0 +1,590 @@
+{
+  "dayNumber": 59,
+  "moduleCode": "M15",
+  "title": "Mini-Project 1 (3/3): Jenkins CI/CD Pipeline End-to-End & Nghiệm thu Mini-Project 1",
+  "type": "project",
+  "week": 9,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hoàn thiện **Jenkins Shared Library** (`vars/pushToNexus.groovy`) và **Declarative `Jenkinsfile`** cho Mini-Project 1",
+    "Tích hợp **Dynamic Versioning** (Maven/npm) + Git Commit-back có `[ci skip]` tránh vòng lặp vô tận",
+    "Tự động hóa triển khai sang `app-node` qua SSH Agent (`server-cmds.sh` + `docker-compose.app.yml`) kèm Smoke Test & Auto-Rollback",
+    "Thực hiện nghiệm thu toàn bộ **Mini-Project 1** theo Rubric 100 điểm và Checklist kiểm tra cuối dự án"
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 57–58 (Hạ tầng 3 node, Nexus, Maven, Dockerfile, Compose)",
+    "Jenkins CI/CD & Shared Libraries (M10)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Toàn bộ Jenkins CI/CD Pipeline chạy trên cụm Vagrant / Docker local **miễn phí 0 đồng**.",
+  "theoryMd": "## Tổng kết luồng CI/CD End-to-End (Phần 3/3)\n\n```mermaid\nflowchart LR\n  Git[\"Git Push (main)\"] --> WH[Webhook Trigger]\n  WH --> Test[\"Stage 1: Unit Test (mvn test)\"]\n  Test --> Ver[\"Stage 2: Bump Version + git push [ci skip]\"]\n  Ver --> Jar[\"Stage 3: mvn deploy -> Nexus (:8081)\"]\n  Jar --> Img[\"Stage 4: Docker Build & Push -> Nexus (:8082)\"]\n  Img --> Dep[\"Stage 5: sshagent -> app-node compose up\"]\n  Dep --> Smoke{\"Stage 6: Smoke Test /health\"}\n  Smoke -->|Fail| Rollback[\"Auto Rollback to PREV_IMAGE\"]\n  Smoke -->|Pass| Done[Success & Save .good_image]\n```\n\n---\n\n## Checklist nghiệm thu hoàn chỉnh Mini-Project 1 (Ngày 57–59)\n- [ ] Push code lên Git nhánh `main` tự kích hoạt Jenkins build qua Webhook.\n- [ ] Jenkins chạy Unit Test thành công; nếu test fail thì dừng ngay (không đẩy artifact lỗi lên Nexus!).\n- [ ] Dynamic Version tăng đúng số patch và commit ngược lại Git có `[ci skip]` không gây build lặp.\n- [ ] Nexus Maven Repo (`8081`) có artifact `.jar` mới và Nexus Docker Repo (`8082`) có image tag mới.\n- [ ] `app-node` tự pull image mới, chạy cùng PostgreSQL và pass Smoke Test `curl http://192.168.56.13:8080/actuator/health`.",
+  "walkthroughMd": "## Kiến trúc mẫu `Jenkinsfile` End-to-End cho Mini-Project 1\n\n```groovy\npipeline {\n  agent any\n  tools { maven 'Maven-3.9' }\n  environment {\n    NEXUS_URL      = 'http://192.168.56.12:8081'\n    NEXUS_DOCKER   = '192.168.56.12:8082'\n    IMAGE_NAME     = \"${NEXUS_DOCKER}/shop-api\"\n    APP_HOST       = '192.168.56.13'\n  }\n  stages {\n    stage('Test') {\n      steps { sh 'mvn test -B' }\n    }\n    stage('Bump Version') {\n      when { branch 'main' }\n      steps {\n        sh 'mvn build-helper:parse-version versions:set -DnewVersion=\\${parsedVersion.majorVersion}.\\${parsedVersion.minorVersion}.\\${parsedVersion.nextIncrementalVersion} versions:commit'\n        script {\n          env.APP_VER = sh(script: \"mvn help:evaluate -Dexpression=project.version -q -DforceStdout\", returnStdout: true).trim()\n        }\n      }\n    }\n    stage('Deploy JAR & Docker to Nexus') {\n      when { branch 'main' }\n      steps {\n        withCredentials([usernamePassword(credentialsId: 'nexus-ci', usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASS')]) {\n          sh '''\n            mvn deploy -DskipTests -B\n            echo \"$NEXUS_PASS\" | docker login $NEXUS_DOCKER -u \"$NEXUS_USER\" --password-stdin\n            docker build -t $IMAGE_NAME:$APP_VER .\n            docker push $IMAGE_NAME:$APP_VER\n          '''\n        }\n      }\n    }\n    stage('Commit Version Back') {\n      when { branch 'main' }\n      steps {\n        sshagent(['git-ssh-key']) {\n          sh '''\n            git config user.email \"jenkins@company.local\"\n            git config user.name \"Jenkins Bot\"\n            git add pom.xml\n            git commit -m \"ci: bump version to ${APP_VER} [ci skip]\"\n            git push origin HEAD:main\n          '''\n        }\n      }\n    }\n    stage('Deploy to app-node & Smoke Test') {\n      when { branch 'main' }\n      steps {\n        sshagent(['app-node-ssh']) {\n          sh '''\n            ssh -o StrictHostKeyChecking=no devops@$APP_HOST \"/opt/app/deploy.sh $IMAGE_NAME:$APP_VER\"\n          '''\n        }\n      }\n    }\n  }\n}\n```",
+  "summaryMd": "- Đã hoàn thành **Mini-Project 1 (Ngày 57–59)**: Tích hợp liền mạch **Vagrant + Linux + Git + Ansible + Maven + Nexus + Docker + Jenkins**.\n- Pipeline đạt chuẩn Production: có test gate, dynamic versioning với `[ci skip]`, tách credentials bằng `withCredentials`/`sshagent`, và cơ chế deploy + rollback tự động.",
+  "nextDayNoteMd": "Ngày mai (Ngày 60), chúng ta bắt đầu **Mini-Project 2: Cloud-Native Microservices, IaC & Observability** — Phần 1/3: **Terraform Modules cấp phát hạ tầng AWS VPC/ECR/EKS (kèm test LocalStack/Docker)**.",
+  "lab": {
+    "title": "Lab MP1-03: Hoàn thiện `deploy.sh` (kèm Auto-Rollback) & Kiểm tra Nghiệm thu Mini-Project 1",
+    "objectiveMd": "Viết script `deploy.sh` đặt trên `app-node` có lưu `.last_good_image`, kiểm tra HTTP Smoke Test sau `docker compose up -d`, tự động rollback nếu Smoke Test thất bại, và chạy kiểm chứng logic bằng Docker local.",
+    "requirementsMd": "1. Script `deploy.sh` nhận `$1` là `IMAGE:TAG`, đọc `.last_good_image` (nếu có), chạy `docker compose -f docker-compose.app.yml up -d`.\n2. Chạy vòng lặp kiểm tra `curl -sf http://localhost:8080/actuator/health` tối đa 10 lần.\n3. Nếu pass → ghi `IMAGE:TAG` mới vào `.last_good_image`; nếu fail → tự động chạy lại `docker compose up -d` với `PREV_IMAGE` và thoát `1`.\n4. Chạy `bash -n deploy.sh` và kiểm thử logic script với `nginx:alpine` trên Docker local.",
+    "verifyMd": "- `bash -n deploy.sh` không lỗi.\n- Khi test với container khỏe, `.last_good_image` được cập nhật; khi test URL health sai, script tự rollback về image cũ và trả exit code `1`.",
+    "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nNEW_IMAGE=\"${1:?Usage: $0 <image:tag>}\"\nSTATE_FILE=\"/opt/app/.last_good_image\"\nHEALTH_URL=\"${HEALTH_URL:-http://localhost:8080/actuator/health}\"\nPREV_IMAGE=\"$(cat \"$STATE_FILE\" 2>/dev/null || true)\"\n\nexport APP_IMAGE=\"$NEW_IMAGE\"\ndocker compose -f docker-compose.app.yml pull\ndocker compose -f docker-compose.app.yml up -d --remove-orphans\n\nfor i in $(seq 1 10); do\n  if curl -sf \"$HEALTH_URL\" >/dev/null; then\n    echo \"$NEW_IMAGE\" > \"$STATE_FILE\"\n    docker image prune -f >/dev/null\n    echo \"DEPLOY OK: $NEW_IMAGE\"\n    exit 0\n  fi\n  sleep 3\ndone\n\necho \"SMOKE TEST FAILED for $NEW_IMAGE!\"\nif [ -n \"$PREV_IMAGE\" ]; then\n  echo \"Rolling back to $PREV_IMAGE...\"\n  export APP_IMAGE=\"$PREV_IMAGE\"\n  docker compose -f docker-compose.app.yml up -d\nfi\nexit 1\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Xử lý Detached HEAD khi Jenkins Git Push ngược lại `main`",
+      "promptMd": "Khi Jenkins checkout code từ Git, mặc định Jenkins checkout ở trạng thái **detached HEAD** (không đứng trên nhánh `main`). Nếu chạy `git push origin main`, Git báo lỗi `src refspec main does not match any`. Viết lệnh `git push` đúng trong `Jenkinsfile`.",
+      "criteria": [
+        "Dùng `git push origin HEAD:main` (hoặc `HEAD:${env.BRANCH_NAME}`)."
+      ],
+      "hint1": "`HEAD` luôn trỏ vào commit vừa tạo ở local workspace.",
+      "hint2": "`git push origin HEAD:main` đẩy commit `HEAD` hiện tại lên nhánh `main` của remote.",
+      "solutionMd": "```bash\ngit add pom.xml\ngit commit -m \"ci: bump version to ${APP_VER} [ci skip]\"\ngit push origin HEAD:main\n```",
+      "explanationMd": "Đây là lỗi cực kỳ phổ biến khi viết bước Git Commit-back trong Jenkinsfile.",
+      "verifyMd": "Console log Jenkins in `To ssh://... -> main` thành công.",
+      "pitfallsMd": "Chạy `git push` không ghi `HEAD:main` dẫn đến lỗi `You are not currently on a branch`.",
+      "alternativeMd": "Bật thêm SCM behavior *Check out to specific local branch* trong cấu hình Jenkins job.",
+      "extensionMd": "Gắn thêm `git tag v${APP_VER} && git push origin v${APP_VER}` để đánh dấu release.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Cấu hình `ci-skip` ngăn Jenkins Build Lặp Vô Tận",
+      "promptMd": "Sau khi Jenkins đẩy commit `ci: bump version to 1.0.5 [ci skip]`, làm sao cấu hình Jenkins Multibranch Pipeline bỏ qua commit có chứa `[ci skip]` để không tự kích hoạt lại một build mới?",
+      "criteria": [
+        "Nêu đúng 2 bước: gắn `[ci skip]` vào commit message và cài/bật Jenkins plugin hoặc SCM Filter."
+      ],
+      "hint1": "Jenkins cần plugin `ci-skip` hoặc cấu hình *Additional Behaviours → Polling ignores commits with certain messages*.",
+      "hint2": "Regex lọc thường dùng là `(?s).*\\[ci skip\\].*`.",
+      "solutionMd": "1. Trong `Jenkinsfile`: ghi rõ `[ci skip]` vào `git commit -m \"ci: bump version to ${APP_VER} [ci skip]\"`.\n2. Trên Jenkins: cài plugin **CI Skip Plugin** (hoặc trong cấu hình Git SCM của Job thêm *Polling ignores commits with certain messages* với pattern `.*\\[ci skip\\].*`), hoặc kiểm tra ngay trong `Jenkinsfile` bằng `when { not { changelog '.*\\[ci skip\\].*' } }`.",
+      "explanationMd": "Kết hợp `[ci skip]` ở commit message và rule bỏ qua ở Jenkins đảm bảo không bao giờ xảy ra vòng lặp build vô tận tốn CPU.",
+      "verifyMd": "Sau khi commit `[ci skip]` được push lên Git, không có build số kế tiếp nào tự động chạy.",
+      "pitfallsMd": "Chỉ ghi `[ci skip]` trong commit message nhưng quên cấu hình trên Jenkins (Jenkins mặc định không tự hiểu `[ci skip]` nếu không bật plugin/when!).",
+      "alternativeMd": "Dùng `when { expression { !sh(script: 'git log -1 --pretty=%B', returnStdout: true).contains('[ci skip]') } }`.",
+      "extensionMd": "Loại trừ luôn commit từ tác giả `Jenkins Bot` bằng *Polling ignores commits from certain users*.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Bảo vệ Credentials trong `Jenkinsfile` (`withCredentials` & `sshagent`)",
+      "promptMd": "Viết đoạn `Jenkinsfile` sử dụng đồng thời `withCredentials` (lấy `nexus-ci` username/password) để đăng nhập Nexus Docker Registry bằng `--password-stdin`, và `sshagent(['app-node-ssh'])` để chạy lệnh từ xa trên `app-node` mà không làm lộ secret ra console log.",
+      "criteria": [
+        "Dùng `docker login ... --password-stdin` (không truyền `-p $PASS`).",
+        "Dùng `sshagent(['app-node-ssh'])`."
+      ],
+      "hint1": "Truyền `-p $NEXUS_PASS` trên dòng lệnh sẽ bị Docker cảnh báo bảo mật và có thể lộ trong `ps aux`.",
+      "hint2": "Dùng `echo \"$NEXUS_PASS\" | docker login ... --password-stdin`.",
+      "solutionMd": "```groovy\nwithCredentials([usernamePassword(credentialsId: 'nexus-ci', usernameVariable: 'NU', passwordVariable: 'NP')]) {\n  sh 'echo \"$NP\" | docker login 192.168.56.12:8082 -u \"$NU\" --password-stdin'\n}\nsshagent(['app-node-ssh']) {\n  sh 'ssh -o StrictHostKeyChecking=no devops@192.168.56.13 \"/opt/app/deploy.sh 192.168.56.12:8082/shop-api:${APP_VER}\"'\n}\n```",
+      "explanationMd": "Dùng dấu nháy đơn `'...'` quanh lệnh `sh` giúp Groovy không nội suy biến bí mật trực tiếp thành chuỗi lệnh trước khi chạy (giảm cảnh báo Groovy string interpolation).",
+      "verifyMd": "Console output của Jenkins tự động che giá trị mật khẩu thành `****`.",
+      "pitfallsMd": "Dùng chuỗi `\"\"\"` của Groovy với `${NP}` làm Jenkins in cảnh báo *Insecure interpolation of secrets*.",
+      "alternativeMd": "Dùng `docker.withRegistry('http://192.168.56.12:8082', 'nexus-ci')` của plugin Docker Pipeline.",
+      "extensionMd": "Thêm `docker logout 192.168.56.12:8082` ở block `post { always }`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Viết Jenkins Shared Library `vars/buildAndPushNexus.groovy`",
+      "promptMd": "Để nhiều dự án Java trong công ty dùng chung pipeline của Mini-Project 1, hãy viết hàm Shared Library `vars/buildAndPushNexus.groovy` nhận Map tham số (`nexusDocker`, `imageName`, `version`, `credId`) thực hiện build Docker image và push lên Nexus.",
+      "criteria": [
+        "Khai báo `def call(Map cfg = [:])`.",
+        "Dùng `withCredentials` và `docker build` + `docker push`."
+      ],
+      "hint1": "Shared Library đặt hàm toàn cục trong thư mục `vars/`.",
+      "hint2": "Gán `def fullImg = \"${cfg.nexusDocker}/${cfg.imageName}:${cfg.version}\"`.",
+      "solutionMd": "```groovy\n// vars/buildAndPushNexus.groovy\ndef call(Map cfg = [:]) {\n  def fullImg = \"${cfg.nexusDocker}/${cfg.imageName}:${cfg.version}\"\n  withCredentials([usernamePassword(credentialsId: cfg.credId, usernameVariable: 'NU', passwordVariable: 'NP')]) {\n    withEnv([\"FULL_IMG=${fullImg}\", \"REG=${cfg.nexusDocker}\"]) {\n      sh '''\n        echo \"$NP\" | docker login \"$REG\" -u \"$NU\" --password-stdin\n        docker build -t \"$FULL_IMG\" .\n        docker push \"$FULL_IMG\"\n      '''\n    }\n  }\n}\n```",
+      "explanationMd": "Dùng `withEnv` kết hợp single-quote `sh '''...'''` vừa giúp không lộ secret qua Groovy interpolation vừa truyền được tham số linh hoạt.",
+      "verifyMd": "Trong `Jenkinsfile` gọi `buildAndPushNexus(nexusDocker: '192.168.56.12:8082', imageName: 'shop-api', version: env.APP_VER, credId: 'nexus-ci')`.",
+      "pitfallsMd": "Quên cấu hình Shared Library trong *Manage Jenkins → System → Global Pipeline Libraries*.",
+      "alternativeMd": "Đóng gói thêm hàm `vars/deployViaSsh.groovy`.",
+      "extensionMd": "Thêm tham số `dockerfile: 'Dockerfile'` mặc định nếu dự án có nhiều Dockerfile.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Phân tách Pipeline theo Nhánh (Feature Branch vs `main`)",
+      "promptMd": "Trong `Jenkinsfile` của Mini-Project 1, developer tạo nhánh `feature/cart` và push code lên. Ta chỉ muốn Jenkins chạy `Test` và `Build JAR (verify)` trên nhánh `feature/*`, **không** tăng version, **không** push Docker image, và **không** deploy lên `app-node`. Viết điều kiện `when` chuẩn cho các stage chỉ dành cho `main`.",
+      "criteria": [
+        "Dùng `when { branch 'main' }` (hoặc `expression { env.GIT_BRANCH == 'origin/main' }`)."
+      ],
+      "hint1": "`when { branch 'main' }` hoạt động với Multibranch Pipeline.",
+      "hint2": "Nếu dùng Pipeline thường (không phải Multibranch), `BRANCH_NAME` có thể là `null`, khi đó dùng `env.GIT_BRANCH`.",
+      "solutionMd": "```groovy\nstage('Bump & Deploy') {\n  when {\n    anyOf {\n      branch 'main'\n      environment name: 'GIT_BRANCH', value: 'origin/main'\n    }\n  }\n  steps {\n    echo \"Deploying from main branch...\"\n  }\n}\n```",
+      "explanationMd": "Dùng `anyOf` giúp `Jenkinsfile` chạy chính xác trên cả Multibranch Pipeline lẫn Pipeline job đơn lẻ.",
+      "verifyMd": "Push lên nhánh `feature/cart`: Stage `Test` chạy xanh, các stage `Deploy` hiện trạng thái *Skipped due to when conditional*.",
+      "pitfallsMd": "Quên đặt `when` khiến mỗi lần dev thử nghiệm trên nhánh `feature/*` đều đè code chưa test lên `app-node`!",
+      "alternativeMd": "Trên nhánh `develop`, có thể deploy lên một server/container `staging` riêng.",
+      "extensionMd": "Thêm `junit '**/target/surefire-reports/*.xml'` trong `post { always }` để hiển thị biểu đồ test trên Jenkins UI.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Dùng Ansible chạy trực tiếp bước Deploy thay cho `deploy.sh`",
+      "promptMd": "Ngoài cách `sshagent` gọi `deploy.sh` trên `app-node`, ta có thể để Jenkins chạy `ansible-playbook -i inventory.ini deploy_app.yml -e \"app_image=$IMAGE_NAME:$APP_VER\"`. Viết playbook `deploy_app.yml` dùng `community.docker.docker_login` và `community.docker.docker_compose_v2` để triển khai lên `app-node`.",
+      "criteria": [
+        "Dùng `docker_login` với `registry_url` và `docker_compose_v2` với `pull: always`."
+      ],
+      "hint1": "Truyền biến `-e \"app_image=...\"` từ Jenkins vào Playbook.",
+      "hint2": "Dùng `environment:` trong task `docker_compose_v2` để truyền `APP_IMAGE: \"{{ app_image }}\"`.",
+      "solutionMd": "```yaml\n---\n- hosts: app\n  become: no\n  tasks:\n    - name: Login to Nexus Docker Registry\n      community.docker.docker_login:\n        registry_url: \"192.168.56.12:8082\"\n        username: \"{{ nexus_pull_user }}\"\n        password: \"{{ nexus_pull_pass }}\"\n\n    - name: Deploy application stack\n      community.docker.docker_compose_v2:\n        project_src: /opt/app\n        files: [docker-compose.app.yml]\n        pull: always\n        state: present\n      environment:\n        APP_IMAGE: \"{{ app_image }}\"\n```",
+      "explanationMd": "Dùng Ansible làm công cụ CD giúp dễ dàng mở rộng triển khai đồng loạt lên 5–10 `app-node` cùng lúc mà không cần tự viết vòng lặp SSH.",
+      "verifyMd": "`ansible-playbook --syntax-check deploy_app.yml` hợp lệ.",
+      "pitfallsMd": "Quên `pull: always` khiến nếu tag không đổi, Docker Compose dùng lại image cũ trong cache.",
+      "alternativeMd": "Dùng `deploy.sh` đơn giản nếu chỉ có 1 `app-node` và không muốn cài Ansible trên Jenkins agent.",
+      "extensionMd": "Thêm task `uri` kiểm tra `http://localhost:8080/actuator/health` ngay trong playbook với `retries: 10, delay: 3`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Xử lý Concurrent Builds & Dọn Workspace trên Jenkins",
+      "promptMd": "Khi 2 developer push code lên nhánh `main` cách nhau 10 giây, 2 build Jenkins chạy song song có thể gây xung đột khi bump version trên Git và deploy đè lên cùng 1 `app-node`. Viết cấu hình `options` trong `Jenkinsfile` để: (1) cấm chạy song song trên cùng job (`disableConcurrentBuilds()`), (2) chỉ giữ log của 15 lần build gần nhất (`buildDiscarder`), (3) đặt `timeout` 15 phút, và (4) tự dọn `cleanWs()` ở `post { always }`.",
+      "criteria": [
+        "Khai báo đúng block `options { ... }` và `post { always { cleanWs() } }`."
+      ],
+      "hint1": "Block `options` đặt ngay dưới `agent any` trong Declarative Pipeline.",
+      "hint2": "`logRotator(numToKeepStr: '15')` giúp ổ cứng `ci-node` không bị đầy do lưu log build cũ.",
+      "solutionMd": "```groovy\npipeline {\n  agent any\n  options {\n    disableConcurrentBuilds()\n    buildDiscarder(logRotator(numToKeepStr: '15', artifactNumToKeepStr: '5'))\n    timeout(time: 15, unit: 'MINUTES')\n    timestamps()\n  }\n  stages {\n    // ...\n  }\n  post {\n    always {\n      cleanWs()\n    }\n  }\n}\n```",
+      "explanationMd": "`disableConcurrentBuilds()` xếp hàng các build tuần tự để tránh race condition khi `git push` version và `docker compose up -d` lên cùng server đích.",
+      "verifyMd": "Khi có 2 build liên tiếp, build #2 tự động chờ build #1 hoàn tất rồi mới chạy.",
+      "pitfallsMd": "Dùng `cleanWs()` làm xóa mất cache `.m2/repository` nếu `.m2` nằm trong workspace (thực tế `.m2` nằm ở `/var/jenkins_home/.m2` nên không bị xóa).",
+      "alternativeMd": "Dùng `lock(resource: 'app-node-deploy')` (Lockable Resources plugin) để các stage Build vẫn chạy song song, chỉ khóa riêng stage Deploy.",
+      "extensionMd": "Gửi thông báo Slack/Email ở `post { failure { ... } }` kèm `${env.BUILD_URL}`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Tích hợp Trivy Vulnerability Scan trước khi Push Docker Image lên Nexus",
+      "promptMd": "Để nâng cấp bảo mật (DevSecOps / Shift-Left Security) cho Mini-Project 1, hãy viết một `stage('Security Scan')` chèn giữa bước `docker build` và `docker push`, dùng container `aquasec/trivy` quét image vừa build và chặn pipeline (`--exit-code 1`) nếu phát hiện lỗ hổng mức `CRITICAL` đã có bản vá (`--ignore-unfixed`).",
+      "criteria": [
+        "Dùng `aquasec/trivy image --exit-code 1 --severity CRITICAL --ignore-unfixed`.",
+        "Mount `/var/run/docker.sock` để Trivy quét được image vừa build trên local."
+      ],
+      "hint1": "Thêm `--ignore-unfixed` để tránh fail oan vì các lỗ hổng OS chưa có bản vá từ nhà cung cấp.",
+      "hint2": "Mount volume cache `/root/.cache/` để Trivy không phải tải lại database CVE 50MB mỗi lần build.",
+      "solutionMd": "```groovy\nstage('Security Scan') {\n  steps {\n    sh '''\n      docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \\\n        -v trivy-cache:/root/.cache/ \\\n        aquasec/trivy:0.55.2 image \\\n        --exit-code 1 --severity CRITICAL --ignore-unfixed \\\n        \"$IMAGE_NAME:$APP_VER\"\n    '''\n  }\n}\n```",
+      "explanationMd": "Quét lỗ hổng trước khi `docker push` đảm bảo chỉ các image an toàn mới được lưu lên Nexus và triển khai lên `app-node`.",
+      "verifyMd": "Chạy thử quét `alpine:3.20` bằng lệnh trên trả về exit code `0`.",
+      "pitfallsMd": "Quên mount `/var/run/docker.sock` khiến Trivy không tìm thấy image vừa build ở local daemon.",
+      "alternativeMd": "Đặt `--exit-code 0` ở giai đoạn đầu áp dụng để ghi nhận báo cáo mà chưa chặn team dev, sau 2 tuần mới bật `--exit-code 1`.",
+      "extensionMd": "Xuất báo cáo dạng HTML/SARIF và lưu bằng `archiveArtifacts` trên Jenkins.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Stage `Bump Version` trong Jenkins làm `git push` báo `rejected - non-fast-forward`",
+      "promptMd": "Khi Jenkins chạy `git push origin HEAD:main` ở cuối pipeline, thỉnh thoảng gặp lỗi:\n`! [rejected] HEAD -> main (non-fast-forward)`\n`error: failed to push some refs to '...'`\nGiải thích vì sao lỗi này xảy ra và cách khắc phục trong `Jenkinsfile`.",
+      "criteria": [
+        "Giải thích do có một commit mới hơn đã được push lên `main` trong lúc pipeline đang chạy build/test.",
+        "Nêu giải pháp `disableConcurrentBuilds()` + `git pull --rebase origin main` trước khi `git push`."
+      ],
+      "hint1": "Quá trình `mvn test` + `docker build` mất 2–3 phút; trong lúc đó developer khác có thể đã merge PR lên `main`!",
+      "hint2": "Chạy `git pull --rebase origin main` ngay trước `git push origin HEAD:main`.",
+      "solutionMd": "**Nguyên nhân:** Trong thời gian Jenkins chạy test và build Docker, một commit mới hơn đã được đẩy lên nhánh `main` trên Git server, khiến nhánh local của Jenkins bị tụt lại phía sau và bị Git từ chối push (`non-fast-forward`).\n\n**Cách khắc phục:**\n1. Thêm `disableConcurrentBuilds()` vào `options` của `Jenkinsfile`.\n2. Trước khi `git push`, đồng bộ lại commit mới nhất bằng rebase:\n```bash\ngit pull --rebase origin main\ngit push origin HEAD:main\n```",
+      "explanationMd": "Hiểu cơ chế `non-fast-forward` của Git (M04) giúp xử lý mượt mà bước commit-back trong CI/CD (M10).",
+      "verifyMd": "Pipeline không còn lỗi `rejected (non-fast-forward)` khi có commit xen giữa.",
+      "pitfallsMd": "Dùng `git push --force` trên nhánh `main` làm mất commit vừa merge của developer!",
+      "alternativeMd": "Thay vì sửa file `pom.xml` commit ngược lại `main`, dùng `git tag` hoặc lưu version vào metadata build.",
+      "extensionMd": "Chuyển bước `Bump Version` sang chạy trước hoặc giữ `git pull --rebase` ngay sát lúc push.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Smoke Test trên `app-node` luôn báo lỗi dù container app chạy bình thường",
+      "promptMd": "Trong `deploy.sh` trên `app-node`, ngay sau `docker compose up -d`, script chạy `curl -sf http://localhost:8080/actuator/health` 1 lần duy nhất và luôn trả về `curl: (7) Failed to connect` (hoặc `52 Empty reply from server`), khiến script rollback nhầm dù thực tế 8 giây sau Spring Boot khởi động xong! Sửa lỗi này thế nào?",
+      "criteria": [
+        "Giải thích thời gian khởi động của Spring Boot / JVM (~10–25s).",
+        "Dùng vòng lặp retry có `sleep` (hoặc `docker compose up -d --wait`)."
+      ],
+      "hint1": "`docker compose up -d` trả về ngay khi container vừa start process `java -jar`, không đợi Tomcat mở port 8080!",
+      "hint2": "Dùng vòng lặp `for i in $(seq 1 20); do ... sleep 3; done` (chờ tối đa 60s) hoặc định nghĩa `healthcheck` trong Compose + `docker compose up -d --wait`.",
+      "solutionMd": "**Nguyên nhân:** Spring Boot cần 10–25 giây để khởi tạo Spring Context và kết nối PostgreSQL trước khi lắng nghe cổng `8080`. Gọi `curl` ngay lập tức chỉ 1 lần chắc chắn bị `Connection refused` và kích hoạt rollback oan.\n\n**Cách sửa:**\n- Dùng vòng lặp retry (ví dụ tối đa 20 lần × 3 giây = 60 giây) trong `deploy.sh`, hoặc thêm `healthcheck` cho service `app` trong `docker-compose.app.yml` rồi dùng `docker compose up -d --wait --wait-timeout 60`.",
+      "explanationMd": "Retry polling hoặc `--wait` là bắt buộc khi kiểm tra sức khỏe các ứng dụng khởi động chậm như JVM/Spring Boot.",
+      "verifyMd": "Chờ ~12 giây sau `up -d`, `curl` trả về HTTP 200 `{\"status\":\"UP\"}` và `.last_good_image` được lưu lại.",
+      "pitfallsMd": "Đặt `sleep 60` cố định làm mọi lần deploy đều phải chờ đủ 60s dù app đã lên ở giây thứ 10.",
+      "alternativeMd": "Dùng `curl --retry 15 --retry-delay 3 --retry-connrefused -sf http://localhost:8080/actuator/health`.",
+      "extensionMd": "Kiểm tra logs container `docker compose logs --tail=50 app` tự động in ra nếu sau 60s vẫn fail để dễ debug trên Jenkins console.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Nghiệm thu Mini-Project 1 — Mất điện `nexus-node`, có làm sập `app-node` đang chạy không?",
+      "promptMd": "Trong buổi nghiệm thu Mini-Project 1, giảng viên hỏi: \"Nếu bây giờ tắt nguồn `nexus-node` (`192.168.56.12`), ứng dụng đang chạy trên `app-node` (`192.168.56.13`) có bị sập theo không? Điều gì bị ảnh hưởng và làm sao giảm thiểu rủi ro này?\"",
+      "criteria": [
+        "Khẳng định `app-node` vẫn chạy bình thường (vì image đã pull về local).",
+        "Chỉ ra thứ bị ảnh hưởng là pipeline CI/CD mới và khả năng scale/pull image mới trên máy khác; nêu giải pháp backup Nexus."
+      ],
+      "hint1": "Docker trên `app-node` đã cache image ở `/var/lib/docker`, không phụ thuộc kết nối liên tục tới Nexus khi runtime.",
+      "hint2": "Chỉ khi chạy pipeline build mới hoặc cần kéo một tag image chưa có trên `app-node` mới cần Nexus.",
+      "solutionMd": "- **Runtime trên `app-node`:** **KHÔNG bị sập** vì Docker image đã được tải về ổ đĩa cục bộ của `app-node` và container đang chạy độc lập.\n- **Phần bị ảnh hưởng:** Pipeline Jenkins mới trên `ci-node` sẽ fail ở bước `mvn deploy` / `docker push`; đồng thời nếu `app-node` chết ổ cứng cần dựng máy mới sẽ không pull được image về.\n- **Cách giảm thiểu rủi ro:** Thiết lập **Scheduled Task Backup** trên Nexus (sao lưu `/opt/nexus-data/blobs` và DB export sang NAS/S3 mỗi đêm), hoặc dùng Docker image cache cục bộ.",
+      "explanationMd": "Hiểu rõ Blast Radius và điểm phụ thuộc giữa Build-time (CI/Nexus) và Run-time (App Server) giúp thiết kế hệ thống chịu lỗi tốt hơn.",
+      "verifyMd": "Tắt container Nexus thử nghiệm trong khi stack Compose `app` + `postgres` vẫn chạy bình thường.",
+      "pitfallsMd": "Nhầm tưởng container trên `app-node` đọc trực tiếp file từ Nexus qua mạng trong lúc chạy.",
+      "alternativeMd": "Ở quy mô lớn, dùng Nexus HA (Pro) hoặc chuyển lên Cloud Managed Registry như AWS ECR (đã học ở M11).",
+      "extensionMd": "Viết script backup thư mục `/opt/nexus-data` thành `.tar.gz` bằng `cron`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project 1 (Nghiệm thu cuối): Chấm điểm & Tạo Script Kiểm thử Tổng thể MP1",
+      "promptMd": "Viết một script Bash tổng hợp `acceptance_mp1.sh` mô phỏng nghiệm thu các thành phần cốt lõi của Mini-Project 1 trên Docker local: (1) kiểm tra đủ file từ cả 3 ngày (`Vagrantfile`, `site.yml`, `pom.xml`, `Dockerfile`, `docker-compose.app.yml`, `Jenkinsfile`, `deploy.sh`), (2) kiểm tra cú pháp `bash -n deploy.sh`, (3) chạy test `docker compose -f docker-compose.app.yml up -d postgres` và xác nhận `postgres` đạt trạng thái `healthy`, rồi dọn sạch bằng `down -v`. Chạy kiểm chứng thật!",
+      "criteria": [
+        "Kiểm tra đủ bộ file Mini-Project 1.",
+        "Xác nhận `postgres` container đạt `healthy` và dọn sạch."
+      ],
+      "hint1": "Dùng `docker compose ps --format json` hoặc đợi vòng lặp kiểm tra `(healthy)`.",
+      "hint2": "Dùng `trap cleanup EXIT` để luôn dọn stack dù pass hay fail.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nfor f in Vagrantfile site.yml pom.xml Dockerfile docker-compose.app.yml Jenkinsfile deploy.sh; do\n  test -f \"$f\" || { echo \"MISSING: $f\"; exit 1; }\ndone\nbash -n deploy.sh\n\nexport DB_PASS=mp1_test_pass\nexport APP_IMAGE=nginx:alpine\ndocker compose -f docker-compose.app.yml config >/dev/null\ndocker compose -f docker-compose.app.yml up -d postgres\n\nfor i in $(seq 1 15); do\n  STATUS=$(docker inspect --format='{{.State.Health.Status}}' $(docker compose -f docker-compose.app.yml ps -q postgres))\n  if [ \"$STATUS\" = \"healthy\" ]; then\n    echo \"POSTGRES HEALTHY!\"\n    docker compose -f docker-compose.app.yml down -v\n    echo \"MINI-PROJECT 1 ACCEPTANCE PASSED!\"\n    exit 0\n  fi\n  sleep 2\ndone\n\ndocker compose -f docker-compose.app.yml down -v\nexit 1\n```",
+      "explanationMd": "Script nghiệm thu tự động kiểm chứng cấu trúc toàn bộ dự án và xác nhận tầng dữ liệu Compose chạy thật thành công.",
+      "verifyMd": "Đã kiểm chứng logic Docker Compose PostgreSQL `healthy` & `down -v` trên Docker Engine local.",
+      "pitfallsMd": "Quên `down -v` làm sót volume `pg_data` chiếm dung lượng sau khi test.",
+      "alternativeMd": "Chạy thêm bước `mvn test` trong container `maven:3.9.9-eclipse-temurin-21` nếu có source code Java đi kèm.",
+      "extensionMd": "Bổ sung xuất báo cáo điểm Rubric ra file `mp1-report.txt`.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao một pipeline CI/CD tốt luôn phải có bước **Smoke Test + Auto-Rollback** ở cuối thay vì chỉ `docker compose up -d` rồi báo thành công?",
+      "suggestedAnswerMd": "`docker compose up -d` chỉ có nghĩa là Docker đã tạo xong container, hoàn toàn không đảm bảo ứng dụng bên trong khởi động thành công (có thể sai biến môi trường DB, thiếu migration, crash sau 5 giây). Smoke test xác nhận app phục vụ được traffic thật, và Auto-Rollback giữ dịch vụ luôn sống nếu bản mới bị lỗi."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi chuyển từ Mini-Project 1 (On-Prem Multi-VM) sang Mini-Project 2 (Cloud-Native AWS + EKS + Terraform), những thành phần nào thay đổi và tư duy nào giữ nguyên?",
+      "suggestedAnswerMd": "Công cụ hạ tầng đổi từ **Vagrant/Ansible** sang **Terraform/EKS/Helm**, registry đổi từ **Nexus** sang **ECR**; nhưng tư duy cốt lõi (Everything as Code, Immutable Artifacts, Least Privilege, Automated Testing, CI/CD Gate, Healthcheck & Rollback) vẫn giữ nguyên 100%."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tại sao việc đặt `disableConcurrentBuilds()` hoặc `lock` trong `Jenkinsfile` quan trọng đối với pipeline có Dynamic Versioning + Deploy?",
+      "suggestedAnswerMd": "Nếu 2 build chạy song song trên nhánh `main`, build trước có thể đẩy version cũ lên server sau khi build mới vừa deploy xong, hoặc gây xung đột `non-fast-forward` khi commit version về Git."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Vì sao khi Jenkins chạy ở trạng thái detached HEAD, lệnh `git push origin main` bị lỗi và phải đổi thành lệnh nào?",
+      "payload": {
+        "options": [
+          "git push --force main",
+          "git push origin HEAD:main",
+          "git push origin detached:main",
+          "git commit --push"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`HEAD:main` đẩy commit `HEAD` hiện tại ở workspace lên nhánh `main` của remote.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Mục đích của chuỗi `[ci skip]` trong commit message do Jenkins tự động tạo ở bước Bump Version là gì?",
+      "payload": {
+        "options": [
+          "Bỏ qua bước chạy Unit Test",
+          "Ngăn Git Webhook kích hoạt một vòng lặp build mới vô tận trên Jenkins",
+          "Bỏ qua bước Docker login",
+          "Tự động merge Pull Request"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Kết hợp `[ci skip]` với cấu hình SCM trên Jenkins để Jenkins bỏ qua commit tăng version của chính nó.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Nếu tắt `nexus-node` (`192.168.56.12`), các container ứng dụng đang chạy ổn định trên `app-node` (`192.168.56.13`) sẽ lập tức bị sập theo.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Container trên `app-node` chạy từ image đã pull về ổ đĩa local; tắt Nexus chỉ làm gián đoạn các lần build/deploy mới cần push/pull image.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Directive nào trong block `options` của Declarative `Jenkinsfile` ngăn không cho 2 lượt build của cùng một job chạy song song gây đè lẫn nhau?",
+      "payload": {
+        "options": [
+          "singleBuildOnly()",
+          "disableConcurrentBuilds()",
+          "sequentialBuilds(true)",
+          "noParallel()"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`disableConcurrentBuilds()` buộc các build xếp hàng chạy tuần tự.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Cách truyền mật khẩu an toàn nhất cho lệnh `docker login` trong `Jenkinsfile` với `withCredentials` là gì?",
+      "payload": {
+        "options": [
+          "docker login -u $NU -p $NP $REG",
+          "echo \"$NP\" | docker login \"$REG\" -u \"$NU\" --password-stdin",
+          "Ghi thẳng mật khẩu vào `Dockerfile`",
+          "Không cần login"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Dùng `--password-stdin` đọc từ pipe tránh lộ mật khẩu trong process list và warning của Docker.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Trong `deploy.sh`, Smoke Test ngay sau `docker compose up -d` bị lỗi `Connection refused` và rollback nhầm dù app Spring Boot chỉ cần 15s để khởi động. Cách sửa đúng là gì?",
+      "payload": {
+        "options": [
+          "Bỏ luôn Smoke Test",
+          "Dùng vòng lặp retry có `sleep` (hoặc `docker compose up -d --wait`) để đợi app boot xong",
+          "Đổi port 8080 sang 80",
+          "Tăng RAM cho `nexus-node`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`docker compose up -d` chỉ tạo container, cần poll `/actuator/health` với retry + timeout hợp lý.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `Jenkinsfile`, vì sao nên dùng `cleanWs()` ở block `post { always { ... } }`?",
+      "payload": {
+        "options": [
+          "Để xóa hết các container trên `app-node`",
+          "Để xóa mã nguồn và file tạm trên workspace Jenkins sau mỗi lần build, tránh đầy ổ cứng và lộ file nhạy cảm",
+          "Để xóa lịch sử Git",
+          "Để xóa các image trên Nexus"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`cleanWs()` giúp giữ workspace sạch sẽ sau cả build thành công lẫn thất bại.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những yếu tố nào giúp Jenkinsfile của Mini-Project 1 chỉ đẩy artifact và deploy khi code ở nhánh `main`?",
+      "payload": {
+        "options": [
+          "Dùng `when { branch 'main' }` trên các stage Deploy/Push",
+          "Vẫn cho stage `Test` chạy trên tất cả các nhánh (`feature/*`, `PR`) để phát hiện lỗi sớm",
+          "Xóa hết các nhánh phụ trên Git",
+          "Dùng Multibranch Pipeline"
+        ],
+        "correctIndices": [0, 1, 3]
+      },
+      "explanationMd": "Nhánh `feature/*` vẫn phải chạy Test (Shift-left), chỉ bỏ qua các stage Push/Deploy Production.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trong `Jenkinsfile`, để tự động xóa các log build cũ và chỉ giữ lại 15 bản gần nhất trong block `options`, ta dùng `buildDiscarder(______(numToKeepStr: '15'))`.",
+      "payload": {
+        "acceptedAnswers": ["logRotator"]
+      },
+      "explanationMd": "`logRotator(numToKeepStr: '15')` tránh phình dung lượng `/var/jenkins_home/jobs/`.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi quét bảo mật Docker image bằng `trivy image` trong Jenkins, cờ `--ignore-unfixed` có tác dụng gì?",
+      "payload": {
+        "options": [
+          "Bỏ qua tất cả các lỗi CRITICAL",
+          "Chỉ báo cáo/fail đối với các lỗ hổng bảo mật đã có bản vá (fixed version), tránh kẹt pipeline vì lỗi chưa có bản sửa",
+          "Bỏ qua việc kiểm tra OS package",
+          "Tự động sửa code Java"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`--ignore-unfixed` giúp đội ngũ tập trung vá các lỗ hổng thực sự có thể nâng cấp/khắc phục được.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Jenkins đẩy commit Bump Version lên `main` bị lỗi `rejected (non-fast-forward)` do có người khác vừa push commit lên `main` trong lúc build. Lệnh nào xử lý an toàn trước khi push lại?",
+      "payload": {
+        "options": [
+          "git push --force origin HEAD:main",
+          "git pull --rebase origin main && git push origin HEAD:main",
+          "git reset --hard",
+          "git stash"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`git pull --rebase origin main` cập nhật commit mới nhất của đồng nghiệp rồi mới đẩy commit bump version lên trên.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `deploy.sh` có cơ chế Auto-Rollback, thời điểm nào mới được phép ghi tên `NEW_IMAGE` vào file `.last_good_image`?",
+      "payload": {
+        "options": [
+          "Ngay trước khi chạy `docker compose pull`",
+          "Ngay sau `docker compose up -d`",
+          "Chỉ sau khi Smoke Test (`/actuator/health`) trả về thành công",
+          "Ở đầu Jenkinsfile"
+        ],
+        "correctIndex": 2
+      },
+      "explanationMd": "Nếu ghi trước Smoke Test, khi bản mới lỗi file `.last_good_image` sẽ bị ghi đè thành chính bản lỗi!",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự các stage trong `Jenkinsfile` chuẩn của Mini-Project 1:",
+      "payload": {
+        "items": [
+          "Deploy sang app-node & chạy Smoke Test",
+          "Chạy Unit Test (`mvn test`)",
+          "Build JAR (`mvn deploy`) & Build/Push Docker Image lên Nexus",
+          "Tăng Dynamic Version & Commit-back (`[ci skip]`)"
+        ],
+        "correctOrder": [
+          "Chạy Unit Test (`mvn test`)",
+          "Tăng Dynamic Version & Commit-back (`[ci skip]`)",
+          "Build JAR (`mvn deploy`) & Build/Push Docker Image lên Nexus",
+          "Deploy sang app-node & chạy Smoke Test"
+        ]
+      },
+      "explanationMd": "Test (fail fast) → Bump Version → Build & Push Nexus → Deploy & Smoke Test.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi thành phần trong Phần 3 Mini-Project 1 với chức năng của nó:",
+      "payload": {
+        "pairs": {
+          "sshagent": "Nạp SSH private key cho Jenkins deploy sang app-node",
+          "[ci skip]": "Ngăn Jenkins tự trigger build lặp khi commit version",
+          "Trivy": "Quét lỗ hổng bảo mật CVE trong Docker image",
+          ".last_good_image": "Lưu tag ổn định gần nhất để tự động rollback khi lỗi"
+        }
+      },
+      "explanationMd": "4 yếu tố hoàn thiện pipeline CI/CD an toàn của Mini-Project 1.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Tại sao nên chạy stage `Unit Test` TRƯỚC stage `Build & Push Docker Image` trong Jenkinsfile?",
+      "payload": {
+        "options": [
+          "Để áp dụng nguyên tắc **Fail Fast**: nếu code lỗi logic thì dừng ngay trong vài giây, không tốn thời gian build/push image rác lên Nexus",
+          "Vì Docker không chạy được nếu chưa test",
+          "Vì Maven bắt buộc thứ tự này",
+          "Để tăng số lượng build trên Jenkins"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Fail Fast giúp tiết kiệm tài nguyên CI và dung lượng lưu trữ Nexus.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Lệnh Git push từ Jenkins detached HEAD lên nhánh `main`?",
+      "backMd": "`git push origin HEAD:main` (nếu có commit mới xen giữa thì `git pull --rebase origin main` trước)."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "3 cấu hình nên có trong `options` của `Jenkinsfile`?",
+      "backMd": "`disableConcurrentBuilds()`, `buildDiscarder(logRotator(numToKeepStr: '15'))`, `timeout(time: 15, unit: 'MINUTES')`."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Nguyên tắc lưu `.last_good_image` để Auto-Rollback hoạt động đúng?",
+      "backMd": "Chỉ ghi đè `.last_good_image` **SAU KHI** Smoke Test (`/actuator/health`) trả về thành công."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Cờ Trivy dùng trong CI để chặn lỗi CRITICAL có bản vá?",
+      "backMd": "`trivy image --exit-code 1 --severity CRITICAL --ignore-unfixed <image>`."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Hai lớp bảo vệ tránh build lặp vô tận khi Jenkins commit version?",
+      "backMd": "1. Thêm `[ci skip]` vào commit message.\n2. Bật plugin/SCM filter (hoặc `when { not { changelog '.*\\[ci skip\\].*' } }`) trên Jenkins."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Hãy trình bày kiến trúc và luồng hoạt động chi tiết của Mini-Project 1 (On-Prem CI/CD Pipeline) mà bạn đã xây dựng.",
+      "answerMd": "Hệ thống gồm 3 node dựng bằng Vagrant & cấu hình bằng Ansible (`ci-node`, `nexus-node`, `app-node`). Khi dev push code lên nhánh `main`, Webhook kích hoạt Jenkins Pipeline: (1) chạy Unit Test (`Fail Fast`), (2) tăng Dynamic Version, (3) `mvn deploy` đẩy JAR lên Nexus `:8081` & build multi-stage Docker image, quét Trivy và push lên Nexus Docker Repo `:8082`, (4) commit version ngược lại Git với `[ci skip]` bằng `HEAD:main`, (5) dùng `sshagent` gọi `deploy.sh` trên `app-node` chạy `docker compose up -d` cùng PostgreSQL, kiểm tra Smoke Test với retry và tự rollback về `.last_good_image` nếu thất bại."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi Jenkins tự động commit version lên Git rồi push bị lỗi `non-fast-forward` hoặc kích hoạt vòng lặp build, bạn xử lý thế nào?",
+      "answerMd": "- Chống vòng lặp: thêm `[ci skip]` vào commit message và bật rule bỏ qua commit chứa `[ci skip]` trên Jenkins SCM/when.\n- Chống `non-fast-forward`: bật `disableConcurrentBuilds()` và chạy `git pull --rebase origin main` trước `git push origin HEAD:main`."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Làm thế nào bạn kiểm thử chắc chắn cơ chế Auto-Rollback trong `deploy.sh` hoạt động đúng trước khi đưa vào sử dụng?",
+      "answerMd": "Tôi chạy thử deploy bản v1 ổn định để lưu `.last_good_image`, sau đó cố tình build một bản v2 có endpoint `/actuator/health` trả lỗi 500 (hoặc sai port), chạy `deploy.sh` với v2 và xác nhận: sau khi hết số lần retry Smoke Test, script tự động `docker compose up -d` lại với v1 từ `.last_good_image` và trả exit code `1` để báo đỏ trên Jenkins."
+    }
+  ],
+  "resources": [
+    {
+      "title": "08 - Jenkins Handout & Checklist (Pipeline, Shared Lib, Dynamic Versioning)",
+      "sourcePath": "NEW handouts + checklists/08 - Jenkins Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "DevOps_Introduction_Gradle_Jenkins.pdf (Slides 25–47)",
+      "sourcePath": "Lesson 9. Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf",
+      "resourceType": "slides"
+    }
+  ]
+}

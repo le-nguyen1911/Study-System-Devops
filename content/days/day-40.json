@@ -1,0 +1,587 @@
+{
+  "dayNumber": 40,
+  "moduleCode": "M11",
+  "title": "Cloud & IaaS Basics, AWS IAM, VPC, Subnets & Security Groups",
+  "type": "learn",
+  "week": 6,
+  "durationMinutes": 270,
+  "objectives": [
+    "Phân biệt rõ On-Premises, IaaS, PaaS, SaaS và Serverless theo mô hình trách nhiệm chia sẻ (Shared Responsibility)",
+    "Triển khai ứng dụng Java (.jar) lên Cloud VM (DigitalOcean Droplet / EC2) với Linux user riêng (least privilege) và Cloud Firewall",
+    "Thiết kế phân quyền AWS IAM (Users, Groups, Policies JSON, Roles) và bảo vệ Root Account",
+    "Thiết kế kiến trúc mạng AWS VPC gồm CIDR, Public/Private Subnets, Internet Gateway, NAT Gateway, Route Table, NACL và Security Group"
+  ],
+  "prerequisites": [
+    "Linux users, permissions, systemd và SSH (M02)",
+    "Đóng gói ứng dụng `.jar` bằng Maven/Gradle (M09)"
+  ],
+  "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud Lab (theo ASSUMPTIONS.md):**\n> - **DigitalOcean Droplet** tối thiểu ~$4–6/tháng (~$0.006–0.009/giờ). Nhớ **Destroy Droplet** sau khi học xong.\n> - **AWS Free Tier** (12 tháng đầu): `t2.micro` / `t3.micro` miễn phí 750 giờ/tháng; VPC, Subnets, Route Table, Internet Gateway, Security Group, IAM **miễn phí**.\n> - **Dịch vụ tính phí ngay trên AWS:** **NAT Gateway** (~$0.045/giờ ≈ $32/tháng nếu quên xóa!) và **Elastic IP** không gắn vào EC2 đang chạy (~$0.005/giờ).\n> - **Khuyến nghị:** Dùng **LocalStack** hoặc AWS Free Tier và luôn chạy bước dọn tài nguyên ở cuối Lab.",
+  "theoryMd": "## 1. Cloud Computing & Các mô hình dịch vụ (`05 - Cloud & IaaS Basics`)\n\nTrước khi có Cloud, doanh nghiệp phải tự mua server vật lý, thuê chỗ đặt (datacenter), lo điện, làm mát, mạng, phần cứng (**On-Premises**). Cloud Computing cho phép thuê tài nguyên tính toán qua Internet theo nhu cầu (**pay-as-you-go**).\n\n| Mô hình | Bạn quản lý | Nhà cung cấp quản lý | Ví dụ thực tế |\n|---|---|---|---|\n| **On-Premises** | Toàn bộ (Phần cứng → App/Data) | Không có | Tự dựng server tại văn phòng |\n| **IaaS** (Infrastructure as a Service) | OS, Middleware, Runtime, App, Data | Phần cứng, Ảo hóa, Mạng vật lý, Storage | AWS EC2, DigitalOcean Droplet, Linode |\n| **PaaS** (Platform as a Service) | App, Data | Phần cứng → OS, Runtime | Heroku, AWS Elastic Beanstalk, Cloud Run |\n| **SaaS** (Software as a Service) | Chỉ sử dụng & cấu hình user | Toàn bộ hệ thống | Gmail, GitHub, Jira, Slack |\n| **Serverless (FaaS)** | Code hàm & Event trigger | Toàn bộ server & auto-scaling | AWS Lambda, Cloudflare Workers |\n\n### Triển khai thực tế trên IaaS VM (DigitalOcean Droplet)\n1. Tạo Droplet Ubuntu với **SSH Key** (tắt password login).\n2. Cấu hình **Cloud Firewall**: chỉ mở port cần thiết (ví dụ `22` cho SSH từ IP của bạn, `7071` hoặc `8080` cho ứng dụng).\n3. **Principle of Least Privilege (Nguyên tắc đặc quyền tối thiểu):** Không chạy app bằng `root`! Tạo user riêng (ví dụ `appuser`) không có quyền `sudo`, sở hữu thư mục ứng dụng, chạy `.jar` dưới quyền user đó (tốt nhất qua `systemd`).\n\n---\n\n## 2. AWS Global Infrastructure (`09 - AWS Handout`)\n\n- **Region** (ví dụ `ap-southeast-1` Singapore, `us-east-1` N. Virginia): cụm datacenter độc lập theo khu vực địa lý.\n- **Availability Zone (AZ):** mỗi Region có nhiều AZ (ví dụ `ap-southeast-1a`, `1b`, `1c`) cách ly về điện/mạng để đảm bảo **High Availability (HA)**.\n- **Edge Location:** điểm CDN (CloudFront) giúp cache nội dung gần người dùng.\n\n---\n\n## 3. AWS IAM (Identity and Access Management)\n\n- **Root User:** Tài khoản tạo ra đầu tiên, có toàn quyền. **Quy tắc vàng:** Bật MFA cho Root, không dùng Root cho công việc hằng ngày hay tạo Access Key cho Root.\n- **IAM User:** Đại diện cho người dùng hoặc ứng dụng cụ thể (đăng nhập Console hoặc dùng Access Key/Secret Key cho CLI/SDK).\n- **IAM Group:** Nhóm các User để gán Policy tập trung (ví dụ nhóm `DevOps`, `Developers`, `ReadOnly`).\n- **IAM Policy:** Tài liệu JSON quy định quyền (`Allow`/`Deny`) trên `Action` và `Resource`.\n- **IAM Role:** Danh tính tạm thời gắn cho dịch vụ AWS (ví dụ EC2 Role để EC2 đọc S3/ECR mà **không cần lưu cứng Access Key** trên server).\n\n```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Action\": [\"s3:GetObject\", \"s3:ListBucket\"],\n      \"Resource\": [\"arn:aws:s3:::my-artifacts-bucket\", \"arn:aws:s3:::my-artifacts-bucket/*\"]\n    }\n  ]\n}\n```\n\n---\n\n## 4. AWS VPC Networking\n\n```mermaid\nflowchart TB\n  Internet((Internet)) --> IGW[Internet Gateway]\n  subgraph VPC[\"VPC 10.0.0.0/16\"]\n    IGW --> PubRT[Public Route Table: 0.0.0.0/0 -> IGW]\n    PubRT --> PubSub[\"Public Subnet 10.0.1.0/24\"]\n    PubSub --> NAT[NAT Gateway]\n    PubSub --> Bastion[Bastion / ALB]\n    NAT --> PrivRT[Private Route Table: 0.0.0.0/0 -> NAT]\n    PrivRT --> PrivSub[\"Private Subnet 10.0.2.0/24\"]\n    PrivSub --> AppDB[App / Database EC2]\n  end\n```\n\n- **VPC (Virtual Private Cloud):** Mạng ảo cô lập trong một Region (ví dụ CIDR `10.0.0.0/16` = 65,536 IP).\n- **Subnet:** Chia nhỏ VPC theo từng AZ (`10.0.1.0/24` = 256 IP, AWS giữ 5 IP đầu/cuối nên dùng được 251 IP).\n  - **Public Subnet:** Route `0.0.0.0/0` trỏ ra **Internet Gateway (IGW)**.\n  - **Private Subnet:** Không có route trực tiếp ra IGW; muốn tải gói cập nhật ra ngoài phải đi qua **NAT Gateway** đặt ở Public Subnet.\n- **Security Group (SG) vs Network ACL (NACL):**\n\n| Tiêu chí | Security Group (SG) | Network ACL (NACL) |\n|---|---|---|\n| Phạm vi áp dụng | Cấp **Instance / ENI** | Cấp **Subnet** |\n| Trạng thái | **Stateful** (cho Inbound thì tự cho Outbound phản hồi) | **Stateless** (phải mở cả Inbound và Outbound, kể cả ephemeral ports `1024-65535`) |\n| Loại rule | Chỉ có **Allow** | Có cả **Allow** và **Deny** (xét theo số thứ tự Rule nhỏ → lớn) |",
+  "walkthroughMd": "## Demo từng bước: Chuẩn bị User Least-Privilege & Deploy `.jar` trên IaaS VM\n\n### Bước 1: Tạo user riêng không có quyền sudo cho ứng dụng\n```bash\n# SSH vào Droplet/EC2 bằng root hoặc ubuntu\nadduser --disabled-password --gecos \"\" javaapp\nmkdir -p /opt/javaapp\nchown -R javaapp:javaapp /opt/javaapp\n```\n\n### Bước 2: Copy artifact `.jar` lên server và kiểm tra Java\n```bash\n# Từ máy local\nscp -i ~/.ssh/id_ed25519 target/my-app-1.0.0.jar ubuntu@<PUBLIC_IP>:/tmp/\n\n# Trên server: di chuyển vào thư mục app và đổi chủ sở hữu\nmv /tmp/my-app-1.0.0.jar /opt/javaapp/\nchown javaapp:javaapp /opt/javaapp/my-app-1.0.0.jar\n```\n\n### Bước 3: Chạy ứng dụng dưới quyền `javaapp` (tách biệt khỏi `root`)\n```bash\nsu - javaapp -c \"nohup java -jar /opt/javaapp/my-app-1.0.0.jar --server.port=7071 > /opt/javaapp/app.log 2>&1 &\"\nss -tlnp | grep 7071\n# Kỳ vọng: LISTEN ... *:7071\n```",
+  "summaryMd": "- **IaaS vs PaaS vs SaaS:** IaaS cho quyền kiểm soát OS/mạng nhưng bạn tự lo bảo mật OS, firewall, user.\n- **Least Privilege trên Cloud VM:** Luôn tạo user riêng không có `sudo` để chạy dịch vụ thay vì `root`, và giới hạn port qua Cloud Firewall / Security Group.\n- **AWS IAM:** Dùng IAM Users + Groups + Policies + Roles; bật MFA cho Root và không dùng Root hàng ngày.\n- **AWS VPC:** Public Subnet đi ra Internet qua IGW; Private Subnet đi ra ngoài (chỉ outbound) qua NAT Gateway; Security Group là Stateful (chỉ Allow), NACL là Stateless (Allow + Deny).",
+  "nextDayNoteMd": "Ngày mai (Ngày 41), chúng ta sẽ kết nối **Jenkins CI/CD** để tự động build Docker image, đẩy lên **AWS ECR** và triển khai lên **EC2** qua SSH Agent & Docker Compose.",
+  "lab": {
+    "title": "Lab M11-01: Thiết kế IAM Policy + Mô phỏng VPC Architecture & Hardening IaaS Server",
+    "requirementsMd": "1. Viết file `iam-devops-policy.json` cho phép đọc/ghi S3 bucket `devops-artifacts-lab` và mô tả/chạy EC2 chỉ trong region `ap-southeast-1`.\n2. Thiết kế bảng quy hoạch CIDR cho 1 VPC `/16` gồm 2 Public Subnets và 2 Private Subnets trải trên 2 AZ.\n3. Trên container Ubuntu local, tạo user `appuser` không có `sudo`, thiết lập quyền thư mục `/opt/app`, kiểm tra user không thể chạy `sudo ls /root`.",
+    "verifyMd": "- `jq . iam-devops-policy.json` không báo lỗi cú pháp JSON.\n- Trên Ubuntu container: `id appuser` thành công, `su - appuser -c 'sudo -n true'` trả về lỗi không có quyền sudo.",
+    "solutionMd": "### Bước 1: Tạo `iam-devops-policy.json`\n```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Sid\": \"S3ArtifactAccess\",\n      \"Effect\": \"Allow\",\n      \"Action\": [\"s3:GetObject\", \"s3:PutObject\", \"s3:ListBucket\"],\n      \"Resource\": [\n        \"arn:aws:s3:::devops-artifacts-lab\",\n        \"arn:aws:s3:::devops-artifacts-lab/*\"\n      ]\n    },\n    {\n      \"Sid\": \"EC2SingaporeOnly\",\n      \"Effect\": \"Allow\",\n      \"Action\": [\"ec2:Describe*\", \"ec2:RunInstances\", \"ec2:TerminateInstances\"],\n      \"Resource\": \"*\",\n      \"Condition\": {\n        \"StringEquals\": {\"aws:RequestedRegion\": \"ap-southeast-1\"}\n      }\n    }\n  ]\n}\n```\n\n### Bước 2: Bảng quy hoạch VPC `10.10.0.0/16`\n- `10.10.1.0/24` — Public Subnet A (`ap-southeast-1a`) → Route `0.0.0.0/0` qua `igw-xxx`\n- `10.10.2.0/24` — Public Subnet B (`ap-southeast-1b`) → Route `0.0.0.0/0` qua `igw-xxx`\n- `10.10.11.0/24` — Private Subnet A (`ap-southeast-1a`) → Route `0.0.0.0/0` qua `nat-xxx`\n- `10.10.12.0/24` — Private Subnet B (`ap-southeast-1b`) → Route `0.0.0.0/0` qua `nat-xxx`\n\n### Bước 3: Thực hành trên Ubuntu container\n```bash\ndocker run --rm -it ubuntu:24.04 bash -c '\n  useradd -m -s /bin/bash appuser\n  mkdir -p /opt/app && chown appuser:appuser /opt/app\n  su - appuser -c \"whoami && touch /opt/app/test.jar && ls -l /opt/app/test.jar\"\n  su - appuser -c \"cat /etc/shadow\" 2>&1 || echo \"Blocked as expected\"\n'\n```\n**Dọn dẹp (nếu chạy trên AWS thật):** Xóa NAT Gateway, Release Elastic IP, Terminate EC2 và xóa VPC.",
+    "isVerified": false,
+    "objectiveMd": "Viết IAM Policy chuẩn Least-Privilege, thiết kế bảng CIDR + Security Group cho kiến trúc 2-tier trên AWS VPC, và thực hành hardening user/firewall trên container Ubuntu mô phỏng Cloud VM."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Phân loại dịch vụ On-Prem, IaaS, PaaS, SaaS",
+      "promptMd": "Phân loại các dịch vụ sau vào đúng mô hình (`IaaS`, `PaaS`, `SaaS`, `Serverless`): (a) DigitalOcean Droplet, (b) AWS EC2, (c) GitHub.com, (d) Heroku, (e) AWS Lambda, (f) AWS RDS.",
+      "hint1": "Nếu bạn phải SSH vào để tự cài OS/patch bảo mật thì là IaaS.",
+      "hint2": "RDS quản lý DB engine/OS thay bạn, chỉ đưa endpoint kết nối → PaaS (Managed Database).",
+      "solutionMd": "- (a) DigitalOcean Droplet: **IaaS**\n- (b) AWS EC2: **IaaS**\n- (c) GitHub.com: **SaaS**\n- (d) Heroku: **PaaS**\n- (e) AWS Lambda: **Serverless (FaaS)**\n- (f) AWS RDS: **PaaS** (Managed Service)",
+      "explanationMd": "Mức độ trừu tượng hóa tăng dần từ IaaS → PaaS → Serverless → SaaS; càng lên cao bạn càng ít phải quản trị OS và phần cứng.",
+      "alternativeMd": "Gắn thêm cột 'Ai chịu trách nhiệm vá lỗi hệ điều hành?' để kiểm tra nhanh.",
+      "extensionMd": "Liệt kê thêm 2 dịch vụ GCP hoặc Azure tương ứng với EC2 và Lambda.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Xác định đúng mức độ quản lý hạ tầng của từng dịch vụ."
+      ],
+      "verifyMd": "Đối chiếu bảng phân loại 5 mô hình trong phần Lý thuyết.",
+      "pitfallsMd": "Nhầm AWS RDS là IaaS vì chạy trên EC2 ngầm, nhưng người dùng không có quyền SSH vào OS của RDS."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Tạo Linux User riêng cho ứng dụng trên Droplet",
+      "promptMd": "Viết chuỗi lệnh trên Ubuntu để tạo user `springapp` không có mật khẩu đăng nhập, không có quyền `sudo`, tạo thư mục `/srv/springapp` thuộc sở hữu của `springapp`.",
+      "hint1": "User dịch vụ không nên có trong nhóm `sudo`.",
+      "hint2": "Dùng `useradd -r -m -s /bin/bash springapp` hoặc `adduser --disabled-password --gecos \"\" springapp`.",
+      "solutionMd": "```bash\nsudo adduser --disabled-password --gecos \"\" springapp\nsudo mkdir -p /srv/springapp\nsudo chown -R springapp:springapp /srv/springapp\nsudo chmod 750 /srv/springapp\n```",
+      "explanationMd": "Nếu ứng dụng Java bị lỗ hổng RCE, kẻ tấn công chỉ chiếm được quyền của `springapp` trong `/srv/springapp` chứ không thể chiếm `root`.",
+      "alternativeMd": "Dùng `useradd -r -s /usr/sbin/nologin springapp` nếu không cần shell tương tác.",
+      "extensionMd": "Viết file systemd `/etc/systemd/system/springapp.service` có `User=springapp`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `useradd` hoặc `adduser --disabled-password`.",
+        "Cấp quyền `/srv/springapp` bằng `chown`."
+      ],
+      "verifyMd": "`id springapp` không hiện nhóm `sudo`; `ls -ld /srv/springapp` hiện `drwxr-x--- springapp springapp`.",
+      "pitfallsMd": "Chạy `java -jar` trực tiếp bằng user `root` hoặc `ubuntu` có `sudo NOPASSWD`."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Tính số lượng IP khả dụng trong Subnet CIDR",
+      "promptMd": "Một VPC có CIDR `10.20.0.0/16` được chia thành các Subnet `/24` và `/26`. Tính tổng số IP và số IP khả dụng cho EC2 trong một Subnet `/24` và một Subnet `/26` trên AWS.",
+      "hint1": "AWS luôn giữ lại 5 IP trong mỗi subnet (Network, VPC Router, DNS, Reserved, Broadcast).",
+      "hint2": "`/24` có `2^8 = 256` IP; `/26` có `2^6 = 64` IP.",
+      "solutionMd": "- **Subnet `/24`**: Tổng `2^(32-24) = 256` IP. Số IP khả dụng trên AWS = `256 - 5 = 251` IP.\n- **Subnet `/26`**: Tổng `2^(32-26) = 64` IP. Số IP khả dụng trên AWS = `64 - 5 = 59` IP.",
+      "explanationMd": "Khác với mạng truyền thống chỉ trừ 2 IP (network + broadcast), AWS trừ thêm 3 IP nội bộ (.1 cho router, .2 cho DNS, .3 dự phòng).",
+      "alternativeMd": "Dùng lệnh `ipcalc 10.20.1.0/24` để kiểm tra dải IP.",
+      "extensionMd": "Kích thước subnet nhỏ nhất mà AWS VPC hỗ trợ là `/28` (16 - 5 = 11 IP).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Áp dụng công thức `2^(32 - prefix)`.",
+        "Trừ đi 5 IP do AWS dành riêng."
+      ],
+      "verifyMd": "Kiểm tra `256 - 5 = 251` và `64 - 5 = 59`.",
+      "pitfallsMd": "Chỉ trừ 2 IP như bài tập mạng CCNA thông thường."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Viết IAM Policy Read-Only cho S3 & Describe EC2",
+      "promptMd": "Viết một IAM Policy JSON cho nhóm `JuniorDevOps` chỉ cho phép xem danh sách EC2/VPC (`Describe*`) và tải file từ bucket `company-logs-prod`, cấm tuyệt đối mọi thao tác xóa hoặc tạo mới.",
+      "hint1": "Không dùng `ec2:*` hay `s3:*`.",
+      "hint2": "S3 đọc object cần `s3:GetObject` trên `arn:aws:s3:::bucket/*` và `s3:ListBucket` trên `arn:aws:s3:::bucket`.",
+      "solutionMd": "```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Sid\": \"AllowEC2ReadOnly\",\n      \"Effect\": \"Allow\",\n      \"Action\": [\"ec2:Describe*\"],\n      \"Resource\": \"*\"\n    },\n    {\n      \"Sid\": \"AllowS3LogsReadOnly\",\n      \"Effect\": \"Allow\",\n      \"Action\": [\"s3:GetObject\", \"s3:ListBucket\"],\n      \"Resource\": [\n        \"arn:aws:s3:::company-logs-prod\",\n        \"arn:aws:s3:::company-logs-prod/*\"\n      ]\n    }\n  ]\n}\n```",
+      "explanationMd": "IAM mặc định là Implicit Deny; chỉ những Action được liệt kê trong `Allow` mới được phép thực thi.",
+      "alternativeMd": "Có thể gắn AWS Managed Policy `ReadOnlyAccess` nếu muốn cấp quyền đọc toàn tài khoản (nhưng rộng hơn yêu cầu).",
+      "extensionMd": "Thêm statement `Explicit Deny` cho `s3:DeleteObject` để bảo vệ ngay cả khi user có policy khác.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Có `Version`: `2012-10-17`.",
+        "Dùng `Effect: Allow` với action chỉ đọc."
+      ],
+      "verifyMd": "Dùng AWS IAM Policy Simulator hoặc `jq . policy.json` để xác nhận JSON hợp lệ.",
+      "pitfallsMd": "Thiếu `arn:aws:s3:::company-logs-prod/*` khiến `GetObject` bị lỗi AccessDenied, hoặc thiếu bucket ARN khiến `ListBucket` lỗi."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Thiết kế Security Group theo chuỗi tham chiếu (SG Chaining)",
+      "promptMd": "Hệ thống gồm 3 tầng: `ALB` (Public Subnet) → `App EC2` port `8080` (Private Subnet) → `RDS PostgreSQL` port `5432` (Private Subnet). Thiết kế Inbound Rules cho `sg-alb`, `sg-app`, và `sg-db` mà không mở port `8080` hay `5432` ra `0.0.0.0/0`.",
+      "hint1": "AWS Security Group cho phép đặt `Source` là ID của một Security Group khác thay vì IP.",
+      "hint2": "`sg-app` chỉ nhận port `8080` từ `sg-alb`; `sg-db` chỉ nhận port `5432` từ `sg-app`.",
+      "solutionMd": "- **`sg-alb` (Inbound):**\n  - TCP `443` (HTTPS) & `80` (HTTP) từ `0.0.0.0/0`\n- **`sg-app` (Inbound):**\n  - TCP `8080` từ Source = `sg-alb`\n- **`sg-db` (Inbound):**\n  - TCP `5432` từ Source = `sg-app`",
+      "explanationMd": "SG Chaining giúp khi `App EC2` auto-scale thêm nhiều IP mới, bạn không cần cập nhật IP thủ công trong `sg-db`.",
+      "alternativeMd": "Nếu cần SSH vào `App EC2`, tạo thêm rule TCP `22` từ `sg-bastion` (không mở `22` từ `0.0.0.0/0`).",
+      "extensionMd": "Vì SG là stateful, Outbound không cần mở ngược lại port ephemeral cho traffic trả về.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Không dùng `0.0.0.0/0` cho `sg-app` và `sg-db`.",
+        "Tham chiếu Source bằng Security Group ID."
+      ],
+      "verifyMd": "Từ Internet chỉ truy cập được `443/80` vào ALB; kết nối thẳng vào port `5432` bị timeout.",
+      "pitfallsMd": "Mở `0.0.0.0/0` cho port `5432` để test nhanh rồi quên đóng lại."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Cấu hình Cloud Firewall cho Droplet chạy Spring Boot",
+      "promptMd": "Một Droplet chạy ứng dụng Spring Boot ở port `7071` và cần quản trị qua SSH (`22`). Viết quy tắc UFW (`ufw`) trên Ubuntu để chặn toàn bộ kết nối đến mặc định, chỉ cho phép SSH từ IP văn phòng `203.113.10.5/32` và TCP `7071` từ mọi nơi.",
+      "hint1": "Nếu chạy `ufw enable` trước khi mở port 22, bạn sẽ bị khóa khỏi SSH ngay lập tức.",
+      "hint2": "`ufw allow from 203.113.10.5 to any port 22 proto tcp`.",
+      "solutionMd": "```bash\nsudo ufw default deny incoming\nsudo ufw default allow outgoing\nsudo ufw allow from 203.113.10.5 to any port 22 proto tcp\nsudo ufw allow 7071/tcp\nsudo ufw --force enable\nsudo ufw status numbered\n```",
+      "explanationMd": "Kết hợp UFW (OS-level firewall) và Cloud Firewall (DigitalOcean/AWS SG) tạo thành lớp phòng thủ chiều sâu (Defense in Depth).",
+      "alternativeMd": "Dùng DigitalOcean Cloud Firewall trên Web Console để chặn traffic ngay từ lớp mạng ngoài VM.",
+      "extensionMd": "Cài đặt `fail2ban` để tự động khóa IP dò mật khẩu SSH.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Đặt `default deny incoming`.",
+        "Mở SSH trước khi `ufw enable`."
+      ],
+      "verifyMd": "`sudo ufw status` hiển thị `22/tcp ALLOW IN 203.113.10.5` và `7071/tcp ALLOW IN Anywhere`.",
+      "pitfallsMd": "Quên mở port 22 trước khi `enable` hoặc mở `22` cho `0.0.0.0/0` khiến bot quét brute-force liên tục."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế kiến trúc VPC Multi-AZ High Availability",
+      "promptMd": "Thiết kế kiến trúc mạng VPC `172.16.0.0/16` tại `ap-southeast-1` đảm bảo chịu lỗi 1 Availability Zone cho ứng dụng web 3 tầng (Web/ALB, App, RDS Multi-AZ). Liệt kê đầy đủ Subnets, Route Tables và vị trí đặt NAT Gateway.",
+      "hint1": "Nếu chỉ đặt 1 NAT Gateway ở AZ-a và AZ-a sập, Private Subnet ở AZ-b cũng mất kết nối Internet ra ngoài.",
+      "hint2": "Mỗi AZ nên có 1 Public Subnet, 1 Private App Subnet, 1 Private DB Subnet (tổng 6 subnets).",
+      "solutionMd": "1. **VPC:** `172.16.0.0/16`\n2. **Public Subnets** (ALB + NAT Gateway):\n   - `172.16.1.0/24` (AZ-1a), `172.16.2.0/24` (AZ-1b) → dùng chung `rtb-public` (`0.0.0.0/0 -> igw-main`).\n3. **Private App Subnets** (EC2/EKS Workers):\n   - `172.16.11.0/24` (AZ-1a) → `rtb-priv-1a` (`0.0.0.0/0 -> nat-1a`).\n   - `172.16.12.0/24` (AZ-1b) → `rtb-priv-1b` (`0.0.0.0/0 -> nat-1b`).\n4. **Private DB Subnets** (RDS Multi-AZ):\n   - `172.16.21.0/24` (AZ-1a), `172.16.22.0/24` (AZ-1b) → dùng `rtb-isolated` (chỉ có route local `172.16.0.0/16`, không ra Internet).",
+      "explanationMd": "Tách Private DB Subnet không có route ra NAT giúp database hoàn toàn cô lập với Internet ngay cả chiều outbound.",
+      "alternativeMd": "Trong môi trường Dev/Test để tiết kiệm chi phí ($32/tháng mỗi NAT), chỉ dùng 1 NAT Gateway hoặc NAT Instance.",
+      "extensionMd": "Thêm Gateway VPC Endpoint cho S3 để Private Subnet tải artifact từ S3 miễn phí mà không tốn tiền data qua NAT Gateway.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng ít nhất 2 AZ (`1a`, `1b`).",
+        "Tách biệt Public Subnet, Private App Subnet, Private DB Subnet.",
+        "Đảm bảo HA cho NAT Gateway."
+      ],
+      "verifyMd": "Kiểm tra khi AZ-1a gặp sự cố, traffic qua ALB vẫn vào AZ-1b và đi ra ngoài qua `nat-1b` bình thường.",
+      "pitfallsMd": "Dùng chung 1 Route Table trỏ về 1 NAT Gateway duy nhất cho cả 2 AZ."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Xây dựng IAM Role cho EC2 truy cập ECR & S3 không dùng Access Key",
+      "promptMd": "Viết Trust Policy và Permission Policy JSON để tạo một IAM Role gắn cho EC2 Jenkins Agent, cho phép pull/push image lên AWS ECR và đọc bucket `ci-cache`, thay thế hoàn toàn việc lưu `AWS_ACCESS_KEY_ID` trên EC2.",
+      "hint1": "IAM Role gồm 2 phần: Trust Relationship (ai được phép assume role) và Permissions (được làm gì).",
+      "hint2": "Lấy token ECR cần `ecr:GetAuthorizationToken` với `Resource: \"*\"`.",
+      "solutionMd": "**1. Trust Policy (`ec2-trust.json`):**\n```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [{\n    \"Effect\": \"Allow\",\n    \"Principal\": { \"Service\": \"ec2.amazonaws.com\" },\n    \"Action\": \"sts:AssumeRole\"\n  }]\n}\n```\n**2. Permission Policy (`jenkins-ecr-s3.json`):**\n```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Action\": [\"ecr:GetAuthorizationToken\"],\n      \"Resource\": \"*\"\n    },\n    {\n      \"Effect\": \"Allow\",\n      \"Action\": [\n        \"ecr:BatchCheckLayerAvailability\", \"ecr:GetDownloadUrlForLayer\",\n        \"ecr:BatchGetImage\", \"ecr:PutImage\", \"ecr:InitiateLayerUpload\",\n        \"ecr:UploadLayerPart\", \"ecr:CompleteLayerUpload\"\n      ],\n      \"Resource\": \"arn:aws:ecr:ap-southeast-1:123456789012:repository/my-app\"\n    },\n    {\n      \"Effect\": \"Allow\",\n      \"Action\": [\"s3:GetObject\"],\n      \"Resource\": \"arn:aws:s3:::ci-cache/*\"\n    }\n  ]\n}\n```",
+      "explanationMd": "EC2 nhận temporary credentials tự động xoay vòng qua Instance Metadata Service (IMDSv2) mà không lo lộ key tĩnh trên ổ đĩa.",
+      "alternativeMd": "Bắt buộc bật IMDSv2 (`HttpTokens=required`) trên EC2 để chống tấn công SSRF đánh cắp token.",
+      "extensionMd": "Viết lệnh `aws iam create-role` và `aws iam create-instance-profile` để gắn Role vào EC2 bằng CLI.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Có `Trust Policy` cho service `ec2.amazonaws.com`.",
+        "Có `Permission Policy` cho `ecr:*` (hoặc quyền push/pull cụ thể) và `s3:GetObject`."
+      ],
+      "verifyMd": "Trên EC2 gắn Role, chạy `aws sts get-caller-identity` trả về ARN chứa `assumed-role/<RoleName>`.",
+      "pitfallsMd": "Quên `ecr:GetAuthorizationToken` hoặc đặt Resource cụ thể cho `GetAuthorizationToken` (AWS bắt buộc `*` cho action này)."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: NACL chặn phản hồi HTTP từ EC2 trong Public Subnet",
+      "promptMd": "Một Web EC2 ở Public Subnet có Security Group mở port `80` (`0.0.0.0/0`). NACL của Subnet được cấu hình:\n- Inbound Rule 100: Allow TCP `80` từ `0.0.0.0/0`\n- Outbound Rule 100: Allow TCP `80` đến `0.0.0.0/0`\n- (Rule `*` mặc định là Deny All)\n\nNgười dùng truy cập HTTP bị **Timeout**. Hãy tìm nguyên nhân và sửa.",
+      "hint1": "NACL là Stateless: gói tin phản hồi từ server trả về trình duyệt không đi vào port 80 của client!",
+      "hint2": "Client mở kết nối từ một port ngẫu nhiên (ephemeral port `1024-65535`).",
+      "solutionMd": "**Nguyên nhân:** NACL là **Stateless**. Khi client gửi request tới port `80`, client dùng nguồn là ephemeral port (ví dụ `54321`). Web server trả gói tin về port `54321` của client, nhưng NACL Outbound chỉ mở port `80` nên gói tin trả về bị Rule `*` Deny!\n\n**Cách sửa NACL Outbound:** Thêm Rule cho phép ephemeral ports:\n- Outbound Rule 100: Allow TCP `1024-65535` đến `0.0.0.0/0`.",
+      "explanationMd": "Security Group tự động cho phép traffic phản hồi (Stateful), còn NACL kiểm tra độc lập cả chiều đi và chiều về (Stateless).",
+      "alternativeMd": "Thực tế nên giữ NACL mặc định (Allow All) và chỉ dùng Security Group, chỉ dùng NACL khi cần chặn dải IP cụ thể (Deny Rule).",
+      "extensionMd": "Nếu EC2 này tự gọi `apt update` ra Internet (port 443), NACL cần thêm rule gì ở Inbound và Outbound?",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Phân biệt Stateful (SG) và Stateless (NACL).",
+        "Xác định đúng dải ephemeral ports."
+      ],
+      "verifyMd": "Sau khi thêm Outbound `1024-65535`, `curl http://<EC2_PUBLIC_IP>` trả về HTTP 200.",
+      "pitfallsMd": "Nghĩ rằng mở port 80 ở Outbound là để trả lời request HTTP port 80."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: EC2 trong Private Subnet không thể apt update dù đã có IGW",
+      "promptMd": "Kỹ sư tạo một EC2 trong Subnet `10.0.5.0/24` (đặt ở Private Subnet), VPC đã gắn `igw-12345`. Khi SSH qua Bastion vào EC2 và chạy `sudo apt update`, lệnh bị treo (timeout). Hãy tìm 2 nguyên nhân có thể gây ra lỗi này và cách khắc phục chuẩn.",
+      "hint1": "Private Subnet không thể đi thẳng ra IGW nếu thiếu Public IP hoặc route.",
+      "hint2": "Private Subnet cần đi qua NAT Gateway đặt ở Public Subnet.",
+      "solutionMd": "**Nguyên nhân:**\n1. Route Table của Private Subnet không có route `0.0.0.0/0 -> NAT Gateway`.\n2. Kể cả nếu trỏ `0.0.0.0/0 -> IGW`, instance trong Private Subnet không có Public IP nên IGW vẫn không thể định tuyến gói tin ra/vào Internet.\n\n**Cách khắc phục:**\n1. Tạo **NAT Gateway** đặt trong **Public Subnet** (gắn Elastic IP).\n2. Cập nhật Route Table của Private Subnet: `0.0.0.0/0 -> nat-gateway-id`.\n3. Đảm bảo Security Group Outbound của EC2 cho phép `0.0.0.0/0` (mặc định có sẵn).",
+      "explanationMd": "NAT Gateway thực hiện SNAT đổi Private IP của EC2 thành Elastic IP của NAT để giao tiếp với Internet ở chiều đi.",
+      "alternativeMd": "Nếu chỉ cần tải gói từ S3/ECR, dùng VPC Endpoints để không cần NAT Gateway.",
+      "extensionMd": "Ghi nhớ xóa NAT Gateway và Release Elastic IP ngay sau khi test xong để tránh tốn ~$32/tháng.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Kiểm tra Route Table của Private Subnet.",
+        "Kiểm tra khái niệm Public IP vs NAT Gateway."
+      ],
+      "verifyMd": "`curl -I https://ubuntu.com` từ Private EC2 trả về `HTTP/2 200`.",
+      "pitfallsMd": "Đặt nhầm NAT Gateway vào trong chính Private Subnet thay vì Public Subnet."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Công ty bị lộ AWS Access Key trên GitHub công khai",
+      "promptMd": "Developer lỡ commit file `.env` chứa `AWS_ACCESS_KEY_ID` và `AWS_SECRET_ACCESS_KEY` (quyền `AdministratorAccess`) lên public GitHub repo. Trong 5 phút đầu tiên, hệ thống báo chi phí EC2 tăng vọt ở `us-west-2` (bị đào coin). Bạn xử lý sự cố theo thứ tự nào?",
+      "hint1": "Xóa file trên Git commit mới KHÔNG làm key hết hiệu lực vì lịch sử Git vẫn còn!",
+      "hint2": "Bước 1 phải là vô hiệu hóa Access Key ngay trên IAM Console/CLI.",
+      "solutionMd": "**Quy trình xử lý khẩn cấp:**\n1. **Ngăn chặn tức thì (Containment):** Vào AWS IAM → tìm User tương ứng → **Deactivate/Delete** ngay Access Key bị lộ. Kiểm tra xem attacker có tạo thêm IAM User/Role hay Access Key mới không.\n2. **Kiểm tra & Dọn dẹp:** Mở **AWS CloudTrail** lọc sự kiện theo `AccessKeyId` bị lộ ở mọi Region; Terminate các EC2 lạ (đặc biệt ở các region ít dùng như `us-west-2`, `eu-central-1`).\n3. **Làm sạch Git & Xoay vòng:** Xóa bí mật khỏi lịch sử Git (`git filter-repo`), rotate các credential liên quan.\n4. **Phòng ngừa:** Bật GitHub Secret Scanning / pre-commit hook (`gitleaks`), bỏ `AdministratorAccess` cho dev, chuyển sang **IAM Role**.",
+      "explanationMd": "Bot quét GitHub tìm AWS Key chỉ mất vài giây; việc đầu tiên luôn là revoke key tại nguồn (IAM), không phải chỉ sửa code.",
+      "alternativeMd": "Kích hoạt AWS GuardDuty hoặc AWS Budgets Alert để phát hiện sớm chi phí bất thường.",
+      "extensionMd": "Thiết lập AWS IAM Identity Center (SSO) thay cho IAM User có static Access Key.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Ngăn chặn thiệt hại ngay (Revoke/Disable key).",
+        "Điều tra CloudTrail & dọn tài nguyên lạ.",
+        "Phòng ngừa tái diễn."
+      ],
+      "verifyMd": "`aws iam list-access-keys` không còn key cũ; AWS Cost Explorer / EC2 Global View không còn instance lạ.",
+      "pitfallsMd": "Chỉ chạy `git rm .env && git commit && git push` mà quên revoke key trong AWS IAM."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Ngày 40: Viết Script Python kiểm tra tuân thủ IAM Policy & Thiết lập Droplet Service",
+      "promptMd": "Viết một script Python (`check_iam_policy.py`) đọc một file IAM Policy JSON, kiểm tra xem Policy có vi phạm nguyên tắc Least Privilege không (ví dụ có chứa `\"Action\": \"*\"` hoặc `\"Resource\": \"*\"` đi kèm `\"Effect\": \"Allow\"` không), in cảnh báo chi tiết và trả về exit code `1` nếu vi phạm (để gắn vào CI/CD pipeline).",
+      "hint1": "`Action` trong IAM Policy có thể là `\"*\"` hoặc `[\"s3:*\", \"ec2:*\"]`.",
+      "hint2": "Dùng `isinstance(actions, str)` để chuẩn hóa thành list trước khi kiểm tra.",
+      "solutionMd": "```python\n#!/usr/bin/env python3\nimport json\nimport sys\n\ndef check_policy(path):\n    with open(path, \"r\", encoding=\"utf-8\") as f:\n        policy = json.load(f)\n\n    violations = []\n    for idx, stmt in enumerate(policy.get(\"Statement\", [])):\n        if stmt.get(\"Effect\") != \"Allow\":\n            continue\n        actions = stmt.get(\"Action\", [])\n        if isinstance(actions, str):\n            actions = [actions]\n        resources = stmt.get(\"Resource\", [])\n        if isinstance(resources, str):\n            resources = [resources]\n\n        if \"*\" in actions:\n            violations.append(f\"Statement #{idx} ({stmt.get('Sid', 'no-sid')}): Action='*' qua rong!\")\n        if \"*\" in resources and any(a.endswith(\":*\") for a in actions):\n            violations.append(f\"Statement #{idx} ({stmt.get('Sid', 'no-sid')}): Wildcard service action tren Resource='*'!\")\n\n    if violations:\n        print(\"FAIL - Phat hien vi pham Least Privilege:\")\n        for v in violations:\n            print(\" -\", v)\n        sys.exit(1)\n    print(\"PASS - Policy dat chuan co ban.\")\n\nif __name__ == \"__main__\":\n    if len(sys.argv) < 2:\n        print(\"Usage: check_iam_policy.py <policy.json>\")\n        sys.exit(2)\n    check_policy(sys.argv[1])\n```",
+      "explanationMd": "Kết hợp Python (M06) với AWS IAM (M11) để làm policy-as-code gate trong CI/CD trước khi deploy hạ tầng.",
+      "alternativeMd": "Trong thực tế có thể dùng công cụ chuyên dụng như `iam-lint` / `tfsec` / `checkov`.",
+      "extensionMd": "Mở rộng script kiểm tra thêm các action nguy hiểm như `iam:PassRole` hoặc `sts:AssumeRole` trên `*`.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Đọc file JSON từ tham số dòng lệnh (`sys.argv[1]`).",
+        "Duyệt mảng `Statement`, xử lý cả `Action` dạng string lẫn list.",
+        "In báo cáo rõ ràng và trả exit code đúng."
+      ],
+      "verifyMd": "Chạy thử với policy có `Action: \"*\"` trả exit code `1`; chạy với policy `s3:GetObject` trả exit code `0`.",
+      "pitfallsMd": "Giả sử `Statement`, `Action`, `Resource` luôn là `list` mà quên trường hợp IAM cho phép ghi dạng `string` đơn."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao trong `05 - Cloud & IaaS Basics`, giảng viên yêu cầu tạo một Linux user riêng (không có `sudo`) cho mỗi ứng dụng `.jar` chạy trên Droplet thay vì chạy bằng `root`?",
+      "suggestedAnswerMd": "Áp dụng nguyên tắc **Least Privilege** và **Blast Radius Containment**: nếu ứng dụng Java bị khai thác lỗ hổng bảo mật (ví dụ Log4Shell / RCE), kẻ tấn công chỉ có quyền hạn chế của user ứng dụng đó, không thể đọc `/etc/shadow`, không thể cài rootkit hay phá hoại các dịch vụ khác trên cùng server."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi nào bạn chọn mô hình **PaaS / Managed Service** (như AWS RDS) thay vì tự cài PostgreSQL trên **IaaS** (EC2/Droplet)?",
+      "suggestedAnswerMd": "Chọn Managed Service khi đội ngũ nhỏ và muốn tập trung vào sản phẩm thay vì tốn công cấu hình replication, automated backup, OS patching, failover. Chỉ tự cài trên IaaS khi cần tối ưu chi phí cực lớn, tùy biến OS/kernel đặc thù hoặc yêu cầu hạ tầng on-prem/hybrid."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tại sao không bao giờ nên gắn IAM Access Key tĩnh vào code hoặc biến môi trường trên EC2 khi có thể dùng IAM Role?",
+      "suggestedAnswerMd": "Access Key tĩnh không tự hết hạn và dễ bị lộ qua log, git commit hoặc ảnh snapshot. IAM Role cấp **temporary credentials** tự động xoay vòng qua Instance Metadata Service (IMDSv2), giảm thiểu rủi ro rò rỉ lâu dài."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Trong các mô hình Cloud sau, mô hình nào nhà cung cấp quản lý từ phần cứng đến hệ điều hành, còn bạn chỉ quản lý ứng dụng và dữ liệu?",
+      "explanationMd": "PaaS (Platform as a Service) quản lý phần cứng, mạng, OS và runtime giúp bạn chỉ cần deploy code/app và quản lý data. IaaS bắt bạn tự quản lý OS; SaaS quản lý cả ứng dụng.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "IaaS",
+          "PaaS",
+          "SaaS",
+          "On-Premises"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Trên AWS, tài khoản nào được tạo đầu tiên, có toàn quyền không giới hạn và được khuyến cáo KHÔNG dùng cho thao tác hằng ngày?",
+      "explanationMd": "Root User có toàn quyền thanh toán và đóng tài khoản; cần bật MFA và cất giữ an toàn, chỉ dùng IAM User/Role cho công việc hàng ngày.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "IAM Admin User",
+          "AWS Root User",
+          "EC2 Instance Profile",
+          "IAM Service Role"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Đúng hay Sai: Security Group trên AWS là Stateless, nghĩa là nếu bạn mở port 80 Inbound thì bắt buộc phải mở thêm rule Outbound cho ephemeral ports 1024-65535.",
+      "explanationMd": "Sai. Security Group là **Stateful** (tự động cho phép traffic phản hồi). **Network ACL (NACL)** mới là Stateless.",
+      "type": "truefalse",
+      "level": "understand",
+      "payload": {
+        "answer": false
+      }
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Một Subnet trên AWS VPC có CIDR `10.0.1.0/24` (256 địa chỉ IP). AWS cho phép gán tối đa bao nhiêu IP cho các tài nguyên (như EC2) trong Subnet này?",
+      "explanationMd": "AWS luôn giữ lại 5 địa chỉ IP đầu/cuối trong mỗi subnet (Network, Router, DNS, Reserved, Broadcast), nên `256 - 5 = 251` IP khả dụng.",
+      "type": "single",
+      "level": "apply",
+      "payload": {
+        "options": [
+          "256",
+          "254",
+          "251",
+          "248"
+        ],
+        "correctIndex": 2
+      }
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Những thành phần nào bắt buộc phải có để một Subnet trên AWS trở thành **Public Subnet**?",
+      "explanationMd": "Định nghĩa Public Subnet trên AWS là Subnet có Route Table trỏ `0.0.0.0/0` ra Internet Gateway. NAT Gateway đặt ở Public Subnet để phục vụ Private Subnet.",
+      "type": "multi",
+      "level": "understand",
+      "payload": {
+        "options": [
+          "VPC phải gắn Internet Gateway (IGW)",
+          "Route Table của Subnet có route `0.0.0.0/0` trỏ tới IGW",
+          "Subnet phải có NAT Gateway bên trong nó",
+          "Subnet phải nằm ở Region us-east-1"
+        ],
+        "correctIndices": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Để EC2 trong **Private Subnet** có thể tải gói cập nhật phần mềm từ Internet mà không cho phép kết nối chủ động từ Internet đi vào, bạn cần thành phần nào?",
+      "explanationMd": "NAT Gateway cho phép Private Subnet đi ra Internet (outbound) nhưng chặn các kết nối khởi tạo từ Internet đi vào.",
+      "type": "single",
+      "level": "apply",
+      "payload": {
+        "options": [
+          "Internet Gateway trực tiếp",
+          "NAT Gateway đặt ở Public Subnet",
+          "Bastion Host ở Private Subnet",
+          "CloudFront"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Khác biệt chính giữa **Network ACL (NACL)** và **Security Group (SG)** là gì?",
+      "explanationMd": "SG hoạt động ở cấp ENI/Instance (Stateful, chỉ có Allow), còn NACL hoạt động ở cấp Subnet (Stateless, có cả Allow và Deny theo thứ tự rule).",
+      "type": "single",
+      "level": "understand",
+      "payload": {
+        "options": [
+          "SG hỗ trợ cả Allow và Deny; NACL chỉ hỗ trợ Allow",
+          "SG áp dụng ở cấp Instance/ENI và Stateful; NACL áp dụng ở cấp Subnet và Stateless",
+          "NACL miễn phí còn SG tính phí theo giờ",
+          "SG chỉ lọc Outbound còn NACL chỉ lọc Inbound"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Trong `05 - Cloud & IaaS Basics`, khi deploy ứng dụng `.jar` chạy ở port `7071` lên DigitalOcean Droplet, bạn nên cấu hình Cloud Firewall như thế nào?",
+      "explanationMd": "Chỉ mở đúng các port cần thiết giúp giảm bề mặt tấn công; đóng port 22 vĩnh viễn sẽ khiến bạn không SSH vào quản trị được (trừ khi dùng console/SSM).",
+      "type": "single",
+      "level": "apply",
+      "payload": {
+        "options": [
+          "Mở tất cả các port TCP 1-65535 để tránh lỗi kết nối",
+          "Chỉ mở port 22 (SSH) và port 7071 (hoặc port reverse proxy 80/443)",
+          "Tắt hoàn toàn firewall trên Droplet",
+          "Chỉ mở port 7071 và đóng port 22 vĩnh viễn"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Trong một IAM Policy JSON, trường quy định cho phép hay từ chối hành động là `\"______\"` (có giá trị `Allow` hoặc `Deny`).",
+      "explanationMd": "Mỗi statement trong IAM Policy gồm `Effect` (`Allow`/`Deny`), `Action`, `Resource` (và tùy chọn `Condition`, `Principal`).",
+      "type": "fill",
+      "level": "remember",
+      "payload": {
+        "acceptedAnswers": [
+          "Effect"
+        ]
+      }
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Khi một IAM User vừa được gắn Policy `Allow s3:*` ở Group A, vừa bị gắn Policy `Explicit Deny s3:DeleteBucket` ở Group B. Kết quả khi user gọi `DeleteBucket` là gì?",
+      "explanationMd": "Quy tắc đánh giá IAM: Explicit Deny luôn ghi đè mọi Allow.",
+      "type": "single",
+      "level": "understand",
+      "payload": {
+        "options": [
+          "Được phép vì Group A có quyền `s3:*`",
+          "Bị từ chối (Denied) vì Explicit Deny luôn thắng Allow",
+          "Tùy thuộc vào Policy nào được tạo sau",
+          "Hệ thống báo lỗi xung đột cấu hình"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Sắp xếp đúng thứ tự các bước cấu hình mạng cho Private Subnet truy cập Internet qua NAT Gateway:",
+      "explanationMd": "NAT Gateway phải nằm trong Public Subnet đã có đường ra IGW thì mới chuyển tiếp được traffic cho Private Subnet.",
+      "type": "order",
+      "level": "apply",
+      "payload": {
+        "items": [
+          "Tạo Elastic IP và NAT Gateway đặt trong Public Subnet",
+          "Cập nhật Route Table của Private Subnet trỏ 0.0.0.0/0 tới NAT Gateway",
+          "Tạo VPC và chia Public Subnet + Private Subnet",
+          "Gắn Internet Gateway vào VPC và trỏ Route Table của Public Subnet tới IGW"
+        ],
+        "correctOrder": [
+          "Tạo VPC và chia Public Subnet + Private Subnet",
+          "Gắn Internet Gateway vào VPC và trỏ Route Table của Public Subnet tới IGW",
+          "Tạo Elastic IP và NAT Gateway đặt trong Public Subnet",
+          "Cập nhật Route Table của Private Subnet trỏ 0.0.0.0/0 tới NAT Gateway"
+        ]
+      }
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Dịch vụ AWS nào trong Lab M11 có thể phát sinh chi phí đáng kể (~$32/tháng) nếu bạn tạo xong mà quên xóa?",
+      "explanationMd": "VPC, Security Group, Route Table, IGW và IAM đều miễn phí; riêng NAT Gateway tính phí ~$0.045/giờ cộng thêm phí xử lý dữ liệu.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "Security Group",
+          "Internet Gateway",
+          "NAT Gateway",
+          "IAM Role"
+        ],
+        "correctIndex": 2
+      }
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Ghép mỗi thành phần AWS với vai trò đúng của nó:",
+      "explanationMd": "Đây là 4 khái niệm cốt lõi nhất khi làm việc với hạ tầng AWS.",
+      "type": "match",
+      "level": "remember",
+      "payload": {
+        "pairs": {
+          "Availability Zone": "Cụm datacenter độc lập trong một Region",
+          "IAM Role": "Cấp quyền tạm thời cho dịch vụ AWS như EC2",
+          "Internet Gateway": "Cổng kết nối VPC với Internet cho Public Subnet",
+          "Security Group": "Tường lửa Stateful cấp độ Instance"
+        }
+      }
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Trong thiết kế Security Group 3 tầng (ALB → App EC2 → RDS), cách cấu hình Inbound Rule nào cho RDS (`sg-db`) là bảo mật và linh hoạt nhất?",
+      "explanationMd": "Tham chiếu `sg-app` đảm bảo chỉ các EC2 thuộc nhóm ứng dụng mới kết nối được DB, kể cả khi IP của EC2 thay đổi khi auto-scale.",
+      "type": "single",
+      "level": "analyze",
+      "payload": {
+        "options": [
+          "Mở port 5432 cho 0.0.0.0/0",
+          "Mở port 5432 cho toàn bộ CIDR của VPC (10.0.0.0/16)",
+          "Mở port 5432 với Source là Security Group ID của App EC2 (`sg-app`)",
+          "Mở port 5432 cho Public IP của ALB"
+        ],
+        "correctIndex": 2
+      }
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Một EC2 cần đọc file từ S3 Bucket. Phương án nào tuân thủ bảo mật tốt nhất?",
+      "explanationMd": "IAM Role cấp credential tạm thời tự động xoay vòng, không cần lưu secret tĩnh trên server.",
+      "type": "single",
+      "level": "apply",
+      "payload": {
+        "options": [
+          "Tạo IAM User có quyền S3, lưu Access Key vào `~/.aws/credentials` trên EC2",
+          "Dùng Root Access Key lưu trong biến môi trường",
+          "Tạo IAM Role có quyền đọc S3 và gắn vào EC2 Instance Profile",
+          "Mở Public Read cho toàn bộ S3 Bucket"
+        ],
+        "correctIndex": 2
+      }
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Khác biệt giữa Security Group và NACL trên AWS?",
+      "backMd": "**Security Group**: Cấp Instance/ENI, **Stateful**, chỉ có `Allow`.\n**NACL**: Cấp Subnet, **Stateless** (phải mở cả Inbound & Outbound ephemeral ports), có cả `Allow` & `Deny` theo thứ tự số."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Công thức tính số IP khả dụng trong một AWS Subnet?",
+      "backMd": "`2^(32 - prefix) - 5` (AWS giữ lại 5 IP: Network, VPC Router, DNS, Reserved, Broadcast). Ví dụ `/24` → `256 - 5 = 251` IP."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Điều kiện để một Subnet là Public Subnet trên AWS?",
+      "backMd": "VPC phải có **Internet Gateway (IGW)** và Route Table gắn với Subnet đó phải có route `0.0.0.0/0 -> IGW`."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Tại sao không dùng Root User cho công việc hằng ngày trên AWS?",
+      "backMd": "Root User có toàn quyền (kể cả xóa tài khoản/billing) và không thể bị giới hạn bởi IAM Policy. Phải bật MFA cho Root và dùng IAM User/Role theo Least Privilege."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Nguyên tắc triển khai app `.jar` lên Droplet/EC2 trong `05 - Cloud & IaaS`?",
+      "backMd": "Tạo Linux user riêng không có `sudo` (Least Privilege), cấp quyền thư mục app cho user đó, mở đúng các port cần thiết trên Cloud Firewall (vd: `22`, `7071`)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Giải thích sự khác nhau giữa Public Subnet và Private Subnet trong AWS VPC. Làm sao để EC2 trong Private Subnet tải được gói cài đặt từ Internet?",
+      "answerMd": "**Public Subnet** có Route Table trỏ `0.0.0.0/0` ra **Internet Gateway (IGW)** và các instance thường có Public IP. **Private Subnet** không có route ra IGW. Để EC2 trong Private Subnet tải gói từ Internet (chỉ chiều outbound), ta đặt **NAT Gateway** trong Public Subnet và trỏ `0.0.0.0/0` của Private Route Table về NAT Gateway đó."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Security Group khác gì Network ACL? Trong thực tế bạn dùng cái nào là chính?",
+      "answerMd": "Security Group hoạt động ở cấp instance, **stateful**, chỉ có rule `Allow` và cho phép tham chiếu ID của SG khác. NACL hoạt động ở cấp subnet, **stateless**, có cả `Allow` và `Deny` đánh số thứ tự. Thực tế dùng **Security Group** làm lớp kiểm soát chính cho từng tầng dịch vụ, chỉ chỉnh NACL khi cần chặn IP/dải IP xấu ở biên subnet."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Làm thế nào để một ứng dụng chạy trên EC2 truy cập được S3 hoặc ECR một cách an toàn nhất?",
+      "answerMd": "Không lưu `AWS_ACCESS_KEY_ID` hay `AWS_SECRET_ACCESS_KEY` tĩnh trên EC2. Thay vào đó tạo một **IAM Role** với Permission Policy theo nguyên tắc Least Privilege (chỉ cấp quyền trên đúng bucket/repo cần thiết) và Trust Policy cho `ec2.amazonaws.com`, rồi gắn vào EC2 thông qua Instance Profile (kết hợp bật IMDSv2)."
+    }
+  ],
+  "resources": [
+    {
+      "title": "05 - Cloud & IaaS Basics Handout & Checklist",
+      "sourcePath": "NEW handouts + checklists/05 - Cloud & IaaS Basics Handout.pdf",
+      "resourceType": "Tài liệu gốc"
+    },
+    {
+      "title": "09 - AWS Handout (Trang 1–16: IAM, Regions/AZ, VPC)",
+      "sourcePath": "NEW handouts + checklists/09 - AWS Handout.pdf",
+      "resourceType": "Tài liệu gốc"
+    }
+  ]
+}

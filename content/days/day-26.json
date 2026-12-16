@@ -1,0 +1,572 @@
+{
+  "dayNumber": 26,
+  "moduleCode": "M07",
+  "title": "6 Loại Database (SQL & NoSQL), Polyglot Persistence & Mini-Project Module 7",
+  "type": "learn",
+  "week": 4,
+  "durationMinutes": 270,
+  "objectives": [
+    "Phân biệt đặc điểm, mô hình dữ liệu và trường hợp sử dụng (Use Cases) của **6 loại Database** theo `Bonus - Databases Handout`: Key-Value, Wide-Column, Document, Relational (SQL/ACID), Graph, và Search-Engine.",
+    "Hiểu bản chất **ACID** trong SQL vs **BASE / Eventual Consistency** trong NoSQL, và áp dụng tư duy **Polyglot Persistence** cho kiến trúc Microservices.",
+    "Thực hành trực tiếp trên Redis (Key-Value) và PostgreSQL (Relational) bằng Docker.",
+    "Hoàn thành Mini-Project Module 7: Thiết kế kiến trúc Polyglot Persistence và chạy Cache-Aside Pattern (PostgreSQL + Redis)."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 25: hiểu CRUD, Replication, Backup và Performance Database."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Không có một Database 'vạn năng' — 6 loại Database phổ biến\nTheo tài liệu `Bonus - Databases Handout`, mỗi loại bài toán dữ liệu cần một loại cơ sở dữ liệu phù hợp:\n\n| Loại Database | Đại diện tiêu biểu | Mô hình dữ liệu | Use Case điển hình |\n| --- | --- | --- | --- |\n| **1. Relational (SQL)** | PostgreSQL, MySQL, MariaDB | Bảng (Rows/Columns), Schema chặt chẽ, JOIN, **ACID** | Tài chính, đơn hàng ERP, người dùng, dữ liệu có quan hệ chặt |\n| **2. Key-Value** | **Redis**, Memcached, DynamoDB | Cặp `key -> value` trong RAM/đĩa cực nhanh ($O(1)$) | Caching, Session store, Rate limiting, Leaderboard |\n| **3. Document** | **MongoDB**, CouchDB | Tài liệu JSON / BSON linh hoạt (schema-less) | Catalog sản phẩm đa dạng thuộc tính, CMS, hồ sơ linh hoạt |\n| **4. Wide-Column** | **Apache Cassandra**, HBase | Hàng có thể có tập cột động, phân tán ngang cực lớn | IoT time-series, lịch sử chat/tin nhắn, dữ liệu ghi cực lớn |\n| **5. Graph** | **Neo4j**, Amazon Neptune | Nút (Nodes) & Cạnh (Relationships/Edges) | Mạng xã hội, gợi ý kết bạn, phát hiện gian lận (Fraud detection) |\n| **6. Search-Engine** | **Elasticsearch**, OpenSearch | Inverted Index (chỉ mục đảo ngược) | Tìm kiếm toàn văn (Full-text search), phân tích log (ELK Stack) |\n\n---\n\n## 2. ACID (Relational) vs BASE / Eventual Consistency (NoSQL)\n- **ACID (SQL):**\n  - **A**tomicity (Toàn vẹn: hoặc thành công hết, hoặc rollback hết).\n  - **C**onsistency (Nhất quán theo mọi ràng buộc schema/foreign key).\n  - **I**solation (Cô lập giữa các giao dịch chạy đồng thời).\n  - **D**urability (Bền vững sau khi commit dù mất điện).\n- **NoSQL Scale-out:** Nhiều NoSQL đánh đổi tính nhất quán tức thời để đạt tốc độ ghi và mở rộng ngang (Horizontal Scaling / Sharding) qua hàng chục node theo định lý **CAP** (*Consistency, Availability, Partition Tolerance*).\n\n---\n\n## 3. Polyglot Persistence (Đa dạng hóa lưu trữ trong Microservices)\n```mermaid\nflowchart TB\n    App[\"Ứng dụng E-Commerce\"] --> PG[\"PostgreSQL (Đơn hàng & Thanh toán - ACID)\"]\n    App --> RD[\"Redis (Session & Cache sản phẩm - ms)\"]\n    App --> MG[\"MongoDB (Catalog sản phẩm linh hoạt)\"]\n    App --> ES[\"Elasticsearch (Tìm kiếm toàn văn & Log)\"]\n```\nThay vì ép mọi thứ vào một SQL DB duy nhất, **Polyglot Persistence** chọn đúng công cụ cho từng microservice.",
+  "walkthroughMd": "## Walkthrough: Thực hành Redis (Key-Value) & Cache-Aside Pattern với Docker\n\n### Bước 1: Chạy Redis container và thao tác cơ bản\n```bash\ndocker run -d --name redis-day26 redis:7-alpine\ndocker exec -it redis-day26 redis-cli ping\n```\nThao tác với Key-Value, TTL (Time-To-Live) và Hash:\n```bash\ndocker exec redis-day26 redis-cli SET session:u101 \"alice\" EX 60\ndocker exec redis-day26 redis-cli GET session:u101\ndocker exec redis-day26 redis-cli TTL session:u101\ndocker exec redis-day26 redis-cli HSET user:101 name \"Alice\" role \"devops\"\ndocker exec redis-day26 redis-cli HGETALL user:101\n```\n\n### Bước 2: Thử Rate Limiting đơn giản bằng `INCR` + `EXPIRE`\n```bash\ndocker exec redis-day26 redis-cli INCR ratelimit:10.0.0.5\ndocker exec redis-day26 redis-cli EXPIRE ratelimit:10.0.0.5 60\n```\n\n### Bước 3: Dọn dẹp\n```bash\ndocker rm -f redis-day26\n```",
+  "summaryMd": "## Tóm tắt Ngày 26\n- **6 loại Database:** Relational (PostgreSQL/MySQL), Key-Value (Redis), Document (MongoDB), Wide-Column (Cassandra), Graph (Neo4j), Search-Engine (Elasticsearch).\n- **ACID vs Scale-out:** SQL mạnh về giao dịch tài chính, JOIN và toàn vẹn; NoSQL mạnh về schema linh hoạt, tốc độ sub-millisecond hoặc phân tán quy mô lớn.\n- **Polyglot Persistence:** Kết hợp nhiều loại DB trong cùng một hệ thống để tối ưu đúng thế mạnh từng phần.\n- **Kết thúc Module 7 (Databases):** Bạn đã sẵn sàng bước sang **Module 8: Docker & Containerization**.",
+  "nextDayNoteMd": "Ngày mai (Ngày 27) chúng ta bắt đầu **Module 8: Docker & Containerization** — hiểu sâu kiến trúc Container, Linux Namespaces/cgroups, các lệnh Docker CLI cốt lõi và Debug container.",
+  "lab": {
+    "title": "Lab Chính: Triển khai và kiểm thử cặp PostgreSQL + Redis (Cache-Aside Pattern) bằng Python",
+    "requirementsMd": "- Docker Engine (`postgres:16-alpine`, `redis:7-alpine`, `python:3.11-slim`).",
+    "problemMd": "1. Tạo Docker network `m07-net`, chạy `pg-m07` và `redis-m07` trong network đó.\n2. Tạo bảng `products(id INT PRIMARY KEY, name TEXT, price INT)` trong PostgreSQL và chèn 1 sản phẩm `id=1`.\n3. Mô phỏng Cache-Aside bằng CLI hoặc Python: kiểm tra key `product:1` trên Redis (`GET product:1`) → nếu chưa có (`nil`) thì đọc từ Postgres và lưu vào Redis với `SET product:1 ... EX 30` → kiểm tra lại lần 2 thấy dữ liệu trả về từ Redis.",
+    "solutionMd": "```bash\ndocker network create m07-net\ndocker run -d --name pg-m07 --network m07-net -e POSTGRES_USER=app -e POSTGRES_PASSWORD=pass -e POSTGRES_DB=shop postgres:16-alpine\ndocker run -d --name redis-m07 --network m07-net redis:7-alpine\nsleep 4\n\ndocker exec -i pg-m07 psql -U app -d shop <<'SQL'\nCREATE TABLE products (id INT PRIMARY KEY, name TEXT, price INT);\nINSERT INTO products VALUES (1, 'DevOps Book', 45);\nSQL\n\n# Lần 1: Kiểm tra Redis (Cache Miss)\nVAL=$(docker exec redis-m07 redis-cli GET product:1)\necho \"Cache check 1: '$VAL'\"\nif [ -z \"$VAL\" ]; then\n  ROW=$(docker exec pg-m07 psql -U app -d shop -tAc \"SELECT name || ':' || price FROM products WHERE id=1;\")\n  docker exec redis-m07 redis-cli SET product:1 \"$ROW\" EX 30\nfi\n\n# Lần 2: Đọc từ Redis (Cache Hit)\necho \"Cache check 2: $(docker exec redis-m07 redis-cli GET product:1)\"\necho \"TTL remaining: $(docker exec redis-m07 redis-cli TTL product:1)s\"\n\n# Dọn dẹp\ndocker rm -f pg-m07 redis-m07 && docker network rm m07-net\n```",
+    "isVerified": true,
+    "objectiveMd": "Chạy song song `postgres:16-alpine` và `redis:7-alpine` trong Docker, viết script Python mô phỏng luồng đọc Cache-Aside: lần 1 Cache Miss (đọc từ PostgreSQL và ghi vào Redis với TTL 30s), lần 2 Cache Hit (đọc thẳng từ Redis cực nhanh).",
+    "verifyMd": "- Lần 1 `GET product:1` trả về `(nil)` (Cache Miss), sau đó được lưu vào Redis.\n- Lần 2 `GET product:1` trả về dữ liệu sản phẩm kèm `TTL product:1` > 0."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Thao tác Redis Key-Value, TTL và Hash trong Docker",
+      "promptMd": "Chạy Redis container và thực hiện: (1) lưu key `app:banner` giá trị `\"Welcome\"` tự hết hạn sau `120` giây; (2) kiểm tra thời gian sống còn lại bằng `TTL`; (3) lưu thông tin một session vào Redis Hash `sess:100` gồm `user=an` và `ip=10.0.0.2`; (4) đọc toàn bộ Hash đó.",
+      "hint1": "Cú pháp `SET key value EX seconds` đặt giá trị kèm TTL trong 1 lệnh nguyên tử.",
+      "hint2": "Dùng `HGETALL sess:100` để lấy toàn bộ field-value.",
+      "solutionMd": "```bash\ndocker run -d --name r-ex1 redis:7-alpine\ndocker exec r-ex1 redis-cli SET app:banner \"Welcome\" EX 120\ndocker exec r-ex1 redis-cli TTL app:banner\ndocker exec r-ex1 redis-cli HSET sess:100 user \"an\" ip \"10.0.0.2\"\ndocker exec r-ex1 redis-cli HGETALL sess:100\ndocker rm -f r-ex1\n```",
+      "explanationMd": "Đặt `EX` (TTL) cho cache/session giúp Redis tự động giải phóng RAM khi hết hạn mà không cần cron job dọn dẹp thủ công.",
+      "alternativeMd": "Dùng `SETEX key seconds value` (tương đương `SET ... EX`).",
+      "extensionMd": "Thử `INFO memory` để xem dung lượng RAM Redis đang dùng.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `SET ... EX 120`, `TTL`, `HSET`, `HGETALL`."
+      ],
+      "verifyMd": "`TTL` trả về số giây <= 120; `HGETALL` in ra `user`, `an`, `ip`, `10.0.0.2`.",
+      "pitfallsMd": "Lưu cache vào Redis mà không đặt TTL, khiến RAM đầy 100% sau vài tuần chạy."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Thao tác Document Database (MongoDB) qua JSON Schema linh hoạt",
+      "promptMd": "Viết các lệnh `mongosh` (MongoDB) minh họa tính chất schema-less của Document DB: thêm 2 document sản phẩm vào collection `products` (1 tài liệu là Laptop có thêm trường `ram_gb: 16`, tài liệu kia là Sách có trường `author: \"Nana\"`), sau đó truy vấn tất cả sản phẩm có `price < 500`.",
+      "hint1": "MongoDB dùng toán tử `$lt` cho phép so sánh nhỏ hơn (`less than`).",
+      "hint2": "Không cần `CREATE TABLE` hay định nghĩa cột trước khi chèn.",
+      "solutionMd": "```javascript\ndb.products.insertMany([\n  { name: \"DevOps Laptop\", price: 1200, ram_gb: 16 },\n  { name: \"DevOps Handbook\", price: 40, author: \"Gene Kim\" }\n]);\n\ndb.products.find({ price: { $lt: 500 } });\n```",
+      "explanationMd": "Document DB (MongoDB) lưu bản ghi dưới dạng BSON/JSON tự do, rất tiện cho catalog thương mại điện tử nơi mỗi ngành hàng có bộ thuộc tính khác nhau.",
+      "alternativeMd": "PostgreSQL cũng hỗ trợ lưu dữ liệu bán cấu trúc bằng kiểu `JSONB` (có thể đánh index GIN!).",
+      "extensionMd": "Tạo index trên trường `price` trong MongoDB: `db.products.createIndex({ price: 1 })`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `insertMany` với 2 document có cấu trúc khác nhau.",
+        "Dùng `find({ price: { $lt: 500 } })`."
+      ],
+      "verifyMd": "`find({ price: { $lt: 500 } })` trả về document `DevOps Handbook`.",
+      "pitfallsMd": "Dùng Document DB cho hệ thống kế toán/ngân hàng cần JOIN nhiều bảng phức tạp và giao dịch ACID chặt chẽ."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Phân loại Use Case cho 6 loại Database",
+      "promptMd": "Gán mỗi bài toán thực tế sau vào đúng 1 trong 6 loại Database (`Relational`, `Key-Value`, `Document`, `Wide-Column`, `Graph`, `Search-Engine`) và giải thích ngắn 1 câu lý do:\n1. Lưu giao dịch chuyển khoản ngân hàng cần đảm bảo không mất/lệch tiền.\n2. Gợi ý bạn chung và phát hiện mạng lưới rửa tiền nhiều cấp.\n3. Lưu 1 triệu dòng log/sự kiện IoT ghi liên tục mỗi giây.\n4. Thanh tìm kiếm sản phẩm hỗ trợ gõ sai chính tả & lọc theo nhiều thuộc tính.\n5. Lưu giỏ hàng tạm / session đăng nhập tốc độ < 1ms.",
+      "hint1": "Tìm kiếm toàn văn → Search-Engine; Quan hệ nhiều tầng → Graph; Ghi IoT cực lớn → Wide-Column.",
+      "hint2": "Giao dịch tài chính → Relational (ACID); Session/Cache → Key-Value.",
+      "solutionMd": "1. **Giao dịch chuyển khoản:** **Relational (SQL)** (như PostgreSQL) — cần tính **ACID** chặt chẽ để cộng/trừ tiền hai tài khoản luôn toàn vẹn.\n2. **Gợi ý bạn chung / Fraud:** **Graph DB** (như Neo4j) — duyệt quan hệ nhiều tầng (`friend-of-friend`) nhanh hơn `JOIN` SQL rất nhiều.\n3. **Ghi sự kiện IoT / Time-series cực lớn:** **Wide-Column** (như Cassandra) — tối ưu ghi tốc độ cao và mở rộng ngang nhiều node.\n4. **Tìm kiếm toàn văn sản phẩm:** **Search-Engine** (như Elasticsearch) — dùng Inverted Index tìm kiếm mờ (fuzzy) và full-text nhanh.\n5. **Session / Cache tốc độ < 1ms:** **Key-Value** (như Redis) — truy xuất trực tiếp trong RAM với độ phức tạp $O(1)$.",
+      "explanationMd": "Chọn đúng loại Database theo mô hình truy cập dữ liệu (Access Pattern) giúp hệ thống đạt hiệu năng cao và chi phí thấp.",
+      "alternativeMd": "Dữ liệu log hiện đại cũng thường dùng cặp Elasticsearch/OpenSearch hoặc Loki.",
+      "extensionMd": "Nêu thêm ví dụ cho loại thứ 6 (**Document DB**): hệ thống quản lý bài viết CMS hoặc catalog đa thuộc tính.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đáp án chính xác cả 5 bài toán kèm lý do rõ ràng."
+      ],
+      "verifyMd": "Đối chiếu khớp hoàn toàn bảng phân loại trong `Bonus - Databases Handout`.",
+      "pitfallsMd": "Dùng `LIKE '%keyword%'` trên bảng SQL hàng chục triệu dòng để làm tính năng tìm kiếm thay vì Search-Engine."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Kiểm chứng tính chất ACID (Atomicity & Rollback) trong PostgreSQL",
+      "promptMd": "Mô phỏng giao dịch chuyển khoản 200 từ tài khoản `A` (số dư `1000`) sang tài khoản `B` (số dư `500`) trong một `BEGIN ... COMMIT` transaction. Giả lập bước cộng tiền cho `B` bị lỗi (hoặc gọi `ROLLBACK;`) và kiểm chứng số dư của `A` vẫn giữ nguyên `1000` (không bị trừ oan).",
+      "hint1": "Trong transaction chưa `COMMIT`, mọi thay đổi chỉ nhìn thấy trong session hiện tại và sẽ bị hủy sạch khi `ROLLBACK`.",
+      "hint2": "Có thể kiểm tra trước và sau `ROLLBACK` bằng `SELECT * FROM accounts;`.",
+      "solutionMd": "```sql\nCREATE TABLE accounts (name TEXT PRIMARY KEY, balance INT CHECK (balance >= 0));\nINSERT INTO accounts VALUES ('A', 1000), ('B', 500);\n\n-- Giao dịch thất bại giữa chừng -> Rollback toàn bộ\nBEGIN;\nUPDATE accounts SET balance = balance - 200 WHERE name = 'A';\n-- Giả sử bước cộng cho B gặp lỗi mạng/ứng dụng:\nROLLBACK;\nSELECT * FROM accounts; -- A vẫn là 1000, B vẫn là 500\n\n-- Giao dịch thành công -> Commit nguyên tử\nBEGIN;\nUPDATE accounts SET balance = balance - 200 WHERE name = 'A';\nUPDATE accounts SET balance = balance + 200 WHERE name = 'B';\nCOMMIT;\nSELECT * FROM accounts; -- A=800, B=700\n```",
+      "explanationMd": "Tính chất **Atomicity** đảm bảo chuỗi thao tác trong transaction hoặc thành công trọn vẹn, hoặc quay lui hoàn toàn.",
+      "alternativeMd": "Dùng `SAVEPOINT` để rollback một phần nhỏ bên trong transaction lớn.",
+      "extensionMd": "Thử trừ `1500` khỏi `A` để thấy ràng buộc `CHECK (balance >= 0)` bảo vệ tính **Consistency**.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Tạo bảng `accounts`.",
+        "Thực hiện `BEGIN; UPDATE ...; ROLLBACK;`.",
+        "Thực hiện lại giao dịch thành công với `COMMIT;`."
+      ],
+      "verifyMd": "Sau `ROLLBACK`, `A = 1000, B = 500`; sau `COMMIT`, `A = 800, B = 700`.",
+      "pitfallsMd": "Chạy 2 câu `UPDATE` rời rạc ở chế độ `autocommit` (không bọc `BEGIN...COMMIT`), khiến nếu app crash giữa 2 câu thì tiền bị trừ ở `A` mà không cộng cho `B`."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Xây dựng Rate Limiter đơn giản bằng Redis (INCR + EXPIRE)",
+      "promptMd": "Viết hàm Python (hoặc script Redis CLI) triển khai Rate Limiter giới hạn mỗi IP chỉ được gọi API tối đa `5` lần trong `60` giây: mỗi request gọi `INCR rate:<ip>`, nếu giá trị bằng `1` thì đặt `EXPIRE rate:<ip> 60`, nếu giá trị `> 5` thì từ chối (`429 Too Many Requests`).",
+      "hint1": "Nếu đặt lại `EXPIRE` ở mọi request, cửa sổ 60s sẽ bị trượt liên tục không bao giờ reset!",
+      "hint2": "Có thể test trực tiếp bằng `redis-cli` hoặc thư viện `redis` trong Python.",
+      "solutionMd": "```bash\n# Minh họa bằng redis-cli cho IP 10.0.0.9\ndocker run -d --name r-rate redis:7-alpine\nfor i in 1 2 3 4 5 6; do\n  CNT=$(docker exec r-rate redis-cli INCR rate:10.0.0.9)\n  if [ \"$CNT\" -eq 1 ]; then\n    docker exec r-rate redis-cli EXPIRE rate:10.0.0.9 60 >/dev/null\n  fi\n  if [ \"$CNT\" -gt 5 ]; then\n    echo \"Req $i: 429 Too Many Requests (count=$CNT)\"\n  else\n    echo \"Req $i: 200 OK (count=$CNT)\"\n  fi\ndone\ndocker rm -f r-rate\n```",
+      "explanationMd": "Redis thực thi `INCR` đơn luồng nguyên tử (atomic) ở tốc độ cực cao, rất lý tưởng để làm bộ đếm Rate Limiting phân tán cho nhiều instance backend dùng chung.",
+      "alternativeMd": "Dùng Lua script trong Redis để gộp `INCR` + `EXPIRE` thành 1 lệnh nguyên tử duy nhất (tránh crash giữa `INCR` và `EXPIRE`).",
+      "extensionMd": "Tìm hiểu thuật toán Sliding Window Rate Limiter dùng Redis Sorted Set (`ZSET`).",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Tăng bộ đếm nguyên tử bằng `INCR`.",
+        "Chỉ đặt `EXPIRE` khi bộ đếm bằng `1`.",
+        "Trả về True/False theo ngưỡng `5`."
+      ],
+      "verifyMd": "5 request đầu in `200 OK`, request thứ 6 in `429 Too Many Requests`.",
+      "pitfallsMd": "Dùng `GET` rồi cộng 1 trong Python rồi `SET` lại — dễ bị race condition khi nhiều request đến cùng mili-giây."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Dùng JSONB trong PostgreSQL — Khi nào Relational có thể thay thế Document DB?",
+      "promptMd": "Thực hành lưu cấu hình sản phẩm đa dạng bằng cột `attrs JSONB` trong PostgreSQL, tạo GIN Index trên cột `attrs` và truy vấn các sản phẩm có `attrs->>'color' = 'black'`. Giải thích ngắn khi nào dùng `PostgreSQL JSONB` là đủ thay vì dựng thêm MongoDB.",
+      "hint1": "Toán tử `@>` (`attrs @> '{\"color\": \"black\"}'`) tận dụng rất tốt `GIN` index trong PostgreSQL.",
+      "hint2": "Giữ kiến trúc gọn nhẹ khi quy mô chưa cần sharding MongoDB.",
+      "solutionMd": "```sql\nCREATE TABLE catalog (id SERIAL PRIMARY KEY, name TEXT, attrs JSONB);\nCREATE INDEX idx_catalog_attrs ON catalog USING GIN (attrs);\n\nINSERT INTO catalog (name, attrs) VALUES\n  ('Laptop Pro', '{\"color\": \"black\", \"ram\": 16}'),\n  ('Mouse Wireless', '{\"color\": \"white\", \"dpi\": 1600}');\n\nSELECT name, attrs FROM catalog WHERE attrs @> '{\"color\": \"black\"}';\n```",
+      "explanationMd": "Nếu hệ thống đã có PostgreSQL và chỉ có một phần nhỏ dữ liệu bán cấu trúc, dùng `JSONB` giúp giảm bớt 1 hệ thống Database phải vận hành/backup/giám sát (giảm độ phức tạp vận hành).",
+      "alternativeMd": "Dùng MongoDB khi dữ liệu 100% phi cấu trúc và cần sharding ngang tự động quy mô cực lớn.",
+      "extensionMd": "Thử chạy `EXPLAIN` với `attrs @> '{\"color\": \"black\"}'` trên bảng lớn.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Tạo bảng có cột `JSONB` và `GIN` index.",
+        "Truy vấn bằng toán tử `@>` hoặc `->>`."
+      ],
+      "verifyMd": "Truy vấn trả về đúng dòng `Laptop Pro`.",
+      "pitfallsMd": "Dùng kiểu `JSON` thường (lưu dạng text chậm) thay vì `JSONB` (lưu nhị phân hỗ trợ index GIN)."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế kiến trúc Polyglot Persistence cho nền tảng E-Commerce / Mạng xã hội",
+      "promptMd": "Một nền tảng TMĐT lớn gồm 5 phân hệ: (A) Quản lý đơn hàng & ví tiền; (B) Lưu session đăng nhập & giỏ hàng nóng; (C) Tìm kiếm sản phẩm tiếng Việt có dấu/không dấu & phân tích log hệ thống; (D) Lưu hàng tỷ dữ liệu hành vi clickstream/IoT ghi liên tục; (E) Hệ thống gợi ý kết bạn / phát hiện vòng tròn gian lận thanh toán. Hãy lập bảng thiết kế chọn Database cho từng phân hệ, nêu rõ lý do kỹ thuật và thách thức đồng bộ dữ liệu giữa chúng.",
+      "hint1": "Không ghi trực tiếp cùng lúc vào Postgres và Elasticsearch trong cùng request đồng bộ vì dễ lệch dữ liệu khi 1 bên lỗi!",
+      "hint2": "Dùng **CDC (Change Data Capture)** như Debezium + Kafka hoặc Outbox Pattern để đồng bộ dữ liệu từ SQL sang Elasticsearch/Redis.",
+      "solutionMd": "| Phân hệ | Database chọn | Lý do |\n| --- | --- | --- |\n| (A) Đơn hàng & Ví | **PostgreSQL (Relational)** | Cần ACID tuyệt đối, khóa ngoại và transaction |\n| (B) Session & Giỏ hàng | **Redis (Key-Value)** | Độ trễ < 1ms, hỗ trợ TTL tự hết hạn |\n| (C) Search & Log | **Elasticsearch (Search-Engine)** | Inverted Index tìm kiếm mờ, tổng hợp log |\n| (D) Clickstream/IoT | **Cassandra (Wide-Column)** | Ghi phân tán tốc độ cực cao, scale ngang |\n| (E) Fraud / Gợi ý | **Neo4j (Graph)** | Truy vấn quan hệ nhiều bước cực nhanh |\n\n**Thách thức đồng bộ & Giải pháp:** Dùng **Transactional Outbox Pattern** hoặc **CDC (Debezium)** đọc WAL từ PostgreSQL đẩy sang Kafka để cập nhật bất đồng bộ sang Elasticsearch/Neo4j, tránh lỗi lệch dữ liệu do dual-write.",
+      "explanationMd": "Polyglot Persistence mang lại hiệu năng tối ưu cho từng bài toán, nhưng cái giá phải trả là sự phức tạp vận hành và đồng bộ dữ liệu giữa các DB (Eventual Consistency).",
+      "alternativeMd": "Ở giai đoạn đầu, dùng PostgreSQL (kèm `JSONB` + Full-Text Search) + Redis là đủ cho 90% ứng dụng.",
+      "extensionMd": "Tìm hiểu mô hình Transactional Outbox Pattern.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Chọn đúng 5 loại DB khác nhau phù hợp 5 phân hệ.",
+        "Nêu thách thức đồng bộ dữ liệu (Dual-write vs CDC/Kafka)."
+      ],
+      "verifyMd": "Kiến trúc giải quyết được cả yêu cầu ACID cho tiền tệ lẫn tốc độ tìm kiếm/ghi log quy mô lớn.",
+      "pitfallsMd": "Áp dụng Polyglot Persistence với 5 loại DB ngay từ ngày đầu cho một startup nhỏ chỉ có 100 người dùng (Over-engineering)."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Xử lý bài toán Cache Invalidation & Cache Stampede trên Redis",
+      "promptMd": "Khi sử dụng Redis làm cache phía trước PostgreSQL: (1) Nếu dữ liệu sản phẩm vừa bị `UPDATE` giá trong PostgreSQL nhưng Redis vẫn giữ giá cũ suốt 10 phút TTL (Stale Cache), bạn xử lý thế nào? (2) Nếu một key cực nóng (`top_products`) vừa hết hạn TTL đúng lúc có 5.000 request ập vào cùng 1 giây, cả 5.000 request đều thấy Cache Miss và dồn thẳng vào PostgreSQL làm sập DB (**Cache Stampede**). Nêu 2 kỹ thuật chống Cache Stampede.",
+      "hint1": "Với Cache Invalidation: gọi `DEL product:<id>` sau khi transaction DB `COMMIT`.",
+      "hint2": "Với Stampede: dùng Redis `SET lock:<key> 1 NX EX 5` để chỉ cho 1 request đi query DB và nạp lại cache.",
+      "solutionMd": "1. **Xử lý Stale Cache (Cache Invalidation):**\n   - Sau khi `UPDATE` thành công và `COMMIT` trong PostgreSQL, chủ động gọi **`DEL product:<id>`** trên Redis (ưu tiên xóa key hơn là `SET` giá trị mới để tránh race condition khi 2 luồng ghi đè thứ tự ngược nhau).\n2. **Chống Cache Stampede (2 kỹ thuật):**\n   - **Mutex / Distributed Lock:** Khi Cache Miss, chỉ 1 request lấy được khóa `SET lock:top_products 1 NX EX 5` đi query PostgreSQL và ghi lại cache; các request khác đợi 50ms rồi đọc lại từ Redis (hoặc dùng `singleflight` trong app).\n   - **Jitter TTL & Background Refresh:** Thêm độ lệch ngẫu nhiên vào TTL (`300s + random(0..30s)`) để tránh nhiều key hết hạn cùng lúc, hoặc dùng worker chạy ngầm làm mới cache trước khi hết hạn.",
+      "explanationMd": "Hiểu Cache Invalidation và Cache Stampede giúp hệ thống giữ được độ chính xác dữ liệu và không bị sập dây chuyền khi Redis vừa hết hạn key nóng.",
+      "alternativeMd": "Dùng CDC (Debezium) lắng nghe thay đổi DB để tự động xóa key Redis.",
+      "extensionMd": "Tìm hiểu thêm về *Cache Penetration* (kẻ tấn công liên tục hỏi ID không tồn tại gây miss 100%) và cách chống bằng cache giá trị rỗng ngắn hạn hoặc Bloom Filter.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Nêu cách xử lý Stale Cache (Delete cache key sau khi DB commit, không update đè dễ race).",
+        "Nêu 2 cách chống Cache Stampede (Distributed Lock / Singleflight, hoặc Probabilistic Early Expiration / Background Refresh)."
+      ],
+      "verifyMd": "Khi giá sản phẩm thay đổi trong DB, `GET product:<id>` trên Redis được xóa ngay lập tức để lần đọc tiếp theo lấy giá mới.",
+      "pitfallsMd": "Xóa cache TRƯỚC khi DB `COMMIT` hoặc quên thêm `NX EX` khi tạo lock làm chết khóa vĩnh viễn nếu app crash."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Redis mất hết dữ liệu sau khi Restart Container",
+      "promptMd": "Một đội dùng Redis lưu dữ liệu quan trọng nhưng không gắn Docker Volume và giữ mặc định (hoặc tắt persistence `save \"\"`). Khi container Redis bị restart để nâng cấp, toàn bộ dữ liệu biến mất sạch! Hãy giải thích 2 cơ chế lưu đĩa bền vững của Redis (**RDB** và **AOF**) và lệnh bật cấu hình lưu trữ kèm volume trong Docker.",
+      "hint1": "RDB khôi phục nhanh nhưng có thể mất vài phút dữ liệu cuối; AOF ghi từng lệnh (`appendfsync everysec`) an toàn hơn.",
+      "hint2": "Bật AOF nhanh bằng cờ `--appendonly yes` khi chạy image `redis`.",
+      "solutionMd": "**2 cơ chế persistence của Redis:**\n1. **RDB (Redis Database):** Chụp snapshot toàn bộ dữ liệu RAM xuống đĩa (`dump.rdb`) theo chu kỳ (VD mỗi 5 phút nếu có >= 10 thay đổi). File nhỏ gọn, restart nhanh, nhưng có thể mất dữ liệu giữa 2 lần chụp.\n2. **AOF (Append-Only File):** Ghi lại từng lệnh ghi (`SET`, `HSET`, `DEL`...) vào file `appendonly.aof` (mặc định `appendfsync everysec` — tối đa mất 1 giây dữ liệu).\n\n**Cách chạy Docker Redis bền vững:**\n```bash\ndocker run -d --name redis-persist \\\n  -v redis_data:/data \\\n  redis:7-alpine redis-server --appendonly yes\n```",
+      "explanationMd": "Gắn named volume `/data` + bật `--appendonly yes` giúp Redis giữ nguyên dữ liệu qua các lần restart/nâng cấp container.",
+      "alternativeMd": "Nếu dùng Redis thuần túy làm **Cache tạm thời** (mất cũng đọc lại từ DB được), có thể tắt persistence để tối đa hóa tốc độ.",
+      "extensionMd": "Tìm hiểu chính sách giải phóng bộ nhớ `maxmemory` và `maxmemory-policy allkeys-lru` khi dùng Redis làm Cache.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Phân biệt RDB (Snapshot định kỳ) vs AOF (Append-Only File ghi mọi lệnh thay đổi).",
+        "Nêu lệnh `docker run` gắn volume `-v redis_data:/data` và `--appendonly yes`."
+      ],
+      "verifyMd": "`SET k1 v1`, `docker restart redis-persist`, sau đó `GET k1` vẫn trả về `\"v1\"`.",
+      "pitfallsMd": "Bật `--appendonly yes` nhưng quên `-v redis_data:/data` — khi `docker rm` và tạo container mới vẫn mất sạch dữ liệu!"
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Sai lầm dùng Redis làm Database chính hoặc dùng KEYS * trên Production",
+      "promptMd": "Kỹ sư mới nối vào Redis Production để tìm tất cả key session và gõ `KEYS session:*`. Ngay lập tức toàn bộ hệ thống web bị đứng hình trong 8 giây! Hãy giải thích vì sao lệnh `KEYS *` làm treo Redis Production và phải thay bằng lệnh nào.",
+      "hint1": "Redis xử lý các lệnh trên một luồng chính duy nhất: một lệnh chạy mất 8 giây sẽ chặn mọi lệnh khác trong 8 giây đó!",
+      "hint2": "Lệnh thay thế an toàn là `SCAN 0 MATCH session:* COUNT 100`.",
+      "solutionMd": "**Nguyên nhân:** Redis thực thi các lệnh truy vấn tuần tự trên **một luồng chính (single-threaded event loop)**. Khi có hàng triệu key, lệnh `KEYS session:*` phải duyệt toàn bộ keyspace trong một lần duy nhất ($O(N)$), làm nghẽn hoàn toàn luồng chính khiến hàng nghìn request của người dùng phải xếp hàng chờ (gây timeout toàn hệ thống).\n\n**Cách khắc phục:** Luôn dùng **`SCAN`** thay cho `KEYS`:\n```bash\nredis-cli --scan --pattern \"session:*\" --count 100\n# Hoặc dùng cursor thủ công:\n# SCAN 0 MATCH session:* COUNT 100\n```",
+      "explanationMd": "`SCAN` duyệt theo từng con trỏ (cursor) với số lượng nhỏ (`COUNT 100`), trả quyền kiểm soát lại cho Redis giữa các bước nên không bao giờ làm đứng hệ thống.",
+      "alternativeMd": "Lưu danh sách ID vào một Redis `SET` riêng nếu thường xuyên cần liệt kê.",
+      "extensionMd": "Tìm hiểu `UNLINK <key>` (xóa bất đồng bộ ở background thread) thay cho `DEL <key>` đối với các key khổng lồ.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Giải thích kiến trúc **Single-threaded** xử lý lệnh của Redis.",
+        "Thay `KEYS *` bằng **`SCAN`** (duyệt từng lô nhỏ không block)."
+      ],
+      "verifyMd": "Chạy `redis-cli --scan --pattern \"session:*\"` trả về danh sách key mà không làm tăng đột biến độ trễ các request khác.",
+      "pitfallsMd": "Gõ `KEYS *` hoặc `FLUSHALL` nhầm trên Redis Production! (Trên Production nên dùng `rename-command` để vô hiệu hóa `KEYS` và `FLUSHALL`)."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Định lý CAP — Chọn CP hay AP khi đứt mạng giữa các Data Center?",
+      "promptMd": "Hệ thống của bạn có 2 cụm máy chủ đặt ở Hà Nội và TP.HCM. Đột nhiên đường truyền cáp quang giữa 2 miền bị đứt (Network Partition — **P** xảy ra). Sếp hỏi bạn nên cấu hình hệ thống dữ liệu ưu tiên **Consistency (CP)** hay **Availability (AP)** cho 2 dịch vụ: (1) Cổng thanh toán ví điện tử; (2) Bảng tin mạng xã hội / lượt xem video.",
+      "hint1": "Định lý CAP phát biểu: trong hệ phân tán khi xảy ra phân mảnh mạng (P), hệ thống chỉ có thể đảm bảo C hoặc A.",
+      "hint2": "Ví tiền sai số dư nguy hiểm hơn tạm bảo trì 2 phút; bảng tin chậm cập nhật vài giây không sao nhưng phải luôn mở được.",
+      "solutionMd": "**Phân tích theo định lý CAP:**\nKhi xảy ra Network Partition (**P**), hai miền không nói chuyện được với nhau:\n1. **Cổng thanh toán / Ví điện tử → Chọn CP (Consistency + Partition Tolerance):**\n   - Nếu cho phép cả 2 miền cùng ghi nhận trừ tiền khi mất kết nối (AP), người dùng có thể tiêu cùng 1 số tiền 2 lần (Double Spending)! Do đó bắt buộc chọn **CP**: miền không nối được Primary phải từ chối giao dịch ghi (tạm ngưng thanh toán) để bảo toàn tính chính xác tuyệt đối của số dư.\n2. **Bảng tin mạng xã hội / Lượt xem → Chọn AP (Availability + Partition Tolerance):**\n   - Người dùng ở cả 2 miền vẫn cần xem và đăng bài bình thường. Việc bài đăng ở Hà Nội xuất hiện chậm hơn vài giây ở TP.HCM (*Eventual Consistency*) hoàn toàn chấp nhận được so với việc sập toàn bộ trang web.",
+      "explanationMd": "Hiểu CAP giúp kỹ sư DevOps/Architect không đòi hỏi một hệ thống vừa 100% nhất quán tức thời vừa 100% sẵn sàng khi đứt mạng (điều bất khả thi về mặt toán học).",
+      "alternativeMd": "Triển khai mô hình Hybrid: dịch vụ cốt lõi (ví tiền) dùng CP, dịch vụ phụ trợ (gợi ý, thống kê) dùng AP.",
+      "extensionMd": "Tìm hiểu vì sao `etcd` (bộ não của Kubernetes) là một hệ **CP** dùng thuật toán Raft.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích đúng định lý CAP (khi có P thì chỉ chọn được C hoặc A).",
+        "Chọn CP cho Ví điện tử và AP cho Bảng tin, giải thích rõ lý do."
+      ],
+      "verifyMd": "Lựa chọn khớp với thiết kế chuẩn của các hệ phân tán (Ví dụ ZooKeeper/etcd/RDBMS đồng bộ chọn CP; Cassandra/Dynamo chọn AP).",
+      "pitfallsMd": "Nghĩ rằng có một công nghệ Database đạt được cả C, A và P cùng một lúc khi mạng bị đứt."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Module 7: Ngăn xếp Polyglot Demo (PostgreSQL + Redis + Python API/Worker)",
+      "promptMd": "Tổng hợp Module 6 + Module 7: Viết một kịch bản Docker + Python hoàn chỉnh `m07_polyglot.py` kết nối đồng thời **PostgreSQL** (`pg-m07`, lưu dữ liệu chuẩn ACID) và **Redis** (`redis-m07`, làm Cache + Rate Limiter):\n1. Đọc cấu hình kết nối hoàn toàn từ biến môi trường (`PG_DSN`, `REDIS_HOST`, `REDIS_PORT`).\n2. Khi gọi hàm `get_user(user_id)`: kiểm tra Redis trước (`Cache Hit`), nếu chưa có (`Cache Miss`) thì đọc từ PostgreSQL và lưu vào Redis với TTL `30s`.\n3. Khi gọi `update_user_role(user_id, new_role)`: cập nhật trong PostgreSQL trong transaction, sau đó xóa key cache trên Redis (`Cache Invalidation`).\n4. Chạy kiểm chứng Cache Miss → Cache Hit → Invalidation → Cache Miss với dữ liệu mới.",
+      "hint1": "Có thể chạy script bên trong container `python:3.11-slim` gắn cùng `--network m07-net` và cài `psycopg[binary]` + `redis`.",
+      "hint2": "Đừng quên xóa key Redis khi `update_user_role` để tránh Stale Cache.",
+      "solutionMd": "```bash\ndocker network create m07-proj-net\ndocker run -d --name pg-m07 --network m07-proj-net -e POSTGRES_USER=app -e POSTGRES_PASSWORD=pass -e POSTGRES_DB=appdb postgres:16-alpine\ndocker run -d --name redis-m07 --network m07-proj-net redis:7-alpine --appendonly yes\nsleep 4\n\ndocker exec -i pg-m07 psql -U app -d appdb <<'SQL'\nCREATE TABLE users (id INT PRIMARY KEY, name TEXT, role TEXT);\nINSERT INTO users VALUES (1, 'An', 'dev');\nSQL\n\ndocker run --rm -i --network m07-proj-net -e PG_HOST=pg-m07 -e REDIS_HOST=redis-m07 python:3.11-slim bash -c \"\npip install -q psycopg2-binary redis && python - <<'PY'\nimport json, os, psycopg2, redis\n\npg = psycopg2.connect(host=os.environ['PG_HOST'], dbname='appdb', user='app', password='pass')\nrd = redis.Redis(host=os.environ['REDIS_HOST'], port=6379, decode_responses=True)\n\ndef get_user(uid):\n    cached = rd.get(f'user:{uid}')\n    if cached:\n        print('[CACHE HIT]', cached)\n        return json.loads(cached)\n    with pg.cursor() as cur:\n        cur.execute('SELECT id, name, role FROM users WHERE id = %s', (uid,))\n        row = cur.fetchone()\n    data = {'id': row[0], 'name': row[1], 'role': row[2]}\n    rd.set(f'user:{uid}', json.dumps(data), ex=30)\n    print('[CACHE MISS -> DB]', data)\n    return data\n\ndef update_role(uid, role):\n    with pg:\n        with pg.cursor() as cur:\n            cur.execute('UPDATE users SET role = %s WHERE id = %s', (role, uid))\n    rd.delete(f'user:{uid}')\n    print('[INVALIDATED CACHE]')\n\nget_user(1)\nget_user(1)\nupdate_role(1, 'sre')\nget_user(1)\nPY\n\"\n\ndocker rm -f pg-m07 redis-m07 && docker network rm m07-proj-net\n```",
+      "explanationMd": "Mini-project kết nối thực tế Python + Docker Network + PostgreSQL (ACID) + Redis (Cache + Invalidation), đặt nền móng cho kiến trúc đa container Docker ở Module 8.",
+      "alternativeMd": "Dùng Docker Compose để khởi động toàn bộ stack chỉ với `docker compose up`.",
+      "extensionMd": "Thêm `Rate Limiter` vào hàm `get_user` giới hạn 10 lần/phút.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đọc config từ Env Vars.",
+        "Thể hiện rõ Cache Hit, Cache Miss và Cache Invalidation.",
+        "Dùng Docker container kiểm chứng thực tế."
+      ],
+      "verifyMd": "Output in tuần tự: `[CACHE MISS -> DB] ... dev`, `[CACHE HIT] ... dev`, `[INVALIDATED CACHE]`, `[CACHE MISS -> DB] ... sre`.",
+      "pitfallsMd": "Quên `pg.commit()` (hoặc `with pg:`) khi `UPDATE` trong `psycopg2` làm thay đổi không được lưu vào PostgreSQL."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Chọn công cụ đơn giản nhất giải quyết được bài toán (Avoid Over-Engineering)",
+      "scenarioMd": "Dự án mới chỉ có 5.000 người dùng nhưng một bạn đề xuất dựng ngay cả PostgreSQL + MongoDB + Cassandra + Neo4j + Elasticsearch cho 'chuẩn Microservices Polyglot'.",
+      "reflectionMd": "Chi phí ẩn của việc vận hành nhiều loại Database cùng lúc là gì?",
+      "suggestedAnswerMd": "Mỗi hệ quản trị DB thêm vào đồng nghĩa thêm quy trình backup/restore, monitoring, nâng cấp bảo mật, xử lý sự cố và đồng bộ dữ liệu giữa các DB. Hãy bắt đầu đơn giản (thường là PostgreSQL + Redis), chỉ bổ sung thêm loại DB khác khi có bottleneck đo lường rõ ràng."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Hiểu Trade-off: Không có giải pháp nào hoàn hảo mọi mặt",
+      "scenarioMd": "Sếp yêu cầu một Database vừa có tốc độ đọc ghi dưới 1ms như RAM, vừa bền vững tuyệt đối ACID, vừa tìm kiếm full-text mờ tốt nhất, vừa phân tán toàn cầu không bao giờ mất đồng bộ.",
+      "reflectionMd": "Tại sao kỹ sư DevOps phải luôn tư duy theo sự đánh đổi (Trade-offs)?",
+      "suggestedAnswerMd": "Theo định lý CAP và vật lý phần cứng, mọi hệ thống đều phải đánh đổi: RAM nhanh nhưng đắt và dễ mất nếu không ghi đĩa; AOF an toàn hơn RDB nhưng tốn I/O hơn; Index tăng tốc đọc nhưng làm chậm ghi. Nhiệm vụ của kỹ sư là chọn sự đánh đổi phù hợp nhất với nghiệp vụ."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Quản lý dữ liệu bền vững cho Stateful Containers",
+      "scenarioMd": "Bạn chạy Redis hoặc PostgreSQL trong Docker mà không cấu hình Volume.",
+      "reflectionMd": "Điều gì phân biệt Stateless Container và Stateful Container?",
+      "suggestedAnswerMd": "Container sinh ra để có thể xóa và tạo lại bất cứ lúc nào. Với bất kỳ Database nào chạy trong container (dev hay prod), bắt buộc phải mount Persistent Volume cho thư mục dữ liệu và kiểm thử định kỳ quá trình backup/restore."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Ghép mỗi hệ quản trị cơ sở dữ liệu với đúng nhóm phân loại của nó:",
+      "payload": {
+        "pairs": {
+          "PostgreSQL": "Relational (SQL / ACID)",
+          "Redis": "Key-Value (In-Memory)",
+          "MongoDB": "Document (JSON / BSON)",
+          "Elasticsearch": "Search-Engine (Inverted Index)"
+        }
+      },
+      "explanationMd": "Đây là 4 đại diện tiêu biểu nhất trong 6 loại Database của tài liệu gốc.",
+      "type": "match",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Hai loại Database còn lại trong 6 loại phổ biến (ngoài Relational, Key-Value, Document, Search-Engine) là gì?",
+      "payload": {
+        "options": [
+          "Wide-Column (VD: Cassandra) và Graph (VD: Neo4j)",
+          "Flat-File và Spreadsheet",
+          "Object-Oriented và XML",
+          "Blockchain và Registry"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "6 loại gồm: Relational, Key-Value, Document, Wide-Column, Graph và Search-Engine.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Chữ **A** trong tính chất **ACID** của cơ sở dữ liệu quan hệ là viết tắt của từ nào và mang ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Availability — Luôn sẵn sàng mọi lúc",
+          "Atomicity — Giao dịch là nguyên tử: hoặc thành công toàn bộ, hoặc rollback hoàn toàn",
+          "Authentication — Xác thực người dùng",
+          "Asynchronous — Xử lý bất đồng bộ"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "ACID = Atomicity, Consistency, Isolation, Durability.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Khái niệm **Polyglot Persistence** trong kiến trúc phần mềm có nghĩa là gì?",
+      "payload": {
+        "options": [
+          "Viết code backend bằng nhiều ngôn ngữ lập trình",
+          "Sử dụng kết hợp nhiều loại Database khác nhau trong cùng một hệ thống, chọn đúng loại phù hợp cho từng nhu cầu dữ liệu",
+          "Sao lưu một Database sang 5 đám mây khác nhau",
+          "Chuyển toàn bộ SQL sang NoSQL"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Polyglot Persistence tận dụng điểm mạnh của từng loại DB (VD PostgreSQL cho đơn hàng, Redis cho cache, Elasticsearch cho tìm kiếm).",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Đúng hay Sai: Trên Redis Production có hàng triệu key, chạy lệnh `KEYS session:*` là cách an toàn và không ảnh hưởng tới các request khác.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Redis xử lý đơn luồng nên `KEYS *` ($O(N)$) sẽ làm treo toàn bộ Redis trong lúc duyệt. Phải dùng `SCAN`.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Để duyệt tìm các key khớp mẫu trên Redis Production mà không làm block các client khác, ta dùng lệnh `______` thay cho `KEYS`.",
+      "payload": {
+        "acceptedAnswers": [
+          "SCAN",
+          "scan"
+        ]
+      },
+      "explanationMd": "`SCAN` sử dụng cursor để duyệt từng lô nhỏ mà không chặn event loop của Redis.",
+      "type": "fill",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Trong Redis, sự khác biệt chính giữa **RDB** và **AOF** persistence là gì?",
+      "payload": {
+        "options": [
+          "RDB chụp ảnh snapshot định kỳ xuống đĩa; AOF ghi lại từng lệnh ghi (append-only) giúp ít mất dữ liệu hơn",
+          "RDB dùng cho Windows, AOF dùng cho Linux",
+          "AOF nhanh hơn RDB khi khởi động lại",
+          "Không có sự khác biệt nào"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "RDB gọn và restart nhanh; AOF an toàn dữ liệu hơn (tối đa mất ~1s với `everysec`). Có thể bật kết hợp cả hai.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Chọn TẤT CẢ các bài toán phù hợp nhất với **Graph Database** (như Neo4j):",
+      "payload": {
+        "options": [
+          "Hệ thống gợi ý bạn bè nhiều cấp trên mạng xã hội",
+          "Phát hiện mạng lưới gian lận tài chính phức tạp qua nhiều tài khoản liên kết",
+          "Lưu trữ ảnh và video dung lượng lớn",
+          "Truy vấn đường đi ngắn nhất giữa các thực thể liên kết chằng chịt"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
+      },
+      "explanationMd": "Graph DB tối ưu cho dữ liệu có nhiều mối quan hệ đa tầng (ảnh/video nên lưu ở Object Storage như S3).",
+      "type": "multi",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Khi sử dụng mô hình **Cache-Aside** (Redis + PostgreSQL), ngay sau khi `UPDATE` dữ liệu mới vào PostgreSQL, thao tác nào trên Redis được khuyến nghị để tránh Stale Cache?",
+      "payload": {
+        "options": [
+          "Xóa key cache tương ứng (`DEL key`) để lần đọc sau tự nạp dữ liệu mới nhất từ DB",
+          "Chạy `FLUSHALL` xóa sạch toàn bộ Redis",
+          "Tăng TTL của key cũ lên 24 giờ",
+          "Không làm gì cả"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Xóa đúng key bị thay đổi (`DEL key`) sau khi DB commit giúp tránh race condition và tránh dữ liệu cũ.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Theo định lý **CAP**, khi xảy ra sự cố phân mảnh mạng (**P** - Partition) giữa 2 trung tâm dữ liệu, một hệ thống ví điện tử nên chọn đặc tính nào?",
+      "payload": {
+        "options": [
+          "CP (Ưu tiên Consistency — thà tạm từ chối giao dịch ở nhánh bị cô lập còn hơn lệch số dư)",
+          "AP (Ưu tiên Availability — cứ cho tiêu tiền ở cả 2 bên rồi tính sau)",
+          "CA (Bỏ qua Partition Tolerance)",
+          "Không cần quan tâm đến CAP"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Hệ thống tài chính/ví tiền bắt buộc phải nhất quán số dư (CP).",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Sắp xếp đúng thứ tự luồng đọc dữ liệu của **Cache-Aside Pattern** khi dữ liệu chưa có trong Redis:",
+      "payload": {
+        "items": [
+          "Ứng dụng lưu dữ liệu vào Redis kèm TTL (SET ... EX)",
+          "Ứng dụng kiểm tra Redis -> Cache Miss (nil)",
+          "Ứng dụng trả dữ liệu về cho Client",
+          "Ứng dụng truy vấn dữ liệu từ PostgreSQL"
+        ],
+        "correctOrder": [
+          "Ứng dụng kiểm tra Redis -> Cache Miss (nil)",
+          "Ứng dụng truy vấn dữ liệu từ PostgreSQL",
+          "Ứng dụng lưu dữ liệu vào Redis kèm TTL (SET ... EX)",
+          "Ứng dụng trả dữ liệu về cho Client"
+        ]
+      },
+      "explanationMd": "Kiểm tra Cache → Miss → Đọc DB → Ghi vào Cache kèm TTL → Trả về Client.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Đúng hay Sai: Khi đã sử dụng PostgreSQL, bạn vẫn có thể lưu và đánh chỉ mục (GIN index) cho dữ liệu bán cấu trúc dạng JSON bằng kiểu dữ liệu `JSONB`.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Kiểu `JSONB` + `GIN` index của PostgreSQL rất mạnh cho nhiều bài toán bán cấu trúc.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Loại Database nào sử dụng **Inverted Index** (chỉ mục đảo ngược) để tìm kiếm toàn văn (full-text search) và phân tích log cực nhanh?",
+      "payload": {
+        "options": [
+          "Key-Value (Redis)",
+          "Search-Engine (Elasticsearch / OpenSearch)",
+          "Graph (Neo4j)",
+          "Wide-Column (Cassandra)"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Search-Engine như Elasticsearch sử dụng Inverted Index (Lucene).",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Hiện tượng **Cache Stampede** xảy ra khi nào?",
+      "payload": {
+        "options": [
+          "Khi một key cache cực nóng vừa hết hạn TTL đúng lúc có hàng nghìn request đồng thời ập xuống DB cùng lúc",
+          "Khi Redis tự động xóa key hết hạn",
+          "Khi PostgreSQL chạy `VACUUM`",
+          "Khi Docker Volume bị đầy"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Cache Stampede làm DB bị quá tải đột ngột khi một hot key hết hạn; khắc phục bằng Distributed Lock, Singleflight hoặc Jitter TTL.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Để đặt một key `token:123` tự động hết hạn sau `300` giây ngay trong lệnh `SET` của Redis, ta viết: `SET token:123 \"abc\" ______ 300`.",
+      "payload": {
+        "acceptedAnswers": [
+          "EX",
+          "ex"
+        ]
+      },
+      "explanationMd": "`EX` đặt thời gian sống theo giây (TTL); `PX` đặt theo mili-giây.",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "6 loại Database phổ biến",
+      "back": "Relational (SQL/ACID), Key-Value (Redis), Document (MongoDB), Wide-Column (Cassandra), Graph (Neo4j), Search-Engine (Elasticsearch)."
+    },
+    {
+      "front": "ACID là viết tắt của gì?",
+      "back": "Atomicity (Nguyên tử), Consistency (Nhất quán), Isolation (Cô lập), Durability (Bền vững)."
+    },
+    {
+      "front": "Polyglot Persistence",
+      "back": "Kết hợp nhiều loại DB phù hợp cho từng microservice/bài toán thay vì ép mọi thứ vào 1 DB duy nhất."
+    },
+    {
+      "front": "Redis: RDB vs AOF",
+      "back": "RDB chụp snapshot định kỳ (nhanh, gọn); AOF ghi log mọi lệnh thay đổi (an toàn hơn, ít mất dữ liệu)."
+    },
+    {
+      "front": "Redis: KEYS * vs SCAN",
+      "back": "KEYS * block toàn bộ Redis đơn luồng; luôn dùng SCAN để duyệt key từng lô an toàn trên Production."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Khi nào bạn chọn Relational Database (PostgreSQL) và khi nào chọn NoSQL (MongoDB / Redis / Cassandra)?",
+      "sampleAnswer": "Chọn PostgreSQL khi dữ liệu có cấu trúc rõ ràng, nhiều quan hệ JOIN phức tạp và đòi hỏi tính **ACID** nghiêm ngặt (tài chính, đơn hàng, ERP). Chọn Redis cho Cache/Session/Rate Limit (<1ms); MongoDB cho dữ liệu bán cấu trúc/schema thay đổi nhanh; Cassandra cho tải ghi cực lớn phân tán nhiều node."
+    },
+    {
+      "question": "Giải thích Cache-Aside Pattern và cách bạn xử lý Stale Cache & Cache Stampede.",
+      "sampleAnswer": "Trong Cache-Aside, app đọc Redis trước: Hit thì trả ngay; Miss thì đọc DB rồi ghi vào Redis kèm TTL. Khi dữ liệu DB được cập nhật, app `DEL` key cũ trên Redis sau khi commit để tránh Stale Cache. Để chống Cache Stampede khi hot key hết hạn, dùng Distributed Lock (`SET NX EX`) / Singleflight và Jitter TTL."
+    },
+    {
+      "question": "Tại sao không nên dùng `KEYS *` trên Redis Production?",
+      "sampleAnswer": "Redis thực thi lệnh trên một luồng chính duy nhất (single-threaded). `KEYS *` duyệt toàn bộ keyspace ($O(N)$), nếu có hàng triệu key sẽ làm treo toàn bộ Redis trong nhiều giây gây timeout hàng loạt. Thay vào đó luôn dùng `SCAN`."
+    }
+  ],
+  "resources": [
+    {
+      "title": "Bonus: Databases Handout (p11-20)",
+      "sourcePath": "NEW handouts + checklists/Bonus - Databases Handout.pdf",
+      "resourceType": "pdf"
+    }
+  ]
+}

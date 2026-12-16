@@ -1,0 +1,566 @@
+{
+  "dayNumber": 44,
+  "moduleCode": "M12",
+  "title": "Kiến trúc Kubernetes, Core Objects (Pod, Deployment, Service) & Minikube/kubectl",
+  "type": "learn",
+  "week": 7,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hiểu lý do cần Container Orchestration và nắm rõ kiến trúc Control Plane vs Worker Nodes của Kubernetes",
+    "Phân biệt Pod, ReplicaSet, Deployment và Service cơ bản trong Kubernetes",
+    "Viết và giải thích được cấu trúc file manifest YAML chuẩn (`apiVersion`, `kind`, `metadata`, `spec`)",
+    "Khởi chạy cụm Kubernetes cục bộ bằng Minikube và thành thạo các lệnh `kubectl` cốt lõi"
+  ],
+  "prerequisites": [
+    "Docker & Container (M08)",
+    "Cú pháp YAML cơ bản (M05 Ansible)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Ngày 44–47 sử dụng **Minikube** (hoặc `kind`) chạy hoàn toàn miễn phí trên máy cá nhân, không phát sinh chi phí Cloud.",
+  "theoryMd": "## 1. Vì sao cần Kubernetes? (`10 - Kubernetes Handout` p1–10)\n\nDocker Compose rất tốt trên **1 máy chủ đơn lẻ**, nhưng khi hệ thống có hàng trăm container chạy trên nhiều server, bạn cần:\n- **High Availability (HA):** Tự khởi động lại container/node khi chết (Self-healing).\n- **Auto-scaling:** Tăng/giảm số lượng replica theo CPU/RAM.\n- **Rolling Update & Rollback:** Cập nhật phiên bản mới không downtime (Zero-downtime deployment).\n- **Service Discovery & Load Balancing:** Tự định tuyến traffic nội bộ giữa các container.\n\n---\n\n## 2. Kiến trúc Kubernetes Cluster (`10 - Kubernetes Handout` p11–18)\n\n```mermaid\nflowchart LR\n  User[kubectl] --> API[kube-apiserver]\n  subgraph ControlPlane[\"Control Plane (Master)\"]\n    API <--> ETCD[(etcd Key-Value Store)]\n    API <--> Sched[kube-scheduler]\n    API <--> Ctrl[kube-controller-manager]\n  end\n  subgraph WorkerNode[\"Worker Node\"]\n    Kubelet[kubelet] --> Runtime[containerd / Docker]\n    KProxy[kube-proxy] --> Pods[Pods]\n    Kubelet --> Pods\n  end\n  API <--> Kubelet\n  API <--> KProxy\n```\n\n| Thành phần | Thuộc | Vai trò chính |\n|---|---|---|\n| **kube-apiserver** | Control Plane | Cổng giao tiếp duy nhất (REST API) của cluster; `kubectl` chỉ nói chuyện với API Server |\n| **etcd** | Control Plane | Cơ sở dữ liệu Key-Value phân tán lưu toàn bộ trạng thái cluster |\n| **kube-scheduler** | Control Plane | Chọn Worker Node phù hợp để đặt Pod mới tạo |\n| **kube-controller-manager** | Control Plane | Vòng lặp đối chiếu Desired State vs Actual State (Node, ReplicaSet, Endpoints...) |\n| **kubelet** | Worker Node | Agent trên mỗi node nhận lệnh từ API Server để chạy/giám sát Pod |\n| **kube-proxy** | Worker Node | Quản lý quy tắc mạng (`iptables`/`IPVS`) cho Service giao tiếp tới Pod |\n| **Container Runtime** | Worker Node | Thực thi container thực tế (`containerd`, `CRI-O`) |\n\n---\n\n## 3. Core Objects & Declarative YAML\n\n- **Pod:** Đơn vị triển khai nhỏ nhất trong K8s (bọc 1 hoặc vài container dùng chung IP và storage). Pod mang tính tạm thời (ephemeral) — chết đi sẽ được tạo lại với IP mới.\n- **ReplicaSet:** Đảm bảo luôn có đúng `replicas` số lượng Pod đang chạy.\n- **Deployment:** Quản lý ReplicaSet, hỗ trợ **Rolling Update** (cập nhật từng phần không gián đoạn) và **Rollback** (`kubectl rollout undo`).\n- **Service:** Cung cấp IP/DNS ổn định trỏ tới nhóm Pod qua `selector` (labels).\n\nCấu trúc 4 phần bắt buộc của mọi Kubernetes YAML:\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: nginx-deploy\n  labels:\n    app: nginx\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: nginx\n  template:\n    metadata:\n      labels:\n        app: nginx\n    spec:\n      containers:\n        - name: nginx\n          image: nginx:1.27-alpine\n          ports:\n            - containerPort: 80\n```",
+  "walkthroughMd": "## Demo từng bước: Chạy Deployment đầu tiên trên Minikube\n\n### Bước 1: Khởi động Minikube và kiểm tra node\n```bash\nminikube start --driver=docker\nkubectl get nodes\nkubectl get pods -A\n```\n\n### Bước 2: Áp dụng file `nginx-deployment.yaml` và kiểm tra\n```bash\nkubectl apply -f nginx-deployment.yaml\nkubectl get deployments\nkubectl get pods -l app=nginx -o wide\n```\n\n### Bước 3: Xem log, scale và cập nhật image (Rolling Update)\n```bash\nkubectl scale deployment nginx-deploy --replicas=3\nkubectl set image deployment/nginx-deploy nginx=nginx:1.27.3-alpine\nkubectl rollout status deployment/nginx-deploy\nkubectl rollout history deployment/nginx-deploy\n```",
+  "summaryMd": "- **Control Plane** (`apiserver`, `etcd`, `scheduler`, `controller-manager`) điều phối cụm; **Worker Node** (`kubelet`, `kube-proxy`, `containerd`) trực tiếp chạy Pod.\n- Không tạo Pod trần trong thực tế — luôn bọc trong **Deployment** để có Self-healing, Scaling và Rolling Update/Rollback.\n- Mọi manifest K8s gồm 4 khối chính: `apiVersion`, `kind`, `metadata`, `spec` (K8s tự duy trì `status`).",
+  "nextDayNoteMd": "Ngày mai (Ngày 45), chúng ta học sâu về **Namespaces, Services (`ClusterIP`, `NodePort`, `LoadBalancer`, `Headless`), Ingress, ConfigMap và Secret**.",
+  "lab": {
+    "title": "Lab M12-01: Triển khai & Rolling Update Deployment trên Minikube/kind",
+    "objectiveMd": "Viết manifest `Deployment` và `Service` cho ứng dụng web, triển khai lên cụm K8s local (Minikube), thực hành scale, rolling update image mới và rollback khi giả lập lỗi image.",
+    "requirementsMd": "1. Viết `web-deploy.yaml` tạo Deployment `web-app` với `replicas: 2`, image `nginx:1.26-alpine`, port `80`, gắn label `app: web-app`.\n2. Expose Deployment bằng Service `NodePort` hoặc `kubectl port-forward` để truy cập thử.\n3. Cập nhật image lên tag lỗi `nginx:tag-khong-ton-tai`, quan sát trạng thái `ImagePullBackOff`, rồi rollback về bản cũ.",
+    "verifyMd": "- `kubectl get deploy web-app` hiển thị `READY 2/2`.\n- Sau `kubectl rollout undo deployment/web-app`, cả 2 Pod quay lại trạng thái `Running`.",
+    "solutionMd": "```yaml\n# web-deploy.yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web-app\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web-app\n  template:\n    metadata:\n      labels:\n        app: web-app\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.26-alpine\n          ports:\n            - containerPort: 80\n```\n\n```bash\nkubectl apply -f web-deploy.yaml\nkubectl get pods -l app=web-app\nkubectl port-forward deployment/web-app 8080:80 &\ncurl -I http://localhost:8080\n\n# Gia lap loi image & rollback\nkubectl set image deployment/web-app web=nginx:tag-khong-ton-tai\nkubectl get pods -l app=web-app   # Thay ImagePullBackOff\nkubectl rollout undo deployment/web-app\nkubectl rollout status deployment/web-app\n```",
+    "isVerified": false
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Kiểm tra thông tin Cluster và thành phần Control Plane",
+      "promptMd": "Viết các lệnh `kubectl` để: (a) xem thông tin API Server, (b) liệt kê tất cả Node kèm OS/IP (`-o wide`), (c) liệt kê các Pod hệ thống đang chạy Control Plane trong namespace `kube-system`.",
+      "criteria": [
+        "Dùng `kubectl cluster-info`.",
+        "Dùng `kubectl get nodes -o wide` và `kubectl get pods -n kube-system`."
+      ],
+      "hint1": "Các thành phần Control Plane trên Minikube chạy dưới dạng Pod trong namespace `kube-system`.",
+      "hint2": "Thêm cờ `-n kube-system` hoặc `-A`.",
+      "solutionMd": "```bash\nkubectl cluster-info\nkubectl get nodes -o wide\nkubectl get pods -n kube-system\n```",
+      "explanationMd": "Namespace `kube-system` chứa `kube-apiserver`, `etcd`, `kube-scheduler`, `kube-controller-manager` và `coredns`.",
+      "verifyMd": "Output hiển thị các pod `etcd-minikube`, `kube-apiserver-minikube`, `coredns-...` ở trạng thái `Running`.",
+      "pitfallsMd": "Chạy `kubectl get pods` không có `-n kube-system` chỉ xem namespace `default` nên thấy rỗng.",
+      "alternativeMd": "Dùng `kubectl get all -A` để xem tổng quan toàn cluster.",
+      "extensionMd": "Chạy `kubectl api-resources` để xem danh sách toàn bộ resource và `apiVersion` tương ứng.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Tạo Pod bằng lệnh Imperative và xuất ra YAML template",
+      "promptMd": "Không viết tay từ đầu: dùng `kubectl run` để tạo nhanh file YAML `redis-pod.yaml` cho Pod tên `redis-cache` dùng image `redis:7-alpine`, mở port `6379`, mà KHÔNG tạo Pod ngay lên cluster.",
+      "criteria": [
+        "Dùng `--dry-run=client -o yaml`.",
+        "Chuyển hướng output ra file `redis-pod.yaml`."
+      ],
+      "hint1": "Trong thi CKA/thực tế, cờ `--dry-run=client -o yaml` giúp sinh YAML siêu nhanh.",
+      "hint2": "`kubectl run redis-cache --image=redis:7-alpine --port=6379 --dry-run=client -o yaml > redis-pod.yaml`.",
+      "solutionMd": "```bash\nkubectl run redis-cache --image=redis:7-alpine --port=6379 --dry-run=client -o yaml > redis-pod.yaml\ncat redis-pod.yaml\nkubectl apply -f redis-pod.yaml\n```",
+      "explanationMd": "Kết hợp lệnh imperative với `--dry-run=client -o yaml` là kỹ thuật chuẩn để sinh manifest declarative nhanh và không sai thụt lề YAML.",
+      "verifyMd": "File `redis-pod.yaml` có `kind: Pod`, `name: redis-cache`, `containerPort: 6379`.",
+      "pitfallsMd": "Quên `--dry-run=client` làm Pod bị tạo thẳng lên cluster mà không lưu lại file YAML.",
+      "alternativeMd": "Dùng tương tự với `kubectl create deployment my-app --image=nginx --replicas=3 --dry-run=client -o yaml > deploy.yaml`.",
+      "extensionMd": "Thêm nhãn `tier=cache` bằng cờ `--labels=tier=cache`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Xem Logs và Exec vào bên trong Pod đang chạy",
+      "promptMd": "Cho Pod tên `api-pod` (chứa 1 container). Viết các lệnh `kubectl` để: (a) xem 50 dòng log gần nhất và theo dõi real-time, (b) mở shell `sh` tương tác bên trong Pod, (c) xem chi tiết sự kiện (Events) của Pod.",
+      "criteria": [
+        "Dùng `kubectl logs --tail=50 -f`.",
+        "Dùng `kubectl exec -it ... -- sh` và `kubectl describe pod`."
+      ],
+      "hint1": "Dùng `--` trước lệnh shell trong `kubectl exec`.",
+      "hint2": "`kubectl describe pod api-pod` hiển thị phần `Events:` ở cuối rất hữu ích để debug.",
+      "solutionMd": "```bash\nkubectl logs --tail=50 -f api-pod\nkubectl exec -it api-pod -- sh\nkubectl describe pod api-pod\n```",
+      "explanationMd": "`logs`, `exec`, và `describe` là bộ 3 lệnh chẩn đoán cơ bản nhất khi vận hành Kubernetes.",
+      "verifyMd": "Terminal in log real-time hoặc vào được prompt `#` / `$` của container.",
+      "pitfallsMd": "Dùng `bash` trên image Alpine (chỉ có `sh`, không có `bash`).",
+      "alternativeMd": "Nếu Pod có nhiều container (sidecar), thêm `-c <container_name>` vào `logs` và `exec`.",
+      "extensionMd": "Xem log của container trước đó đã bị crash bằng cờ `--previous` (`-p`).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Viết Deployment YAML hoàn chỉnh với Resource Requests & Limits",
+      "promptMd": "Viết file `api-deployment.yaml` tạo Deployment tên `orders-api` với `3` replicas, image `nginx:1.27-alpine`, port `80`, có cấu hình `resources.requests` (`cpu: 100m`, `memory: 128Mi`) và `resources.limits` (`cpu: 250m`, `memory: 256Mi`).",
+      "criteria": [
+        "`apiVersion: apps/v1`, `kind: Deployment`.",
+        "Khớp `spec.selector.matchLabels` với `spec.template.metadata.labels`.",
+        "Có đủ `requests` và `limits` cho CPU/Memory."
+      ],
+      "hint1": "`100m` nghĩa là 0.1 vCPU (100 millicores).",
+      "hint2": "Nếu `matchLabels` khác với `template.metadata.labels`, API Server sẽ từ chối tạo Deployment.",
+      "solutionMd": "```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: orders-api\n  labels:\n    app: orders-api\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: orders-api\n  template:\n    metadata:\n      labels:\n        app: orders-api\n    spec:\n      containers:\n        - name: orders-api\n          image: nginx:1.27-alpine\n          ports:\n            - containerPort: 80\n          resources:\n            requests:\n              cpu: \"100m\"\n              memory: \"128Mi\"\n            limits:\n              cpu: \"250m\"\n              memory: \"256Mi\"\n```",
+      "explanationMd": "`requests` giúp `kube-scheduler` chọn Node đủ tài nguyên trống; `limits` ngăn 1 container ăn hết RAM của cả Node (OOMKill).",
+      "verifyMd": "`kubectl apply -f api-deployment.yaml` thành công và `kubectl describe deploy orders-api` hiện đúng Requests/Limits.",
+      "pitfallsMd": "Ghi sai đơn vị `128mb` hoặc `128MB` thay vì `128Mi` (Mebibytes).",
+      "alternativeMd": "Thêm `livenessProbe` và `readinessProbe` (sẽ dùng nhiều ở Ngày 47).",
+      "extensionMd": "Kiểm tra mức tiêu thụ thực tế bằng `kubectl top pods` (sau khi bật `minikube addons enable metrics-server`).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Scale và Rolling Update / Rollback Deployment",
+      "promptMd": "Cho Deployment `orders-api` đang chạy image `nginx:1.26-alpine` với 3 replicas. Viết chuỗi lệnh: (1) Scale lên 5 replicas, (2) Cập nhật image lên `nginx:1.27-alpine` kèm ghi chú lý do (`--record` hoặc annotation `kubernetes.io/change-cause`), (3) Kiểm tra lịch sử rollout và (4) Rollback về revision trước đó.",
+      "criteria": [
+        "Dùng `kubectl scale`, `kubectl set image`, `kubectl rollout history`, `kubectl rollout undo`."
+      ],
+      "hint1": "Từ K8s 1.24+ cờ `--record` bị deprecated; nên dùng `kubectl annotate deployment/orders-api kubernetes.io/change-cause=\"...\"`.",
+      "hint2": "`kubectl rollout undo deployment/orders-api --to-revision=1` để quay về chính xác revision 1.",
+      "solutionMd": "```bash\nkubectl scale deployment/orders-api --replicas=5\nkubectl set image deployment/orders-api orders-api=nginx:1.27-alpine\nkubectl annotate deployment/orders-api kubernetes.io/change-cause=\"Upgrade nginx to 1.27\"\nkubectl rollout status deployment/orders-api\nkubectl rollout history deployment/orders-api\nkubectl rollout undo deployment/orders-api\n```",
+      "explanationMd": "Deployment giữ lại các ReplicaSet cũ (mặc định `revisionHistoryLimit: 10`) để rollback gần như tức thì bằng cách scale ReplicaSet cũ lên và ReplicaSet mới xuống.",
+      "verifyMd": "`kubectl rollout history deployment/orders-api` hiển thị các revision; `kubectl describe deploy orders-api` thấy image quay về `1.26-alpine`.",
+      "pitfallsMd": "Gõ sai tên container trong `kubectl set image deployment/<deploy> <CONTAINER_NAME>=<image>` (không phải tên Deployment!).",
+      "alternativeMd": "Sửa trực tiếp `image:` trong file YAML rồi chạy `kubectl apply -f api-deployment.yaml` (chuẩn GitOps).",
+      "extensionMd": "Thử đặt `maxSurge: 1` và `maxUnavailable: 0` trong `strategy.rollingUpdate`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Label Selectors & Truy vấn Pod linh hoạt",
+      "promptMd": "Cluster có các Pod gắn nhãn `app=web,env=prod`, `app=web,env=dev`, `app=db,env=prod`. Viết lệnh `kubectl get pods` để: (a) chỉ lấy các Pod của `app=web` ở `env=prod`, (b) lấy tất cả Pod có `env` thuộc `{dev, staging}`, (c) thêm nhãn `owner=team-a` cho Pod `web-1`.",
+      "criteria": [
+        "Dùng `-l` với toán tử `=` và `in (...)`.",
+        "Dùng `kubectl label`."
+      ],
+      "hint1": "Equality-based selector: `-l app=web,env=prod`; Set-based selector: `-l 'env in (dev,staging)'`.",
+      "hint2": "Bọc biểu thức `in (...)` trong dấu nháy đơn để Bash không hiểu nhầm dấu ngoặc.",
+      "solutionMd": "```bash\nkubectl get pods -l app=web,env=prod\nkubectl get pods -l 'env in (dev,staging)'\nkubectl label pod web-1 owner=team-a\n```",
+      "explanationMd": "Labels & Selectors là cơ chế liên kết lỏng lẻo (loose coupling) cốt lõi của K8s giúp Deployment và Service tìm thấy đúng Pod.",
+      "verifyMd": "`kubectl get pods --show-labels` hiển thị cột `LABELS` đúng theo yêu cầu.",
+      "pitfallsMd": "Quên dấu nháy đơn quanh `'env in (dev,staging)'` gây lỗi `bash: syntax error near unexpected token '('`.",
+      "alternativeMd": "Dùng `-l 'env!=prod'` để loại trừ môi trường production.",
+      "extensionMd": "Xóa nhãn `owner` khỏi Pod bằng `kubectl label pod web-1 owner-`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế Multi-Container Pod (Sidecar Pattern)",
+      "promptMd": "Viết manifest `sidecar-pod.yaml` mô tả một Pod tên `app-with-log-agent` gồm 2 container dùng chung một `emptyDir` volume tên `shared-logs`: container 1 (`writer`) dùng `busybox` mỗi 5 giây ghi timestamp vào `/var/log/app/app.log`; container 2 (`reader`) dùng `busybox` chạy `tail -f /var/log/app/app.log`.",
+      "criteria": [
+        "2 container cùng nằm trong `spec.containers`.",
+        "Khai báo `volumes` kiểu `emptyDir: {}` và mount vào cả 2 container."
+      ],
+      "hint1": "Các container trong cùng 1 Pod chia sẻ chung Network namespace (localhost) và có thể chia sẻ Volume.",
+      "hint2": "Mount `shared-logs` vào `/var/log/app` ở cả 2 container.",
+      "solutionMd": "```yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: app-with-log-agent\nspec:\n  volumes:\n    - name: shared-logs\n      emptyDir: {}\n  containers:\n    - name: writer\n      image: busybox:1.36\n      command: [\"sh\", \"-c\", \"while true; do date >> /var/log/app/app.log; sleep 5; done\"]\n      volumeMounts:\n        - name: shared-logs\n          mountPath: /var/log/app\n    - name: reader\n      image: busybox:1.36\n      command: [\"sh\", \"-c\", \"tail -n+1 -F /var/log/app/app.log\"]\n      volumeMounts:\n        - name: shared-logs\n          mountPath: /var/log/app\n```",
+      "explanationMd": "Sidecar Pattern là ứng dụng kinh điển của Multi-container Pod (thường dùng cho log collector như Fluent Bit, hoặc service mesh proxy như Envoy).",
+      "verifyMd": "`kubectl logs app-with-log-agent -c reader` in ra các dòng timestamp mới mỗi 5 giây.",
+      "pitfallsMd": "Dùng `tail -f` khi file chưa kịp tạo ở giây đầu tiên (dùng `tail -F` sẽ chờ file xuất hiện).",
+      "alternativeMd": "Dùng `initContainers` nếu chỉ cần chạy chuẩn bị trước khi container chính khởi động.",
+      "extensionMd": "Thử kiểm tra `kubectl get pod app-with-log-agent` thấy cột `READY` hiển thị `2/2`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Giải thích & Mô phỏng vòng đời Pod khi Worker Node chết",
+      "promptMd": "Một Deployment `payment` có `replicas: 3` chạy trên 3 Worker Nodes (`node-1`, `node-2`, `node-3` — mỗi node 1 Pod). Đột ngột `node-2` bị mất điện hoàn toàn. Mô tả chính xác vai trò tương tác giữa `kubelet`, `kube-apiserver`, `etcd`, `kube-controller-manager` và `kube-scheduler` để khôi phục đủ 3 Pod.",
+      "criteria": [
+        "Nêu đúng cơ chế heartbeat/NodeCondition.",
+        "Nêu đúng trình tự Controller Manager → API Server → Scheduler → Kubelet."
+      ],
+      "hint1": "`kubelet` gửi heartbeat định kỳ lên `kube-apiserver`; mặc định sau ~40s mất tín hiệu node chuyển `NotReady` và sau ~5 phút Pod bị evict.",
+      "hint2": "ReplicaSet Controller thấy số Pod chạy giảm còn 2/3 nên tạo Pod mới (Pending) để Scheduler gán sang node khỏe.",
+      "solutionMd": "1. **`kubelet` trên `node-2` ngừng gửi heartbeat** → `node-controller` (trong `kube-controller-manager`) đánh dấu `node-2` là `NotReady` (sau ~40s), và sau `pod-eviction-timeout` (mặc định 5 phút) xóa/evict Pod trên `node-2`.\n2. **`replicaset-controller`** phát hiện Actual State (2 Pod) != Desired State (3 Pod) → gọi `kube-apiserver` tạo 1 Pod mới ở trạng thái `Pending` (lưu vào `etcd`).\n3. **`kube-scheduler`** phát hiện Pod `Pending` chưa có `nodeName` → lọc và chấm điểm các node khỏe (`node-1`, `node-3`), gán Pod vào node phù hợp nhất.\n4. **`kubelet`** trên node được chọn nhận thông báo từ `kube-apiserver`, gọi `containerd` kéo image và khởi chạy container, cập nhật trạng thái `Running`.",
+      "explanationMd": "Đây là cơ chế **Control Loop (Reconciliation)** cốt lõi làm nên tính tự phục hồi (Self-healing) của Kubernetes.",
+      "verifyMd": "Đối chiếu đủ 5 thành phần trong kiến trúc Control Plane + Worker Node.",
+      "pitfallsMd": "Nhầm tưởng Pod đang chạy trên `node-2` được 'di chuyển sống' (live migration) sang `node-1` — thực chất K8s tạo một **Pod mới hoàn toàn** ở node khác.",
+      "alternativeMd": "Có thể rút ngắn thời gian phản ứng bằng cách tinh chỉnh `tolerationSeconds` cho `node.kubernetes.io/unreachable` trên Pod.",
+      "extensionMd": "Tìm hiểu thêm về `PodDisruptionBudget (PDB)` để bảo vệ số Pod tối thiểu khi bảo trì node chủ động (`kubectl drain`).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Deployment báo `Invalid` — `selector` không khớp `template.metadata.labels`",
+      "promptMd": "Khi chạy `kubectl apply -f broken-deploy.yaml`, Kubernetes trả về lỗi:\n`The Deployment \"web\" is invalid: spec.template.metadata.labels: Invalid value: map[string]string{\"app\":\"frontend\"}: selector does not match template labels`.\n\nXem đoạn YAML sau và sửa lại cho đúng:\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web-front\n  template:\n    metadata:\n      labels:\n        app: frontend\n    spec:\n      containers:\n        - name: nginx\n          image: nginx:alpine\n```",
+      "criteria": [
+        "Xác định đúng cặp label lệch nhau (`web-front` vs `frontend`).",
+        "Đưa ra YAML đã sửa."
+      ],
+      "hint1": "Deployment tìm Pod của chính nó thông qua `spec.selector.matchLabels`.",
+      "hint2": "Đổi `matchLabels.app` và `template.metadata.labels.app` cho giống hệt nhau.",
+      "solutionMd": "**Nguyên nhân:** `spec.selector.matchLabels` đang tìm `app: web-front`, trong khi `spec.template.metadata.labels` lại gắn `app: frontend`.\n\n**Cách sửa:** Đồng bộ cả hai về cùng giá trị (ví dụ `app: frontend`):\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: frontend\n  template:\n    metadata:\n      labels:\n        app: frontend\n    spec:\n      containers:\n        - name: nginx\n          image: nginx:alpine\n```",
+      "explanationMd": "Kubernetes chặn ngay từ API Server để tránh tạo ra một Deployment tạo Pod nhưng không thể quản lý được chính các Pod đó.",
+      "verifyMd": "`kubectl apply -f broken-deploy.yaml` tạo Deployment và 2 Pod chạy thành công.",
+      "pitfallsMd": "Cố sửa `selector.matchLabels` của một Deployment *đã tồn tại* trên cluster — `spec.selector` của Deployment là **immutable** (bất biến), phải xóa tạo lại nếu muốn đổi selector.",
+      "alternativeMd": "Gắn thêm label phụ trong `template.metadata.labels` (vd `version: v1`) là hợp lệ miễn là nó chứa toàn bộ tập `matchLabels`.",
+      "extensionMd": "Kiểm tra điều gì xảy ra nếu bạn `kubectl label pod <pod-name> app-` trên 1 Pod đang thuộc Deployment.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Pod kẹt ở trạng thái `Pending` hoặc `CrashLoopBackOff`",
+      "promptMd": "Bạn vừa `kubectl apply` 2 Pod khác nhau:\n- Pod A đứng mãi ở `Pending`.\n- Pod B liên tục chuyển `Running` → `Error` → `CrashLoopBackOff`.\n\nHãy nêu lệnh kiểm tra đầu tiên cho từng Pod và 2 nguyên nhân phổ biến nhất cho mỗi trạng thái.",
+      "criteria": [
+        "Phân biệt dùng `kubectl describe pod` (cho `Pending`) vs `kubectl logs --previous` (cho `CrashLoopBackOff`).",
+        "Nêu đúng ít nhất 2 nguyên nhân cho mỗi trạng thái."
+      ],
+      "hint1": "Pod `Pending` nghĩa là chưa từng chạy container nào (nên `kubectl logs` sẽ trống rỗng!).",
+      "hint2": "Pod `CrashLoopBackOff` nghĩa là container đã chạy nhưng process chính (PID 1) bị lỗi thoát ngay.",
+      "solutionMd": "**Pod A (`Pending`):**\n- *Lệnh kiểm tra:* `kubectl describe pod <pod-a>` (xem mục `Events:` của `kube-scheduler`).\n- *2 nguyên nhân phổ biến:* (1) Không đủ CPU/RAM trống trên các Worker Node (`Insufficient cpu/memory`); (2) Không có Node nào khớp `nodeSelector` / `affinity` hoặc đang dính `Taint`.\n\n**Pod B (`CrashLoopBackOff`):**\n- *Lệnh kiểm tra:* `kubectl logs <pod-b>` và `kubectl logs <pod-b> --previous`.\n- *2 nguyên nhân phổ biến:* (1) Lỗi ứng dụng/lệnh CMD sai/thiếu biến môi trường khiến PID 1 thoát với exit code != 0; (2) Container `busybox`/`alpine` chỉ chạy lệnh một lần rồi kết thúc (thay vì chạy foreground daemon) hoặc bị `OOMKilled` (exit code 137).",
+      "explanationMd": "Biết chọn đúng lệnh (`describe` cho Pending/ImagePullBackOff vs `logs --previous` cho CrashLoopBackOff) giúp tiết kiệm 80% thời gian debug K8s.",
+      "verifyMd": "Xác định đúng thông báo `Insufficient memory` trong `Events` hoặc stacktrace trong `logs --previous`.",
+      "pitfallsMd": "Chạy `kubectl logs` cho Pod `Pending` hoặc chạy `kubectl exec` vào Pod đang `CrashLoopBackOff` (container đang chết nên không thể exec vào được).",
+      "alternativeMd": "Nếu container chết quá nhanh để debug, tạm thời override `command: [\"sleep\", \"3600\"]` trong manifest để `exec` vào kiểm tra môi trường.",
+      "extensionMd": "Phân biệt exit code `137` (SIGKILL/OOMKilled) vs `143` (SIGTERM) vs `1` (Application Error).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Đang dùng `docker run` và `docker-compose` trên 1 VM, khi nào nên chuyển sang Kubernetes?",
+      "promptMd": "Một team 4 người đang vận hành 2 container (1 backend Node.js + 1 PostgreSQL) trên 1 EC2 với traffic ổn định ~50 req/phút. Sếp hỏi có nên dựng ngay cụm Kubernetes Multi-node không. Bạn tư vấn thế nào dựa trên chi phí, độ phức tạp và nhu cầu thực tế?",
+      "criteria": [
+        "Đánh giá trade-off giữa Docker Compose đơn giản và độ phức tạp vận hành của Kubernetes.",
+        "Chỉ ra dấu hiệu thực sự cần K8s."
+      ],
+      "hint1": "Kubernetes giải quyết bài toán quy mô lớn, nhiều microservices, nhiều team và HA đa node.",
+      "hint2": "Đừng áp dụng K8s chỉ vì 'theo trend' (Resume-Driven Development) khi hệ thống quá nhỏ.",
+      "solutionMd": "**Khuyến nghị:** **Chưa nên** chuyển sang Kubernetes ngay ở giai đoạn này.\n- **Lý do:** Với 2 container và 50 req/phút, Docker Compose đáp ứng tốt với chi phí vận hành gần như bằng 0. Dựng K8s đòi hỏi thêm chi phí Control Plane/tài nguyên, kiến thức quản trị mạng/storage/upgrade K8s cho team 4 người.\n- **Khi nào NÊN chuyển sang K8s:** Khi hệ thống phình lên nhiều microservices (10+), cần auto-scaling tự động theo tải, cần zero-downtime rolling update qua nhiều node, hoặc cần chuẩn hóa triển khai đa môi trường cho nhiều team dev.",
+      "explanationMd": "Tư duy DevOps trưởng thành là chọn công cụ **vừa đủ** cho bài toán hiện tại (KISS / YAGNI), không lạm dụng công cụ phức tạp khi chưa cần.",
+      "verifyMd": "Lập luận nêu rõ cả ưu/nhược điểm và điều kiện kích hoạt chuyển đổi sang K8s.",
+      "pitfallsMd": "Mặc định trả lời 'luôn dùng K8s cho mọi dự án' mà bỏ qua chi phí hạ tầng và nhân sự vận hành.",
+      "alternativeMd": "Bước đệm trung gian có thể dùng PaaS/Container managed đơn giản hơn như AWS ECS Fargate hoặc Cloud Run.",
+      "extensionMd": "Nếu vẫn muốn tập làm quen K8s cho tương lai, team có thể dùng `k3s` hoặc `minikube` trên môi trường dev trước.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Ngày 44: Script Python kiểm tra Manifest Kubernetes cơ bản (Policy Lint)",
+      "promptMd": "Viết script Python `k8s_lint.py` đọc một file manifest K8s YAML (có thể dùng `PyYAML` `yaml.safe_load_all` để hỗ trợ nhiều document cách nhau bởi `---`), kiểm tra các Deployment bên trong xem: (1) có thiếu `resources.requests` / `resources.limits` không, (2) có dùng tag `:latest` hoặc không ghi tag ở `image` không. In cảnh báo và trả exit code `1` nếu vi phạm.",
+      "criteria": [
+        "Hỗ trợ multi-document YAML (`---`) bằng `yaml.safe_load_all`.",
+        "Kiểm tra đúng `kind == 'Deployment'`.",
+        "Bắt được cả `image: nginx` (thiếu tag) lẫn `image: nginx:latest`."
+      ],
+      "hint1": "Đường dẫn container trong Deployment là `doc['spec']['template']['spec']['containers']`.",
+      "hint2": "Kiểm tra tag: `':' not in img or img.endswith(':latest')`.",
+      "solutionMd": "```python\n#!/usr/bin/env python3\nimport sys\nimport yaml\n\ndef lint_k8s(path):\n    with open(path, \"r\", encoding=\"utf-8\") as f:\n        docs = list(yaml.safe_load_all(f))\n\n    errors = []\n    for doc in docs:\n        if not isinstance(doc, dict) or doc.get(\"kind\") != \"Deployment\":\n            continue\n        name = doc.get(\"metadata\", {}).get(\"name\", \"unknown\")\n        containers = doc.get(\"spec\", {}).get(\"template\", {}).get(\"spec\", {}).get(\"containers\", [])\n        for c in containers:\n            cname = c.get(\"name\", \"?\")\n            img = c.get(\"image\", \"\")\n            if \":\" not in img or img.endswith(\":latest\"):\n                errors.append(f\"Deployment/{name} container '{cname}': khong duoc dung tag ':latest' ({img})\")\n            res = c.get(\"resources\", {})\n            if \"requests\" not in res or \"limits\" not in res:\n                errors.append(f\"Deployment/{name} container '{cname}': thieu resources.requests hoac limits\")\n\n    if errors:\n        for e in errors:\n            print(\"FAIL:\", e)\n        sys.exit(1)\n    print(\"PASS: Manifest dat chuan!\")\n\nif __name__ == \"__main__\":\n    lint_k8s(sys.argv[1])\n```",
+      "explanationMd": "Tích hợp Python (M06) để làm Static Analysis cho YAML Kubernetes trước khi cho phép `kubectl apply` trong CI/CD.",
+      "verifyMd": "Chạy với YAML dùng `nginx:latest` thiếu `resources` → in 2 lỗi và exit code `1`.",
+      "pitfallsMd": "Dùng `yaml.safe_load` thay vì `safe_load_all` sẽ bị lỗi `ComposerError: expected a single document` khi file YAML có `---`.",
+      "alternativeMd": "Trong thực tế dùng các công cụ như `kubeconform`, `kubescape`, `datree` hoặc `kyverno`.",
+      "extensionMd": "Kiểm tra thêm `replicas >= 2` cho môi trường production.",
+      "isSupplement": true,
+      "isVerified": false
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Sự khác biệt tư duy giữa **Imperative** (`kubectl run ...`, `kubectl scale ...`) và **Declarative** (`kubectl apply -f manifest.yaml` lưu trong Git) trong Kubernetes là gì?",
+      "suggestedAnswerMd": "Imperative phù hợp để học nhanh, test tức thì hoặc sửa khẩn cấp, nhưng rất dễ gây lệch cấu hình (configuration drift) vì không lưu lịch sử thay đổi. Declarative + Git giúp mọi thay đổi hạ tầng được review qua Pull Request, tái lập chính xác trên nhiều môi trường và dễ rollback."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Tại sao Kubernetes không cho phép chạy container trực tiếp mà phải bọc bên trong khái niệm **Pod**?",
+      "suggestedAnswerMd": "Pod đóng vai trò lớp trừu tượng bọc quanh container runtime (nhờ đó K8s hỗ trợ `containerd`, `CRI-O`...), đồng thời cho phép nhóm các container phụ trợ (sidecar/initContainer) chia sẻ chung một IP/localhost và chung Volume mà vẫn giữ mỗi container 1 tiến trình chính."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tại sao không nên bỏ qua `resources.requests` và `resources.limits` khi triển khai Deployment lên Kubernetes?",
+      "suggestedAnswerMd": "Thiếu `requests` khiến `kube-scheduler` không biết Pod cần bao nhiêu tài nguyên nên có thể nhồi quá nhiều Pod vào 1 node; thiếu `limits` khiến 1 Pod bị memory leak có thể làm sập cả Worker Node và kéo chết các Pod dịch vụ khác."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Thành phần nào trong Kubernetes Control Plane đóng vai trò là cơ sở dữ liệu Key-Value lưu trữ toàn bộ trạng thái của cluster?",
+      "payload": {
+        "options": ["kube-scheduler", "kube-apiserver", "etcd", "kubelet"],
+        "correctIndex": 2
+      },
+      "explanationMd": "`etcd` là kho lưu trữ Key-Value phân tán lưu toàn bộ cấu hình và trạng thái của Kubernetes cluster.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Thành phần nào chạy trên mỗi **Worker Node**, có nhiệm vụ nhận spec từ API Server và đảm bảo các container trong Pod đang chạy khỏe mạnh?",
+      "payload": {
+        "options": ["kube-controller-manager", "kubelet", "kube-scheduler", "coredns"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`kubelet` là node agent chính trên từng Worker Node tương tác với Container Runtime (`containerd`) để quản lý Pod.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Đơn vị triển khai nhỏ nhất mà bạn có thể tạo và quản lý trong Kubernetes là gì?",
+      "payload": {
+        "options": ["Container", "Pod", "Node", "Deployment"],
+        "correctIndex": 1
+      },
+      "explanationMd": "Kubernetes không quản lý trực tiếp từng container rời mà bọc 1 (hoặc nhiều) container vào một **Pod**.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Khi một Pod bị xóa hoặc Node bị lỗi, Kubernetes sẽ di chuyển giữ nguyên địa chỉ IP cũ của Pod đó sang Node mới.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Pod mang tính tạm thời (ephemeral); khi Pod mới được tạo lại, nó nhận địa chỉ IP mới. Do đó cần **Service** để có IP/DNS cố định.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Vì sao trong thực tế ta luôn dùng **Deployment** thay vì tạo **Pod** đơn lẻ?",
+      "payload": {
+        "options": [
+          "Pod đơn lẻ không thể mở port mạng",
+          "Deployment quản lý ReplicaSet giúp tự phục hồi khi Pod/Node chết, hỗ trợ scale, rolling update và rollback",
+          "Pod đơn lẻ không thể gắn Volume",
+          "Deployment miễn phí RAM hơn Pod"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Pod đơn lẻ nếu chết sẽ mất vĩnh viễn; Deployment đảm bảo luôn duy trì đúng số bản sao và hỗ trợ cập nhật không gián đoạn.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Mỗi manifest YAML của Kubernetes bắt buộc phải có 4 trường gốc (top-level fields) nào?",
+      "payload": {
+        "options": [
+          "version, type, name, containers",
+          "apiVersion, kind, metadata, spec",
+          "provider, resource, variable, output",
+          "services, volumes, networks, ports"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Mọi đối tượng Kubernetes đều tuân theo cấu trúc `apiVersion`, `kind`, `metadata`, `spec` (và K8s tự quản lý `status`).",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Lệnh nào giúp sinh nhanh file YAML từ `kubectl run` hoặc `kubectl create` mà KHÔNG áp dụng lên cluster?",
+      "payload": {
+        "options": ["--test-only -o json", "--dry-run=client -o yaml", "--simulate -o yaml", "--preview"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`--dry-run=client -o yaml` in ra manifest YAML chuẩn để bạn lưu file và chỉnh sửa tiếp.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Pod đang ở trạng thái `CrashLoopBackOff`. Lệnh nào hữu ích nhất để xem nguyên nhân container bị thoát ngay khi vừa khởi động?",
+      "payload": {
+        "options": [
+          "kubectl get nodes",
+          "kubectl logs <pod-name> --previous",
+          "kubectl exec -it <pod-name> -- sh",
+          "kubectl cluster-info"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`--previous` lấy log của lần chạy bị crash ngay trước đó (khi container đang chết thì không thể `exec` vào).",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Lệnh quay lui (rollback) một Deployment tên `web` về phiên bản trước đó là `kubectl rollout ______ deployment/web`.",
+      "payload": {
+        "acceptedAnswers": ["undo"]
+      },
+      "explanationMd": "`kubectl rollout undo deployment/<name>` khôi phục ReplicaSet của revision trước đó.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những thành phần nào nằm trên **Control Plane** của Kubernetes?",
+      "payload": {
+        "options": ["kube-apiserver", "etcd", "kube-proxy", "kube-scheduler"],
+        "correctIndices": [0, 1, 3]
+      },
+      "explanationMd": "`kube-proxy` chạy trên Worker Node (cùng `kubelet` và container runtime); 3 thành phần còn lại thuộc Control Plane.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để khởi động một cụm Kubernetes 1-node cục bộ phục vụ học tập bằng Minikube sử dụng Docker driver, bạn chạy lệnh nào?",
+      "payload": {
+        "options": ["minikube init --docker", "minikube start --driver=docker", "kubectl start minikube", "docker minikube up"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`minikube start --driver=docker` tạo container chạy cả Control Plane và Worker Node cục bộ.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Pod vừa apply bị kẹt ở trạng thái `Pending` mãi không chạy. Bạn chạy `kubectl logs <pod>` thì không thấy gì. Vì sao?",
+      "payload": {
+        "options": [
+          "Vì logs của Pod Pending bị ẩn mặc định",
+          "Vì Pod Pending chưa được gán vào Worker Node nào và container chưa hề khởi chạy",
+          "Vì phải dùng `sudo kubectl logs`",
+          "Vì `etcd` chưa lưu log"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Khi Pod ở `Pending`, container chưa chạy nên không có stdout/stderr log; phải dùng `kubectl describe pod` xem `Events` từ `kube-scheduler`.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "understand",
+      "questionMd": "Sắp xếp đúng thứ tự luồng hoạt động khi bạn chạy `kubectl apply -f deploy.yaml` để tạo Pod mới:",
+      "payload": {
+        "items": [
+          "kubelet trên Worker Node gọi containerd kéo image và chạy container",
+          "kubectl gửi yêu cầu tới kube-apiserver và lưu Desired State vào etcd",
+          "kube-scheduler chọn Worker Node phù hợp để gán Pod",
+          "Deployment/ReplicaSet Controller tạo đối tượng Pod ở trạng thái Pending"
+        ],
+        "correctOrder": [
+          "kubectl gửi yêu cầu tới kube-apiserver và lưu Desired State vào etcd",
+          "Deployment/ReplicaSet Controller tạo đối tượng Pod ở trạng thái Pending",
+          "kube-scheduler chọn Worker Node phù hợp để gán Pod",
+          "kubelet trên Worker Node gọi containerd kéo image và chạy container"
+        ]
+      },
+      "explanationMd": "Mọi thành phần đều giao tiếp qua `kube-apiserver` theo mô hình Watch/Reconcile.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi lệnh `kubectl` với chức năng đúng của nó:",
+      "payload": {
+        "pairs": {
+          "kubectl apply -f": "Tạo hoặc cập nhật tài nguyên theo file YAML",
+          "kubectl describe": "Xem chi tiết cấu hình và Events của tài nguyên",
+          "kubectl exec -it": "Chạy lệnh tương tác bên trong container của Pod",
+          "kubectl rollout status": "Theo dõi tiến trình cập nhật Rolling Update"
+        }
+      },
+      "explanationMd": "Bộ lệnh `kubectl` nền tảng dùng hằng ngày.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `Deployment`, `resources.requests` và `resources.limits` khác nhau như thế nào?",
+      "payload": {
+        "options": [
+          "requests là mức tối đa cho phép; limits là mức tối thiểu để lên lịch",
+          "requests là mức tài nguyên đảm bảo dùng cho Scheduling; limits là trần tối đa container không được vượt quá",
+          "Cả hai giống hệt nhau",
+          "requests dùng cho CPU, limits dùng cho RAM"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`kube-scheduler` dựa vào `requests` để tìm Node đủ chỗ trống; container vượt quá `limits.memory` sẽ bị `OOMKilled`.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "4 thành phần chính của Kubernetes Control Plane?",
+      "backMd": "1. `kube-apiserver` (cổng API duy nhất)\n2. `etcd` (CSDL Key-Value)\n3. `kube-scheduler` (chọn Node cho Pod)\n4. `kube-controller-manager` (duy trì Desired State)"
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "3 thành phần chính trên mỗi Worker Node?",
+      "backMd": "1. `kubelet` (quản lý Pod trên node)\n2. `kube-proxy` (định tuyến mạng Service)\n3. Container Runtime (`containerd` / `CRI-O`)"
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "4 trường gốc bắt buộc trong mọi file YAML Kubernetes?",
+      "backMd": "`apiVersion`, `kind`, `metadata`, `spec`"
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Cách debug nhanh Pod `Pending` vs Pod `CrashLoopBackOff`?",
+      "backMd": "- `Pending`: dùng `kubectl describe pod <name>` xem mục `Events`.\n- `CrashLoopBackOff`: dùng `kubectl logs <name> --previous` xem lỗi trước khi crash."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Lệnh sinh YAML nhanh không tạo tài nguyên lên cluster?",
+      "backMd": "Thêm cờ `--dry-run=client -o yaml` (ví dụ `kubectl create deploy app --image=nginx --dry-run=client -o yaml > app.yaml`)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Giải thích kiến trúc tổng thể của một Kubernetes Cluster (Control Plane và Worker Node) và điều gì xảy ra khi bạn chạy `kubectl apply` tạo một Deployment?",
+      "answerMd": "**Control Plane** gồm `kube-apiserver` (REST API trung tâm), `etcd` (lưu state), `kube-scheduler` (chọn node), `kube-controller-manager` (vòng lặp đối chiếu state). **Worker Node** gồm `kubelet`, `kube-proxy` và Container Runtime.\nKhi chạy `kubectl apply`: API Server xác thực và lưu Deployment vào `etcd` → Deployment Controller tạo ReplicaSet → ReplicaSet Controller tạo Pod (`Pending`) → Scheduler gán Pod vào Node phù hợp → `kubelet` trên Node đó kéo image và khởi chạy container."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Sự khác nhau giữa Pod, ReplicaSet và Deployment là gì?",
+      "answerMd": "**Pod** là đơn vị chạy container nhỏ nhất nhưng không tự phục hồi nếu chết. **ReplicaSet** đảm bảo luôn có đúng N Pod chạy cùng lúc. **Deployment** là lớp trừu tượng cao hơn bọc ngoài ReplicaSet, cung cấp thêm cơ chế **Rolling Update** (cập nhật từng bước không downtime) và **Rollback** giữa các phiên bản ReplicaSet."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Nếu một Pod bị `CrashLoopBackOff` trên production, các bước bạn kiểm tra là gì?",
+      "answerMd": "1. Chạy `kubectl get pods` xem số lần `RESTARTS`.\n2. Chạy `kubectl logs <pod> --previous` xem stacktrace/lỗi của container vừa thoát.\n3. Chạy `kubectl describe pod <pod>` kiểm tra `Last State` (ví dụ `OOMKilled` Exit Code 137) và `Events` (probe fail, thiếu ConfigMap/Secret).\n4. Kiểm tra image tag, lệnh `CMD/ENTRYPOINT`, biến môi trường và kết nối tới DB/dependencies."
+    }
+  ],
+  "resources": [
+    {
+      "title": "10 - Kubernetes Handout (Trang 1–26: Architecture, Core Objects, Minikube)",
+      "sourcePath": "NEW handouts + checklists/10 - Kubernetes Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "DevOps_Introduction_Gradle_Jenkins.pdf (Slides 48–53: Kubernetes Intro)",
+      "sourcePath": "Lesson 9. Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf",
+      "resourceType": "slides"
+    }
+  ]
+}

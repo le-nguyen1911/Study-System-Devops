@@ -1,0 +1,538 @@
+{
+  "dayNumber": 42,
+  "moduleCode": "M11",
+  "title": "Ôn tập & Kiểm tra tổng hợp Tuần 6 (Jenkins CI/CD & Cloud/AWS)",
+  "type": "review",
+  "week": 6,
+  "durationMinutes": 240,
+  "objectives": [
+    "Hệ thống hóa toàn bộ kiến thức Tuần 6: Jenkins CI/CD (M10) và Cloud/IaaS + AWS IAM/VPC/EC2/ECR (M11)",
+    "Thiết kế hoàn chỉnh pipeline từ Git Commit → Dynamic Versioning → Build Docker → Push ECR → Deploy EC2",
+    "Tự kiểm tra năng lực qua bộ 8 bài tập tổng hợp và 18 câu trắc nghiệm Tuần 6"
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 36–41 (Tuần 6)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Ngày ôn tập Tuần 6 thực hành thiết kế và kiểm tra cấu hình cục bộ; nếu có chạy thử trên AWS Free Tier, hãy nhớ xóa EC2/NAT Gateway/ECR sau khi kiểm chứng.",
+  "theoryMd": "## Tổng kết kiến thức Tuần 6 (Ngày 36–41)\n\nTuần 6 kết nối **tự động hóa quy trình phần mềm (Jenkins CI/CD)** với **hạ tầng đám mây (Cloud/AWS)**:\n\n1. **Jenkins Core & Docker-in-Jenkins (Ngày 36):** Cài đặt Jenkins, mount `/var/run/docker.sock` hoặc dùng Docker agent, quản lý Tools (JDK, Maven, Node).\n2. **Pipeline as Code & Shared Libraries (Ngày 37–38):** Declarative `Jenkinsfile` (`agent`, `stages`, `steps`, `post`, `when`, `environment`), Multibranch Pipeline, Git Webhooks, và Groovy Shared Libraries (`vars/*.groovy`) để tái sử dụng code giữa nhiều repo.\n3. **Dynamic Versioning & Commit-back (Ngày 39):** Tự động tăng version (`mvn build-helper`, `npm version --no-git-tag-version`), commit lại lên Git kèm `[ci skip]` tránh vòng lặp vô tận.\n4. **Cloud/IaaS & AWS Networking/IAM (Ngày 40):** Phân biệt IaaS/PaaS/SaaS, chạy app trên Droplet bằng user riêng ít quyền, AWS IAM (Users/Groups/Policies/Roles), VPC CIDR (`2^(32-n)-5`), Public vs Private Subnet, IGW vs NAT Gateway, SG (Stateful) vs NACL (Stateless).\n5. **EC2, ECR & Deploy từ Jenkins (Ngày 41):** User Data bootstrap Docker, Key Pair `chmod 400`, login ECR (`get-login-password`), dùng `sshagent` + `server-cmds.sh` truyền `${IMAGE}` động vào `docker-compose.yaml`.",
+  "walkthroughMd": "## Checklist rà soát nhanh trước bài kiểm tra Tuần 6\n\n- **Jenkinsfile:** Phân biệt `withCredentials` vs `sshagent`; khi nào dùng `when { branch 'main' }`; xử lý `post { always { ... } failure { ... } }`.\n- **Dynamic Versioning:** Luôn có `[ci skip]` trong commit message khi Jenkins tự push version bump.\n- **AWS VPC:** Public Subnet trỏ `0.0.0.0/0` ra `IGW`; Private Subnet trỏ `0.0.0.0/0` ra `NAT Gateway` (đặt ở Public Subnet).\n- **EC2 + ECR:** EC2 gắn IAM Role để gọi `aws ecr get-login-password`, sau đó `docker login` rồi mới `docker compose pull && up -d`.",
+  "summaryMd": "- Đã nối thông mạch **Git → Jenkins (Shared Lib + Dynamic Version) → ECR → EC2 (VPC + IAM Role + Docker Compose)**.\n- Nắm vững nguyên tắc bảo mật Cloud: Least Privilege (IAM Role + user Linux riêng), SG Chaining, không commit secret.",
+  "nextDayNoteMd": "Ngày mai (Ngày 43) là ngày cuối của Module M11: **AWS CLI (`ec2`, `iam`), Query/Filter & Project cuối Module 11**.",
+  "lab": {
+    "title": "Lab Tổng hợp Tuần 6: Review End-to-End CI/CD Pipeline trên AWS VPC",
+    "requirementsMd": "1. Vẽ sơ đồ luồng mạng và CI/CD cho hệ thống gồm: Jenkins Server (Public Subnet hoặc Private + VPN), AWS ECR, và App EC2 (Private Subnet sau ALB).\n2. Viết `Jenkinsfile` gọi Shared Library `buildAndPushEcr(repo, tag)` và deploy sang EC2 qua `sshagent`.\n3. Kiểm tra cú pháp JSON của IAM Policy đi kèm.",
+    "verifyMd": "- Sơ đồ thể hiện đúng chiều kết nối VPC (IGW, ALB, NAT Gateway, ECR).\n- `Jenkinsfile` dùng đúng cú pháp Declarative Pipeline, không hardcode credentials.",
+    "solutionMd": "### 1. Kiến trúc tổng thể\n- **Public Subnet:** ALB (443/80), NAT Gateway, Bastion/Jenkins (hoặc Jenkins trong Private Subnet nhận Webhook qua ALB).\n- **Private Subnet:** App EC2 (chạy `docker compose`, SG chỉ mở port `8080` từ `sg-alb`), RDS (`5432` từ `sg-app`).\n\n### 2. `Jenkinsfile` gọi Shared Library\n```groovy\n@Library('devops-shared-lib') _\npipeline {\n  agent any\n  environment {\n    ECR_REPO = '123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/orders-api'\n  }\n  stages {\n    stage('Version & Build') {\n      steps {\n        script {\n          env.APP_VER = \"1.0.${BUILD_NUMBER}\"\n        }\n        sh 'mvn clean package -DskipTests'\n      }\n    }\n    stage('Build & Push ECR') {\n      steps {\n        buildAndPushEcr(env.ECR_REPO, env.APP_VER)\n      }\n    }\n    stage('Deploy EC2') {\n      when { branch 'main' }\n      steps {\n        sshagent(['ec2-ssh-key']) {\n          sh 'ssh -o StrictHostKeyChecking=no ec2-user@$EC2_HOST \"/opt/app/server-cmds.sh ${ECR_REPO}:${APP_VER} ap-southeast-1\"'\n        }\n      }\n    }\n  }\n}\n```\n**Lưu ý chi phí:** Khi thực hành thật trên AWS, xóa ALB, NAT Gateway và Terminate EC2 ngay sau khi nghiệm thu.",
+    "isVerified": false,
+    "objectiveMd": "Kiểm tra khả năng đọc-hiểu và ghép nối hoàn chỉnh kiến trúc Jenkins + AWS VPC + ECR + EC2 thông qua một bộ cấu hình tích hợp."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Tổng hợp Jenkins: Ngăn vòng lặp vô tận khi Jenkins commit version",
+      "promptMd": "Trong pipeline Dynamic Versioning, Jenkins chạy `git commit` tăng version lên `package.json` rồi `git push` lại lên GitLab/GitHub. Nếu repo có Webhook, điều gì xảy ra và cách ngăn chặn chuẩn là gì?",
+      "hint1": "Push mới từ Jenkins lại kích hoạt Webhook gọi Jenkins build tiếp!",
+      "hint2": "Thêm `[ci skip]` vào commit message hoặc cấu hình `Ignore commits with certain messages`.",
+      "solutionMd": "**Hiện tượng:** Mỗi lần Jenkins push commit tăng version, Git server lại bắn Webhook kích hoạt một build mới → tăng version tiếp → vòng lặp vô tận.\n\n**Cách ngăn chặn:**\n1. Thêm `[ci skip]` hoặc `[skip ci]` vào commit message: `git commit -m \"ci: bump version to $NEW_VER [ci skip]\"`.\n2. Trên Jenkins Job/Multibranch cấu hình SCM trait *Polling ignores commits with certain messages* (hoặc plugin `ci-skip`) để bỏ qua commit chứa `[ci skip]`.",
+      "explanationMd": "Đây là bẫy kinh điển khi triển khai Dynamic Versioning với Git Commit-back.",
+      "alternativeMd": "Dùng `git tag` thay vì commit sửa file, hoặc chỉ tăng version động lúc build image mà không commit ngược lại nhánh `main`.",
+      "extensionMd": "Cấu hình thêm `Ignore commits from certain users` (vd user `jenkins-bot`).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích được vòng lặp build vô tận.",
+        "Nêu đúng cách dùng `[ci skip]` hoặc filter trên plugin/SCM."
+      ],
+      "verifyMd": "Sau khi Jenkins tự push commit có `[ci skip]`, không có build thứ 2 tự động kích hoạt.",
+      "pitfallsMd": "Chỉ ghi `[ci skip]` trong commit message nhưng quên cài/bật trait bỏ qua trên Jenkins khiến Jenkins vẫn trigger."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Tổng hợp AWS VPC: Tính toán chia 4 Subnet đều nhau từ `/22`",
+      "promptMd": "Cho VPC CIDR `10.50.0.0/22`. Hãy chia thành 4 Subnet có kích thước bằng nhau (dùng cho 2 Public, 2 Private). Ghi rõ CIDR từng Subnet và số IP khả dụng trên AWS của mỗi Subnet.",
+      "hint1": "Chia làm 4 = `2^2`, vậy prefix tăng thêm 2 bit: `/22` → `/24`.",
+      "hint2": "`10.50.0.0/24`, `10.50.1.0/24`, `10.50.2.0/24`, `10.50.3.0/24`.",
+      "solutionMd": "Chia `/22` (1024 IP) thành 4 phần bằng nhau → mỗi Subnet là **`/24`** (256 IP, khả dụng `256 - 5 = 251` IP):\n- Public Subnet 1: `10.50.0.0/24` (251 IP)\n- Public Subnet 2: `10.50.1.0/24` (251 IP)\n- Private Subnet 1: `10.50.2.0/24` (251 IP)\n- Private Subnet 2: `10.50.3.0/24` (251 IP)",
+      "explanationMd": "Mỗi lần tăng prefix thêm 1 bit sẽ chia đôi dải IP; tăng 2 bit sẽ chia thành 4 subnet bằng nhau.",
+      "alternativeMd": "Thực tế thường chia subnet Private lớn hơn Public (ví dụ Private `/23`, Public `/25`).",
+      "extensionMd": "Nếu dùng `/25` thì mỗi subnet có bao nhiêu IP khả dụng trên AWS? (`128 - 5 = 123`).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Xác định prefix mới khi chia `/22` làm 4 phần.",
+        "Trừ 5 IP dự phòng của AWS."
+      ],
+      "verifyMd": "4 dải `/24` ghép lại phủ kín từ `10.50.0.0` đến `10.50.3.255` (tức `10.50.0.0/22`).",
+      "pitfallsMd": "Nhầm `10.50.0.0/22` sang `/23` (chỉ được 2 subnet) hoặc quên trừ 5 IP của AWS."
+    },
+    {
+      "orderIndex": 3,
+      "level": "medium",
+      "title": "Tổng hợp Jenkins Shared Library: Viết hàm `deployToEc2.groovy`",
+      "promptMd": "Viết file `vars/deployToEc2.groovy` trong Jenkins Shared Library nhận 3 tham số (`credId`, `host`, `image`), thực thi `sshagent` để gọi `/opt/app/server-cmds.sh` trên EC2.",
+      "hint1": "Các file trong `vars/` của Shared Library dùng hàm `def call(...)`.",
+      "hint2": "Truyền tham số vào chuỗi `sh` bằng dấu ngoặc kép `\"\"\"`.",
+      "solutionMd": "```groovy\n// vars/deployToEc2.groovy\ndef call(String credId, String host, String image) {\n  sshagent([credId]) {\n    sh \"\"\"\n      ssh -o StrictHostKeyChecking=no ec2-user@${host} \"/opt/app/server-cmds.sh ${image} ap-southeast-1\"\n    \"\"\"\n  }\n}\n```",
+      "explanationMd": "Đóng gói logic deploy thành hàm `deployToEc2` giúp hàng chục microservice dùng chung một chuẩn triển khai.",
+      "alternativeMd": "Nhận tham số dạng Map (`Map config = [:]`) để dễ mở rộng thêm optional parameters như `region` hoặc `user`.",
+      "extensionMd": "Thêm tham số `user = 'ec2-user'` mặc định vào hàm `call`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Định nghĩa `def call(String credId, String host, String image)`.",
+        "Dùng `sshagent([credId])`."
+      ],
+      "verifyMd": "Trong `Jenkinsfile` chỉ cần gọi `deployToEc2('ec2-ssh-key', env.EC2_HOST, env.FULL_IMAGE)`.",
+      "pitfallsMd": "Quên đặt tên file khớp với tên hàm hoặc dùng dấu nháy đơn `'...'` làm Groovy không nội suy `${host}`."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Tổng hợp IAM & Least Privilege: Sửa Policy quá rộng",
+      "promptMd": "Một đồng nghiệp viết IAM Policy cho Jenkins push image lên ECR như sau:\n```json\n{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"ecr:*\",\"Resource\":\"*\"}]}\n```\nHãy thu hẹp Policy này theo đúng chuẩn Least Privilege: chỉ cho phép push/pull vào duy nhất repo `payment-svc` ở Account `123456789012`, Region `ap-southeast-1`, không cho phép xóa repository (`DeleteRepository`).",
+      "hint1": "Không dùng `ecr:*` vì bao gồm cả `ecr:DeleteRepository` và `ecr:SetRepositoryPolicy`.",
+      "hint2": "ARN repo là `arn:aws:ecr:ap-southeast-1:123456789012:repository/payment-svc`.",
+      "solutionMd": "```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Sid\": \"ECRAuth\",\n      \"Effect\": \"Allow\",\n      \"Action\": \"ecr:GetAuthorizationToken\",\n      \"Resource\": \"*\"\n    },\n    {\n      \"Sid\": \"PushPullPaymentSvc\",\n      \"Effect\": \"Allow\",\n      \"Action\": [\n        \"ecr:BatchCheckLayerAvailability\",\n        \"ecr:GetDownloadUrlForLayer\",\n        \"ecr:BatchGetImage\",\n        \"ecr:PutImage\",\n        \"ecr:InitiateLayerUpload\",\n        \"ecr:UploadLayerPart\",\n        \"ecr:CompleteLayerUpload\"\n      ],\n      \"Resource\": \"arn:aws:ecr:ap-southeast-1:123456789012:repository/payment-svc\"\n    }\n  ]\n}\n```",
+      "explanationMd": "Việc tách riêng `GetAuthorizationToken` (`*`) và các quyền upload/download layer trên đúng ARN repo giúp ngăn Jenkins vô tình hoặc bị lợi dụng xóa mất các repository khác.",
+      "alternativeMd": "Thêm statement `Deny` cho `ecr:DeleteRepository` nếu muốn bảo vệ lớp thứ hai.",
+      "extensionMd": "Thêm `Condition` giới hạn chỉ gọi từ IP của Jenkins hoặc VPC Endpoint.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Tách `ecr:GetAuthorizationToken` với `Resource: \"*\"`.",
+        "Giới hạn các action push/pull vào đúng ARN của `payment-svc`."
+      ],
+      "verifyMd": "Kiểm tra `jq . policy.json` hợp lệ và không chứa `ecr:*` hay `ecr:DeleteRepository`.",
+      "pitfallsMd": "Gắn `Resource: \"arn:aws:ecr:...\"` cho `ecr:GetAuthorizationToken` (AWS không hỗ trợ resource-level cho action này)."
+    },
+    {
+      "orderIndex": 5,
+      "level": "debug",
+      "title": "Debug tổng hợp: Jenkins không build được Docker & không deploy được EC2",
+      "promptMd": "Một Jenkins container mới dựng trên EC2 gặp 2 lỗi liên tiếp:\n1. Stage Build: `docker: permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock`\n2. Stage Deploy: `Host key verification failed` khi chạy `scp`.\n\nNêu nguyên nhân và cách sửa dứt điểm cả 2 lỗi.",
+      "hint1": "User `jenkins` bên trong container không cùng GID với nhóm `docker` trên host.",
+      "hint2": "Chạy `chmod 666 /var/run/docker.sock` (lab) hoặc map `--group-add <docker_gid>` khi `docker run` Jenkins.",
+      "solutionMd": "**Lỗi 1 (`docker.sock permission denied`):**\n- *Nguyên nhân:* User `jenkins` trong container không thuộc nhóm sở hữu `/var/run/docker.sock` của máy host.\n- *Cách sửa:* Tìm GID của nhóm `docker` trên host (`stat -c '%g' /var/run/docker.sock`), rồi thêm `--group-add <GID>` vào `docker run` / `docker-compose.yml` của Jenkins (hoặc thêm `usermod -aG docker jenkins` trong custom Jenkins Dockerfile khớp GID).\n\n**Lỗi 2 (`Host key verification failed`):**\n- *Nguyên nhân:* `~/.ssh/known_hosts` trong container Jenkins chưa lưu SSH public key của EC2 đích.\n- *Cách sửa:* Thêm `-o StrictHostKeyChecking=no` vào lệnh `ssh`/`scp` hoặc chạy `ssh-keyscan -H $EC2_IP >> ~/.ssh/known_hosts` trước khi `scp`.",
+      "explanationMd": "Hai lỗi này là 2 lỗi phổ biến nhất trong Module 10 và Module 11 khi mới dựng Jenkins bằng Docker.",
+      "alternativeMd": "Dùng DinD (Docker-in-Docker) sidecar container kết nối qua `DOCKER_HOST=tcp://dind:2376`.",
+      "extensionMd": "Kiểm tra `id` bên trong Jenkins container để xác nhận các GID phụ.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích quyền truy cập `/var/run/docker.sock` trong Jenkins container.",
+        "Giải thích `StrictHostKeyChecking` / `known_hosts`."
+      ],
+      "verifyMd": "Trong Jenkins container: `docker ps` chạy thành công và `scp` không hỏi xác nhận host key.",
+      "pitfallsMd": "Chạy Jenkins container với `user: root` mãi mãi (không an toàn) thay vì dùng `--group-add`."
+    },
+    {
+      "orderIndex": 6,
+      "level": "debug",
+      "title": "Debug tổng hợp: Ứng dụng trên Droplet/EC2 chạy rồi nhưng trình duyệt không truy cập được",
+      "promptMd": "Bạn deploy file `app.jar` lên EC2 Ubuntu trong Public Subnet, chạy `java -jar app.jar --server.port=7071`. SSH vào EC2 chạy `curl http://localhost:7071` trả về JSON bình thường. Nhưng mở trình duyệt ngoài Internet vào `http://<PUBLIC_IP>:7071` bị quay mãi rồi Timeout. Liệt kê 4 điểm cần kiểm tra theo thứ tự.",
+      "hint1": "Nếu `curl localhost:7071` chạy được thì app không chết; vấn đề nằm ở lắng nghe IP nào hoặc tường lửa.",
+      "hint2": "Kiểm tra `ss -tlnp | grep 7071` xem app bind vào `127.0.0.1:7071` hay `0.0.0.0:7071`.",
+      "solutionMd": "**4 điểm cần kiểm tra:**\n1. **App bind address (`ss -tlnp | grep 7071`):** Nếu app chỉ lắng nghe `127.0.0.1:7071` (localhost) thì mọi kết nối từ ngoài vào đều bị từ chối; phải bind `0.0.0.0:7071`.\n2. **AWS Security Group (hoặc DigitalOcean Cloud Firewall):** Đã mở Inbound TCP port `7071` cho IP của bạn / `0.0.0.0/0` chưa?\n3. **OS Firewall (`sudo ufw status` / `iptables`):** UFW có đang bật và chặn port `7071` bên trong Ubuntu không?\n4. **VPC Route Table & NACL:** Subnet có route `0.0.0.0/0 -> IGW` chưa, và NACL Outbound có mở ephemeral ports `1024-65535` cho gói tin trả về không?",
+      "explanationMd": "Kiểm tra từ trong ra ngoài (App bind → OS Firewall → Security Group → NACL/Route Table) giúp khoanh vùng lỗi mạng Cloud trong 2 phút.",
+      "alternativeMd": "Đặt Nginx reverse proxy ở port `80/443` trỏ vào `127.0.0.1:7071` thay vì mở trực tiếp port `7071` ra Internet.",
+      "extensionMd": "Dùng **AWS VPC Reachability Analyzer** để tự động tìm điểm nghẽn mạng trong VPC.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Kiểm tra Security Group, NACL, OS Firewall (`ufw`), và địa chỉ bind (`127.0.0.1` vs `0.0.0.0`)."
+      ],
+      "verifyMd": "`nc -zv <PUBLIC_IP> 7071` từ máy local báo `succeeded!`.",
+      "pitfallsMd": "Chỉ kiểm tra Security Group mà quên mất `ufw` trên Ubuntu hoặc quên app đang bind `127.0.0.1`."
+    },
+    {
+      "orderIndex": 7,
+      "level": "scenario",
+      "title": "Tình huống tổng hợp: Chuyển ứng dụng từ Droplet thủ công sang AWS CI/CD hoàn toàn tự động",
+      "promptMd": "Startup đang chạy app Java `.jar` thủ công trên 1 Droplet (mỗi lần update phải `scp` tay và restart `java -jar`). Hãy đề xuất lộ trình nâng cấp lên AWS + Jenkins CI/CD gồm các bước cụ thể để đạt Zero manual SSH khi deploy và có thể rollback nhanh.",
+      "hint1": "Kết hợp M08 (Docker) + M10 (Jenkins) + M11 (AWS ECR + EC2).",
+      "hint2": "Dùng Dynamic Versioning (`$BUILD_NUMBER` hoặc SemVer) để tag image thay cho `latest`.",
+      "solutionMd": "**Lộ trình nâng cấp 4 bước:**\n1. **Containerize:** Viết multi-stage `Dockerfile` cho app Java (build bằng Maven/Gradle, chạy trên JRE `eclipse-temurin:21-jre-alpine` với non-root user) + `docker-compose.yaml` dùng biến `${IMAGE}`.\n2. **Chuẩn bị AWS:** Tạo VPC (Public/Private Subnets), Security Group chuẩn, tạo ECR repository, khởi tạo EC2 với User Data cài Docker và gắn IAM Role đọc ECR.\n3. **Thiết lập Jenkins Pipeline (`Jenkinsfile`):** Checkout Git → Run Unit Tests → Bump version → Build & Push Docker image tag cụ thể lên ECR → Gọi `sshagent` chạy `server-cmds.sh` trên EC2.\n4. **Rollback & Giám sát:** Lưu tag bản chạy ổn định trước đó; nếu healthcheck fail thì tự động chạy lại `server-cmds.sh` với tag cũ.",
+      "explanationMd": "Việc chuyển từ deploy file `.jar` thủ công sang Docker image bất biến (immutable) trên ECR giúp loại bỏ lỗi lệch môi trường và rollback chỉ mất vài giây.",
+      "alternativeMd": "Khi hệ thống lớn hơn (nhiều microservice), nâng cấp tiếp từ Docker Compose trên 1 EC2 sang **Amazon EKS (Kubernetes)** ở Module 12.",
+      "extensionMd": "Thêm stage quét lỗ hổng image bằng `trivy` trước khi push lên ECR.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Đóng gói thành Docker image.",
+        "Lưu image trên ECR, chạy trên EC2 bằng Docker Compose.",
+        "Tự động hóa qua Jenkins Pipeline."
+      ],
+      "verifyMd": "Merge PR vào nhánh `main` → sau 3 phút phiên bản mới tự chạy trên EC2 mà không cần thao tác tay.",
+      "pitfallsMd": "Vẫn giữ thói quen dùng tag `:latest` khiến rất khó biết chính xác bản nào đang chạy trên production khi cần rollback."
+    },
+    {
+      "orderIndex": 8,
+      "level": "project",
+      "title": "Mini-Project Tuần 6: Viết Script kiểm tra cú pháp & chuẩn bảo mật bộ file Deploy",
+      "promptMd": "Viết một script Python `validate_deploy_bundle.py` kiểm tra thư mục chứa bộ file deploy (`docker-compose.yaml`, `iam-policy.json`, `server-cmds.sh`), tự động xác nhận: (1) `iam-policy.json` hợp lệ JSON và không có `\"Action\": \"*\"`, (2) `docker-compose.yaml` không hardcode mật khẩu rõ (kiểm tra các từ khóa `PASSWORD=` không có `${`), (3) `server-cmds.sh` có `set -e` hoặc `set -euo pipefail`. Trả exit code `0` nếu đạt hết.",
+      "hint1": "Dùng `re.search(r'PASSWORD:\\s*(?!\\$\\{)\\S+', compose_text)` để bắt mật khẩu hardcode.",
+      "hint2": "Chạy thử script ngay trong container Python hoặc máy local.",
+      "solutionMd": "```python\n#!/usr/bin/env python3\nimport json\nimport re\nimport sys\nfrom pathlib import Path\n\ndef validate(bundle_dir=\".\"):\n    base = Path(bundle_dir)\n    errors = []\n\n    # 1. Check IAM Policy\n    iam_file = base / \"iam-policy.json\"\n    if not iam_file.exists():\n        errors.append(\"Thieu iam-policy.json\")\n    else:\n        policy = json.loads(iam_file.read_text(encoding=\"utf-8\"))\n        for st in policy.get(\"Statement\", []):\n            acts = st.get(\"Action\", [])\n            if acts == \"*\" or (isinstance(acts, list) and \"*\" in acts):\n                errors.append(\"iam-policy.json chua Action='*'!\")\n\n    # 2. Check docker-compose.yaml\n    comp_file = base / \"docker-compose.yaml\"\n    if not comp_file.exists():\n        errors.append(\"Thieu docker-compose.yaml\")\n    else:\n        txt = comp_file.read_text(encoding=\"utf-8\")\n        if re.search(r'(?i)(PASSWORD|SECRET)\\s*[:=]\\s*(?!\\$\\{)[^\\s#]+', txt):\n            errors.append(\"docker-compose.yaml co nguy co hardcode password/secret!\")\n\n    # 3. Check server-cmds.sh\n    sh_file = base / \"server-cmds.sh\"\n    if not sh_file.exists():\n        errors.append(\"Thieu server-cmds.sh\")\n    else:\n        stxt = sh_file.read_text(encoding=\"utf-8\")\n        if \"set -e\" not in stxt:\n            errors.append(\"server-cmds.sh thieu 'set -e' hoac 'set -euo pipefail'!\")\n\n    if errors:\n        for e in errors:\n            print(\"FAIL:\", e)\n        sys.exit(1)\n    print(\"ALL CHECKS PASSED!\")\n\nif __name__ == \"__main__\":\n    validate(sys.argv[1] if len(sys.argv) > 1 else \".\")\n```",
+      "explanationMd": "Tự động kiểm tra (linting/security check) bộ cấu hình deploy trước khi chạy Jenkins pipeline giúp phát hiện sớm lỗi bảo mật và cú pháp.",
+      "alternativeMd": "Đóng gói script này thành một step trong `Jenkinsfile` giai đoạn `Pre-flight Check`.",
+      "extensionMd": "Mở rộng kiểm tra `Jenkinsfile` không chứa chuỗi `password` hardcode.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Kiểm tra tồn tại cả 3 file.",
+        "Parse JSON bằng `json.load`.",
+        "Quét regex trên `docker-compose.yaml` và `server-cmds.sh`."
+      ],
+      "verifyMd": "Tạo thư mục test với 3 file chuẩn và chạy `python3 validate_deploy_bundle.py ./test_bundle` → in `ALL CHECKS PASSED!`.",
+      "pitfallsMd": "Quên xử lý trường hợp `PASSWORD:` có khoảng trắng hoặc comment `#` phía sau trong YAML."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Sau Tuần 6 (Jenkins + AWS), bạn thấy quy trình thủ công (SSH vào server gõ lệnh) so với quy trình Pipeline as Code (`Jenkinsfile` + `server-cmds.sh` + IaC/User Data) mang lại giá trị lớn nhất là gì cho doanh nghiệp?",
+      "suggestedAnswerMd": "**Tính lặp lại (Repeatability), khả năng kiểm toán (Auditability) và giảm phụ thuộc cá nhân (Bus Factor)**: mọi lần deploy đều đi qua cùng một quy trình chuẩn trong Git, có log ai build/deploy lúc nào, và bất kỳ thành viên mới nào cũng vận hành được thay vì chỉ một kỹ sư nhớ các bước gõ tay."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi thiết kế hệ thống Cloud cho dự án mới, tại sao luôn phải cân nhắc cả **Bảo mật** lẫn **Chi phí (FinOps)** ngay từ đầu?",
+      "suggestedAnswerMd": "Một thiết kế thiếu kiểm soát chi phí (như bật NAT Gateway ở mọi môi trường test, quên xóa EBS/EIP, chạy EC2 24/7) có thể tiêu tốn hàng trăm USD lãng phí mỗi tháng; còn thiếu bảo mật (lộ Access Key, mở port 22/5432 ra `0.0.0.0/0`) có thể khiến tài khoản bị chiếm quyền đào coin gây thiệt hại hàng nghìn USD chỉ sau một đêm."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Trong `Jenkinsfile` Declarative, block nào luôn chạy sau cùng dù các stage trước đó thành công hay thất bại (ví dụ để dọn workspace hoặc gửi thông báo)?",
+      "explanationMd": "Declarative Pipeline dùng `post { always { ... } }` (cùng các điều kiện `success`, `failure`, `unstable`).",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "finally",
+          "post { always { ... } }",
+          "cleanup",
+          "after"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Để Jenkins chỉ chạy stage `Deploy to Prod` khi code đang ở nhánh `main`, ta dùng directive nào trong `stage`?",
+      "explanationMd": "Directive `when { branch 'main' }` là cú pháp chuẩn của Declarative Pipeline (thường dùng với Multibranch Pipeline).",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "if (branch == 'main')",
+          "when { branch 'main' }",
+          "only { 'main' }",
+          "filter { branch 'main' }"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Trong Jenkins Shared Library, các hàm toàn cục (global variables) có thể gọi trực tiếp trong `Jenkinsfile` được đặt trong thư mục nào?",
+      "explanationMd": "Thư mục `vars/` chứa các file `.groovy` định nghĩa `def call(...)` để gọi trực tiếp bằng tên file trong `Jenkinsfile`.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "src/",
+          "vars/",
+          "resources/",
+          "lib/"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Đúng hay Sai: Khi Jenkins tự động commit thay đổi version lên Git và push lại repo đang cài Webhook, nên thêm `[ci skip]` vào commit message để tránh vòng lặp build vô tận.",
+      "explanationMd": "Đúng. Kết hợp `[ci skip]` và cấu hình SCM bỏ qua commit này giúp Jenkins không tự kích hoạt lại chính mình.",
+      "type": "truefalse",
+      "level": "understand",
+      "payload": {
+        "answer": true
+      }
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Lệnh `npm version patch --no-git-tag-version` trong Jenkins CI/CD có tác dụng gì?",
+      "explanationMd": "`--no-git-tag-version` giúp Jenkins chủ động tạo commit kèm `[ci skip]` sau khi tăng version.",
+      "type": "single",
+      "level": "apply",
+      "payload": {
+        "options": [
+          "Tăng số patch trong package.json và tự động git push",
+          "Tăng số patch trong package.json/package-lock.json mà KHÔNG tự tạo git commit hay tag",
+          "Xóa version cũ khỏi npm registry",
+          "Chỉ tăng version trên Docker image"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Trong `05 - Cloud & IaaS Basics`, mô hình nào bạn KHÔNG phải lo vá lỗi hệ điều hành (OS patching)?",
+      "explanationMd": "Droplet, EC2 và On-Prem VM đều là IaaS/hạ tầng bạn tự quản trị OS; từ PaaS trở lên nhà cung cấp lo phần OS.",
+      "type": "single",
+      "level": "understand",
+      "payload": {
+        "options": [
+          "DigitalOcean Droplet",
+          "AWS EC2",
+          "PaaS / SaaS",
+          "On-Premises VM"
+        ],
+        "correctIndex": 2
+      }
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Một Subnet AWS có CIDR `10.0.0.0/25` (128 IP). Số lượng IP khả dụng để gán cho EC2 trong Subnet này là bao nhiêu?",
+      "explanationMd": "`128 - 5 = 123` (AWS giữ 5 IP đầu/cuối trong mỗi subnet).",
+      "type": "single",
+      "level": "apply",
+      "payload": {
+        "options": [
+          "128",
+          "126",
+          "123",
+          "120"
+        ],
+        "correctIndex": 2
+      }
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Khác biệt cốt lõi về trạng thái giữa **Security Group** và **Network ACL** trên AWS là gì?",
+      "explanationMd": "Security Group tự nhớ trạng thái kết nối để cho traffic trả về; NACL kiểm tra độc lập cả Inbound và Outbound.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "Security Group là Stateful; Network ACL là Stateless",
+          "Security Group là Stateless; Network ACL là Stateful",
+          "Cả hai đều Stateful",
+          "Cả hai đều Stateless"
+        ],
+        "correctIndex": 0
+      }
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Để EC2 trong **Private Subnet** tải được Docker image từ Docker Hub qua Internet, thành phần nào phải được đặt ở **Public Subnet**?",
+      "explanationMd": "NAT Gateway đặt ở Public Subnet (nơi có route ra IGW) để chuyển tiếp traffic outbound cho Private Subnet.",
+      "type": "single",
+      "level": "understand",
+      "payload": {
+        "options": [
+          "Security Group",
+          "NAT Gateway",
+          "IAM Role",
+          "EBS Volume"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Trong IAM Policy, nếu một User có `Allow` ở Policy 1 và `Explicit Deny` ở Policy 2 cho cùng hành động `ec2:TerminateInstances`, kết quả cuối cùng là gì?",
+      "explanationMd": "Trong AWS IAM, Explicit Deny luôn có độ ưu tiên cao nhất và ghi đè mọi Allow.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "Allow",
+          "Deny",
+          "Tùy Region",
+          "Lỗi cú pháp"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Cách an toàn nhất để cấp quyền cho EC2 truy cập AWS S3 hoặc ECR là gì?",
+      "explanationMd": "IAM Role cấp temporary credentials tự động xoay vòng qua IMDSv2, tránh lộ static key.",
+      "type": "single",
+      "level": "apply",
+      "payload": {
+        "options": [
+          "Lưu AWS_ACCESS_KEY_ID vào `/etc/environment` trên EC2",
+          "Dùng Root Account key",
+          "Tạo IAM Role và gắn vào EC2 Instance Profile",
+          "Mở Public toàn bộ S3 và ECR"
+        ],
+        "correctIndex": 2
+      }
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Trên Linux/macOS, lệnh phân quyền chuẩn cho file SSH key EC2 `key.pem` để tránh lỗi `Permissions are too open` là `chmod ______ key.pem`.",
+      "explanationMd": "`chmod 400` chỉ cấp quyền đọc cho chủ sở hữu file.",
+      "type": "fill",
+      "level": "remember",
+      "payload": {
+        "acceptedAnswers": [
+          "400"
+        ]
+      }
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Token lấy từ lệnh `aws ecr get-login-password` có thời hạn hiệu lực là bao lâu?",
+      "explanationMd": "ECR authorization token có hiệu lực 12 giờ, do đó pipeline/script deploy nên gọi `get-login-password` trước khi push/pull.",
+      "type": "single",
+      "level": "remember",
+      "payload": {
+        "options": [
+          "15 phút",
+          "1 giờ",
+          "12 giờ",
+          "Vĩnh viễn"
+        ],
+        "correctIndex": 2
+      }
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Những tài nguyên AWS nào sau đây vẫn phát sinh chi phí ngay cả khi bạn đã **Stop** toàn bộ các máy EC2?",
+      "explanationMd": "Security Group miễn phí; còn EBS, NAT Gateway và unattached Elastic IP đều tiếp tục tính phí cho tới khi bạn xóa/release chúng.",
+      "type": "multi",
+      "level": "analyze",
+      "payload": {
+        "options": [
+          "EBS Volumes gắn với các EC2 đang Stop",
+          "NAT Gateway đang tồn tại trong VPC",
+          "Security Group chưa xóa",
+          "Elastic IP không gắn vào EC2 đang chạy"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
+      }
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Khi chạy Jenkins trong Docker container và gặp lỗi `permission denied` với `/var/run/docker.sock`, nguyên nhân thường gặp nhất là gì?",
+      "explanationMd": "Cần map `--group-add <docker_gid>` của host khi chạy container Jenkins.",
+      "type": "single",
+      "level": "understand",
+      "payload": {
+        "options": [
+          "Docker Hub bị sập",
+          "User `jenkins` trong container không có quyền ghi vào socket vì lệch GID nhóm `docker` với host",
+          "Jenkins thiếu plugin Git",
+          "Chưa cài Maven"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 16,
+      "questionMd": "Lệnh `ssh -o StrictHostKeyChecking=no ec2-user@$HOST ...` trong `Jenkinsfile` giải quyết vấn đề gì?",
+      "explanationMd": "Giúp pipeline không tương tác vượt qua bước xác nhận fingerprint lần đầu.",
+      "type": "single",
+      "level": "apply",
+      "payload": {
+        "options": [
+          "Bỏ qua việc kiểm tra password của EC2",
+          "Tự động chấp nhận host key lần đầu kết nối để script không bị treo chờ gõ `yes`",
+          "Mã hóa kết nối nhanh hơn",
+          "Tự động mở port 22 trên Security Group"
+        ],
+        "correctIndex": 1
+      }
+    },
+    {
+      "orderIndex": 17,
+      "questionMd": "Sắp xếp đúng thứ tự kiểm tra khi một ứng dụng vừa chạy trên EC2 bị Timeout từ trình duyệt bên ngoài:",
+      "explanationMd": "Đi từ lớp trong cùng (ứng dụng sống & bind đúng IP) ra OS firewall rồi tới mạng AWS (SG/NACL/Route Table).",
+      "type": "order",
+      "level": "analyze",
+      "payload": {
+        "items": [
+          "Kiểm tra Security Group Inbound và NACL của Subnet",
+          "Kiểm tra app đang lắng nghe trên `0.0.0.0:<port>` hay `127.0.0.1:<port>` bằng `ss -tlnp`",
+          "Kiểm tra `curl http://localhost:<port>` ngay bên trong EC2",
+          "Kiểm tra OS Firewall (`ufw` / `iptables`) trên EC2"
+        ],
+        "correctOrder": [
+          "Kiểm tra `curl http://localhost:<port>` ngay bên trong EC2",
+          "Kiểm tra app đang lắng nghe trên `0.0.0.0:<port>` hay `127.0.0.1:<port>` bằng `ss -tlnp`",
+          "Kiểm tra OS Firewall (`ufw` / `iptables`) trên EC2",
+          "Kiểm tra Security Group Inbound và NACL của Subnet"
+        ]
+      }
+    },
+    {
+      "orderIndex": 18,
+      "questionMd": "Ghép mỗi công cụ/dịch vụ Tuần 6 với vai trò chính của nó:",
+      "explanationMd": "4 thành phần trụ cột kết hợp CI/CD Jenkins với hạ tầng AWS.",
+      "type": "match",
+      "level": "remember",
+      "payload": {
+        "pairs": {
+          "AWS ECR": "Lưu trữ Docker image riêng tư trên AWS",
+          "Jenkins sshagent": "Cung cấp SSH private key tạm thời cho scp/ssh",
+          "NAT Gateway": "Cho phép Private Subnet đi ra Internet chiều outbound",
+          "EC2 User Data": "Chạy script bootstrap khi máy ảo khởi động lần đầu"
+        }
+      }
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "3 điểm cần có khi deploy từ Jenkins lên EC2 không hardcode?",
+      "backMd": "1. Truyền `IMAGE` qua tham số cho `server-cmds.sh`.\n2. Dùng `${IMAGE}` trong `docker-compose.yaml`.\n3. Lưu key SSH/secret trong Jenkins Credentials (`sshagent` / `withCredentials`)."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Tại sao NAT Gateway không đặt trong Private Subnet?",
+      "backMd": "Vì NAT Gateway cần IP Public (Elastic IP) và đường ra Internet Gateway, nên bắt buộc đặt ở **Public Subnet**."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Quy tắc đánh giá quyền trong AWS IAM?",
+      "backMd": "Mặc định **Implicit Deny** → kiểm tra **Allow** → **Explicit Deny** luôn thắng mọi Allow."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "4 bước dọn tài nguyên AWS sau Lab tránh mất tiền?",
+      "backMd": "1. Terminate EC2.\n2. Xóa NAT Gateway & Release Elastic IP.\n3. Xóa Load Balancer / RDS (nếu có).\n4. Xóa ECR images/repo vượt Free Tier."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Khi thiết kế một Jenkins CI/CD pipeline đẩy ứng dụng lên AWS EC2, bạn bảo mật credentials và server đích như thế nào?",
+      "answerMd": "- **Credentials:** Lưu SSH key trong Jenkins Credentials (dùng `sshagent`), dùng IAM Role cho EC2 thay vì lưu AWS Access Key tĩnh trên server.\n- **Server đích:** Tắt password SSH, dùng SSH key; đặt EC2 trong Private Subnet nếu có thể (hoặc chỉ mở port 22 cho IP Jenkins / dùng AWS SSM); chạy app với user ít quyền hoặc bên trong Docker container non-root."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Nếu một EC2 ở Private Subnet không kết nối được ra Internet, bạn kiểm tra theo checklist nào?",
+      "answerMd": "1. Route Table của Private Subnet có `0.0.0.0/0` trỏ về NAT Gateway chưa?\n2. NAT Gateway có nằm trong Public Subnet (nơi có route `0.0.0.0/0 -> IGW`) và có Elastic IP chưa?\n3. Security Group Outbound của EC2 có mở chiều ra chưa?\n4. NACL của Subnet có chặn chiều đi hoặc ephemeral ports chiều về (`1024-65535`) không?"
+    }
+  ],
+  "resources": [
+    {
+      "title": "08 - Jenkins Handout & Checklist",
+      "sourcePath": "NEW handouts + checklists/08 - Jenkins Handout.pdf",
+      "resourceType": "Tài liệu gốc"
+    },
+    {
+      "title": "09 - AWS Handout & Checklist",
+      "sourcePath": "NEW handouts + checklists/09 - AWS Handout.pdf",
+      "resourceType": "Tài liệu gốc"
+    }
+  ]
+}

@@ -1,0 +1,576 @@
+{
+  "dayNumber": 24,
+  "moduleCode": "M06",
+  "title": "Boto3 Automation Thực chiến (EC2/EKS/EBS Snapshots), Website Monitoring & Mini-Project M06",
+  "type": "learn",
+  "week": 4,
+  "durationMinutes": 270,
+  "objectives": [
+    "Viết script `boto3` giám sát trạng thái EC2 (`describe_instance_status`), tự động gắn Tag hàng loạt (`create_tags`) và kiểm tra thông tin cụm EKS (`list_clusters`, `describe_cluster`).",
+    "Tự động hóa sao lưu dữ liệu EBS: tạo Snapshot định kỳ theo tag (`create_snapshot`), dọn dẹp snapshot cũ chỉ giữ lại N bản mới nhất (`delete_snapshot`), và khôi phục Volume từ Snapshot (`create_volume`, `attach_volume`).",
+    "Xây dựng kịch bản Website Health Monitoring với `requests`, gửi email cảnh báo qua `smtplib`, và tự động khởi động lại container/dịch vụ từ xa qua SSH bằng `paramiko` (kèm thư viện `schedule`).",
+    "Hoàn thành Mini-Project Module 6: Hệ thống Auto-Heal & EBS Backup Runner viết bằng Python."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 22-23: Python OOP/Error Handling, `requests`, `boto3` basics và `venv`."
+  ],
+  "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí AWS:** Khi chạy thật các script `create_snapshot` và `create_volume` trên tài khoản AWS, EBS Snapshot và EBS Volume tính phí theo GB/tháng (Free Tier có 30GB EBS + 1GB Snapshot hạn mức). Hãy test trên **LocalStack** trước hoặc dọn sạch (`delete_volume`, `delete_snapshot`) ngay sau khi thực hành!",
+  "theoryMd": "## 1. Boto3 EC2 Health Checks & Tagging (`14 - Automation`)\n- `describe_instances()` chỉ cho biết trạng thái VM (`running`, `stopped`), chưa chắc hệ điều hành bên trong đã boot xong. Để biết **System Status Check** và **Instance Status Check** (2/2 checks passed), ta dùng `describe_instance_status(IncludeAllInstances=True)`.\n- Kết hợp thư viện **`schedule`** (`pip install schedule`) để chạy hàm kiểm tra mỗi 5 phút trong một vòng lặp nền.\n\n---\n\n## 2. EBS Snapshot Backup, Cleanup & Restore\nQuy trình bảo vệ dữ liệu Volume trên AWS EC2 bằng `boto3`:\n\n```mermaid\nflowchart LR\n    V[\"EC2 Volumes (Tag: env=prod)\"] -->|\"create_snapshot\"| S[\"EBS Snapshots\"]\n    S -->|\"Sắp xếp theo StartTime,\\ngiữ 2 bản mới nhất\"| C[\"delete_snapshot (Bản cũ)\"]\n    S -->|\"Khi sự cố: create_volume\\n(cùng AZ với EC2)\"| NV[\"New Volume\"]\n    NV -->|\"attach_volume\"| EC2[\"EC2 Instance\"]\n```\n\n- **Backup:** Lọc `describe_volumes(Filters=[{'Name': 'tag:env', 'Values': ['prod']}])` → gọi `create_snapshot(VolumeId=...)`.\n- **Cleanup:** Gọi `describe_snapshots(OwnerIds=['self'])`, sắp xếp theo `StartTime` giảm dần (`sorted(..., key=itemgetter('StartTime'), reverse=True)`), bỏ qua 2 bản đầu và xóa các bản cũ (`delete_snapshot`).\n- **Restore:** Chọn snapshot mới nhất → `create_volume(SnapshotId=..., AvailabilityZone=...)` (bắt buộc **cùng Availability Zone** với EC2 đích!) → chờ volume `available` bằng waiter → `attach_volume`.\n\n---\n\n## 3. Website Monitoring, Email (`smtplib`) & Auto-Heal qua SSH (`paramiko`)\n1. **Kiểm tra HTTP:** Gửi `requests.get(url, timeout=5)`. Nếu `status_code != 200` hoặc có `ConnectionError`: kích hoạt cảnh báo + tự phục hồi.\n2. **Gửi Email cảnh báo (`smtplib`):** Dùng `smtplib.SMTP(host, port)` với `smtp.starttls()` và `smtp.login(user, app_password)` (đọc từ `os.environ`, không hardcode).\n3. **Tự động khởi động lại qua SSH (`paramiko`):**\n```python\nimport paramiko\n\nssh = paramiko.SSHClient()\nssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())\nssh.connect(hostname=host, username=\"ubuntu\", key_filename=key_path, timeout=10)\nstdin, stdout, stderr = ssh.exec_command(\"docker restart my-app\")\nprint(stdout.read().decode())\nssh.close()\n```",
+  "walkthroughMd": "## Walkthrough: Script Boto3 Snapshot Rotation & Website Monitor với Paramiko\n\n### Bước 1: Viết hàm xoay vòng xóa Snapshot cũ (giữ lại 2 bản gần nhất)\n```python\nfrom operator import itemgetter\nimport boto3\n\ndef cleanup_old_snapshots(ec2_client, volume_id: str, keep: int = 2) -> list[str]:\n    snaps = ec2_client.describe_snapshots(\n        OwnerIds=[\"self\"],\n        Filters=[{\"Name\": \"volume-id\", \"Values\": [volume_id]}],\n    )[\"Snapshots\"]\n\n    sorted_snaps = sorted(snaps, key=itemgetter(\"StartTime\"), reverse=True)\n    deleted = []\n    for snap in sorted_snaps[keep:]:\n        ec2_client.delete_snapshot(SnapshotId=snap[\"SnapshotId\"])\n        deleted.append(snap[\"SnapshotId\"])\n    return deleted\n```\n\n### Bước 2: Viết hàm SSH Restart bằng `paramiko` khi Website lỗi\n```python\nimport os\nimport paramiko\n\ndef restart_remote_service(host: str, user: str, key_path: str, cmd: str) -> int:\n    client = paramiko.SSHClient()\n    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())\n    try:\n        client.connect(hostname=host, username=user, key_filename=key_path, timeout=10)\n        _, stdout, stderr = client.exec_command(cmd)\n        exit_code = stdout.channel.recv_exit_status()\n        print(stdout.read().decode(), stderr.read().decode())\n        return exit_code\n    finally:\n        client.close()\n```",
+  "summaryMd": "## Tóm tắt Ngày 24\n- **Boto3 Operations:** Kiểm tra sức khỏe thực tế của EC2 (`describe_instance_status`), truy vấn cụm EKS (`list_clusters`/`describe_cluster`), và tự động hóa chu trình Backup → Cleanup → Restore cho EBS Volume.\n- **Website Monitoring & Auto-Heal:** Dùng `requests` phát hiện downtime, `smtplib` gửi cảnh báo email, và `paramiko` SSH vào server tự động restart dịch vụ/container.\n- **Kết thúc Module 6 (Python & Automation):** Bạn đã có đủ kỹ năng viết script tự động hóa hạ tầng và giám sát dịch vụ bằng Python.",
+  "nextDayNoteMd": "Ngày mai (Ngày 25) chúng ta chuyển sang **Module 7: Databases Fundamentals for DevOps** — cách vận hành, cấu hình kết nối, replication, backup và tối ưu hiệu năng Database trong Dev/Test/Production.",
+  "lab": {
+    "title": "Lab Chính: Tự động hóa EBS Snapshot Backup & Rotation với Boto3 (kèm Mock/LocalStack test)",
+    "requirementsMd": "- Python 3 + `boto3` (có thể test an toàn bằng `moto` hoặc LocalStack để không tốn phí AWS).",
+    "problemMd": "1. Viết hàm `backup_tagged_volumes(ec2)` lọc các volume có `tag:Backup=true`, gọi `create_snapshot` kèm `TagSpecifications`.\n2. Viết hàm `rotate_snapshots(ec2, volume_id, keep=2)` sắp xếp snapshot của từng volume theo `StartTime` giảm dần và gọi `delete_snapshot` cho các bản từ vị trí `keep` trở đi.\n3. Hỗ trợ cờ `--dry-run` để chạy thử nghiệm an toàn trước khi tạo/xóa thật.",
+    "solutionMd": "```python\nimport argparse\nimport os\nfrom operator import itemgetter\nimport boto3\n\ndef backup_and_rotate(region: str, keep: int, dry_run: bool) -> None:\n    ec2 = boto3.client(\n        \"ec2\",\n        region_name=region,\n        endpoint_url=os.environ.get(\"AWS_ENDPOINT_URL\"),\n    )\n    volumes = ec2.describe_volumes(\n        Filters=[{\"Name\": \"tag:Backup\", \"Values\": [\"true\"]}]\n    ).get(\"Volumes\", [])\n\n    for vol in volumes:\n        vol_id = vol[\"VolumeId\"]\n        if dry_run:\n            print(f\"[DRY-RUN] Would snapshot volume {vol_id}\")\n        else:\n            snap = ec2.create_snapshot(\n                VolumeId=vol_id,\n                Description=f\"Automated backup of {vol_id}\",\n                TagSpecifications=[{\n                    \"ResourceType\": \"snapshot\",\n                    \"Tags\": [{\"Key\": \"CreatedBy\", \"Value\": \"boto3-auto\"}],\n                }],\n            )\n            print(f\"[OK] Created snapshot {snap['SnapshotId']} for {vol_id}\")\n\n        snaps = ec2.describe_snapshots(\n            OwnerIds=[\"self\"],\n            Filters=[{\"Name\": \"volume-id\", \"Values\": [vol_id]}],\n        ).get(\"Snapshots\", [])\n        sorted_snaps = sorted(snaps, key=itemgetter(\"StartTime\"), reverse=True)\n\n        for old_snap in sorted_snaps[keep:]:\n            sid = old_snap[\"SnapshotId\"]\n            if dry_run:\n                print(f\"[DRY-RUN] Would delete old snapshot {sid}\")\n            else:\n                ec2.delete_snapshot(SnapshotId=sid)\n                print(f\"[CLEANUP] Deleted old snapshot {sid}\")\n\nif __name__ == \"__main__\":\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"--region\", default=\"ap-southeast-1\")\n    parser.add_argument(\"--keep\", type=int, default=2)\n    parser.add_argument(\"--dry-run\", action=\"store_true\")\n    args = parser.parse_args()\n    backup_and_rotate(args.region, args.keep, args.dry_run)\n```",
+    "isVerified": false,
+    "objectiveMd": "Viết script Python hoàn chỉnh thực hiện: (1) tìm tất cả EBS Volume gắn tag `Backup=true`; (2) tạo Snapshot kèm tag `CreatedBy=boto3-auto`; (3) xóa các Snapshot cũ chỉ giữ lại `2` bản gần nhất cho mỗi Volume.",
+    "verifyMd": "- Khi test trên LocalStack hoặc `moto`, sau 4 lần chạy backup liên tiếp trên cùng 1 volume, chỉ có đúng `2` snapshot mới nhất được giữ lại."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Kiểm tra EC2 System & Instance Status Checks với Boto3",
+      "promptMd": "Dựa theo `14 - Automation Handout`, viết script gọi `ec2.describe_instance_status(IncludeAllInstances=True)` và in ra cho mỗi instance: `InstanceId`, trạng thái VM (`InstanceState.Name`), `SystemStatus.Status`, và `InstanceStatus.Status`.",
+      "hint1": "Nếu không có `IncludeAllInstances=True`, AWS chỉ trả về các instance đang `running`.",
+      "hint2": "Bọc trong `try/except ClientError`.",
+      "solutionMd": "```python\nimport os\nimport boto3\n\nec2 = boto3.client(\n    \"ec2\", region_name=\"ap-southeast-1\", endpoint_url=os.environ.get(\"AWS_ENDPOINT_URL\")\n)\nstatuses = ec2.describe_instance_status(IncludeAllInstances=True).get(\"InstanceStatuses\", [])\nfor s in statuses:\n    print(\n        f\"{s['InstanceId']} | state={s['InstanceState']['Name']} \"\n        f\"| sys={s['SystemStatus']['Status']} | inst={s['InstanceStatus']['Status']}\"\n    )\n```",
+      "explanationMd": "`describe_instance_status` giúp phát hiện trường hợp EC2 đang `running` nhưng phần cứng hypervisor lỗi (`impaired`) hoặc OS chưa pass health check (`initializing`).",
+      "alternativeMd": "Kết hợp với `schedule.every(5).minutes.do(...)` để giám sát định kỳ.",
+      "extensionMd": "Cảnh báo nếu `SystemStatus.Status != 'ok'` hoặc `InstanceStatus.Status != 'ok'` khi máy đang `running`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Truyền `IncludeAllInstances=True`.",
+        "Truy cập đúng cấu trúc `InstanceStatuses`."
+      ],
+      "verifyMd": "In ra trạng thái `ok`/`passed` hoặc `not-applicable` cho từng EC2 instance.",
+      "pitfallsMd": "Quên `IncludeAllInstances=True` khiến không thấy các máy đang `stopped` hoặc `pending`."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Truy vấn thông tin cụm EKS bằng Boto3",
+      "promptMd": "Dựa theo `14 - Automation Checklist`, viết hàm `list_eks_clusters(region)` dùng `boto3.client(\"eks\")` để lấy danh sách tên cụm (`list_clusters()`), sau đó lặp qua từng tên gọi `describe_cluster(name=...)` in ra `status`, `version`, và `endpoint`.",
+      "hint1": "Thông tin chi tiết nằm dưới key `[\"cluster\"]` của kết quả `describe_cluster`.",
+      "hint2": "Xử lý trường hợp danh sách cụm rỗng `[]`.",
+      "solutionMd": "```python\nimport os\nimport boto3\n\ndef list_eks_clusters(region: str = \"ap-southeast-1\") -> None:\n    eks = boto3.client(\"eks\", region_name=region, endpoint_url=os.environ.get(\"AWS_ENDPOINT_URL\"))\n    clusters = eks.list_clusters().get(\"clusters\", [])\n    if not clusters:\n        print(\"No EKS clusters found.\")\n        return\n    for name in clusters:\n        info = eks.describe_cluster(name=name)[\"cluster\"]\n        print(f\"Cluster: {name} | Status: {info['status']} | K8s: {info['version']} | Endpoint: {info.get('endpoint')}\")\n\nif __name__ == \"__main__\":\n    list_eks_clusters()\n```",
+      "explanationMd": "Mô hình `list_*` kết hợp `describe_*` là chuẩn chung cho hầu hết dịch vụ AWS trong `boto3` (EKS, ECS, RDS).",
+      "alternativeMd": "Dùng `eks.get_paginator(\"list_clusters\")` nếu tài khoản có rất nhiều cụm.",
+      "extensionMd": "Liệt kê thêm các Nodegroup của từng cụm bằng `eks.list_nodegroups(clusterName=name)`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `eks.list_clusters()` và `eks.describe_cluster(name=...)`."
+      ],
+      "verifyMd": "In ra thông tin version và endpoint của từng cụm EKS (hoặc `No EKS clusters found.` nếu chưa tạo).",
+      "pitfallsMd": "Truy cập `info['endpoint']` khi cụm đang ở trạng thái `CREATING` (lúc đó `endpoint` có thể chưa sẵn sàng → dùng `.get('endpoint')`)."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Lập lịch chạy tác vụ định kỳ trong Python với thư viện schedule",
+      "promptMd": "Viết script sử dụng thư viện `schedule` (`pip install schedule`) để thực hiện tác vụ `check_job()` mỗi 10 giây, chạy vòng lặp `while True` có `time.sleep(1)`, và thoát êm đẹp khi người dùng nhấn `Ctrl+C` (`KeyboardInterrupt`).",
+      "hint1": "Không dùng `while True: schedule.run_pending()` mà thiếu `time.sleep(1)` vì sẽ ngốn 100% 1 core CPU!",
+      "hint2": "Chạy ngay 1 lần đầu trước khi vào vòng lặp nếu muốn thấy kết quả tức thì.",
+      "solutionMd": "```python\nimport time\nfrom datetime import datetime\nimport schedule\n\ndef check_job() -> None:\n    print(f\"[{datetime.now().isoformat(timespec='seconds')}] Running scheduled health check...\")\n\nschedule.every(10).seconds.do(check_job)\ncheck_job()\n\ntry:\n    while True:\n        schedule.run_pending()\n        time.sleep(1)\nexcept KeyboardInterrupt:\n    print(\"\\nScheduler stopped gracefully.\")\n```",
+      "explanationMd": "`time.sleep(1)` trong vòng lặp `schedule` là bắt buộc để tránh busy-waiting đốt 100% CPU.",
+      "alternativeMd": "Dùng `cron` của Linux hoặc `systemd timer` cho tác vụ chạy nền trên Production.",
+      "extensionMd": "Đổi sang `schedule.every().day.at(\"02:00\").do(backup_job)`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `schedule.every(10).seconds.do(check_job)`.",
+        "Bắt `KeyboardInterrupt` để dừng sạch."
+      ],
+      "verifyMd": "Chạy script thấy in dòng log ngay lập tức và lặp lại sau mỗi 10 giây; nhấn `Ctrl+C` thoát sạch không in traceback.",
+      "pitfallsMd": "Viết `schedule.every(10).seconds.do(check_job())` (thừa dấu ngoặc `()` làm gọi hàm ngay lập tức thay vì truyền tham chiếu hàm!)."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Khôi phục EBS Volume từ Snapshot mới nhất và gắn vào EC2 (Restore)",
+      "promptMd": "Dựa theo bài Restore Volume trong `14 - Automation Checklist`: viết hàm `restore_latest_volume(ec2, instance_id, old_volume_id)` thực hiện: (1) tìm Snapshot mới nhất của `old_volume_id`; (2) lấy `AvailabilityZone` của `instance_id` qua `describe_instances`; (3) tạo Volume mới từ Snapshot tại đúng AZ đó, chờ waiter `volume_available`, rồi gắn vào `instance_id` tại thiết bị `/dev/xvdf`.",
+      "hint1": "EC2 và EBS Volume **bắt buộc** phải nằm trong cùng một Availability Zone mới gắn được!",
+      "hint2": "Cú pháp waiter: `ec2.get_waiter('volume_available').wait(VolumeIds=[new_vol_id])`.",
+      "solutionMd": "```python\nfrom operator import itemgetter\n\ndef restore_latest_volume(ec2_client, instance_id: str, old_volume_id: str) -> str:\n    snaps = ec2_client.describe_snapshots(\n        OwnerIds=[\"self\"],\n        Filters=[{\"Name\": \"volume-id\", \"Values\": [old_volume_id]}],\n    ).get(\"Snapshots\", [])\n    if not snaps:\n        raise RuntimeError(f\"No snapshots found for {old_volume_id}\")\n\n    latest_snap = sorted(snaps, key=itemgetter(\"StartTime\"), reverse=True)[0]\n    inst_info = ec2_client.describe_instances(InstanceIds=[instance_id])[\"Reservations\"][0][\"Instances\"][0]\n    az = inst_info[\"Placement\"][\"AvailabilityZone\"]\n\n    new_vol = ec2_client.create_volume(\n        SnapshotId=latest_snap[\"SnapshotId\"],\n        AvailabilityZone=az,\n        VolumeType=\"gp3\",\n    )\n    new_vol_id = new_vol[\"VolumeId\"]\n    ec2_client.get_waiter(\"volume_available\").wait(VolumeIds=[new_vol_id])\n\n    ec2_client.attach_volume(VolumeId=new_vol_id, InstanceId=instance_id, Device=\"/dev/xvdf\")\n    return new_vol_id\n```",
+      "explanationMd": "Dùng `get_waiter(\"volume_available\")` tránh lỗi `IncorrectState` khi gọi `attach_volume` quá sớm trước khi EBS volume tạo xong.",
+      "alternativeMd": "Dùng `boto3.resource(\"ec2\")` với `vol.wait_until_available()`.",
+      "extensionMd": "Sau khi attach, dùng `paramiko` SSH vào EC2 để `mount /dev/xvdf` tự động.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Tìm snapshot mới nhất bằng `sorted(..., key=itemgetter('StartTime'), reverse=True)[0]`.",
+        "Tạo volume đúng `AvailabilityZone` của EC2.",
+        "Dùng waiter `volume_available` trước khi `attach_volume`."
+      ],
+      "verifyMd": "Volume mới được tạo cùng AZ với EC2 và gắn thành công tại `/dev/xvdf`.",
+      "pitfallsMd": "Hardcode `AvailabilityZone=\"ap-southeast-1a\"` trong khi EC2 nằm ở `ap-southeast-1b`."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Gửi Email cảnh báo sự cố bằng smtplib (TLS + Env Credentials)",
+      "promptMd": "Viết hàm `send_alert_email(subject: str, body: str)` sử dụng `smtplib` và `email.message.EmailMessage` (tiêu chuẩn Python 3), đọc `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `ALERT_TO` từ biến môi trường, kết nối TLS bằng `starttls()` và gửi email an toàn.",
+      "hint1": "`msg = EmailMessage(); msg.set_content(body); msg['Subject'] = subject`.",
+      "hint2": "Kiểm tra đủ biến môi trường trước khi gửi để báo lỗi rõ ràng.",
+      "solutionMd": "```python\nimport os\nimport smtplib\nfrom email.message import EmailMessage\n\ndef send_alert_email(subject: str, body: str) -> None:\n    smtp_host = os.environ.get(\"SMTP_HOST\", \"smtp.gmail.com\")\n    smtp_port = int(os.environ.get(\"SMTP_PORT\", \"587\"))\n    smtp_user = os.environ[\"SMTP_USER\"]\n    smtp_pass = os.environ[\"SMTP_PASS\"]\n    recipient = os.environ[\"ALERT_TO\"]\n\n    msg = EmailMessage()\n    msg[\"From\"] = smtp_user\n    msg[\"To\"] = recipient\n    msg[\"Subject\"] = subject\n    msg.set_content(body)\n\n    with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as smtp:\n        smtp.ehlo()\n        smtp.starttls()\n        smtp.login(smtp_user, smtp_pass)\n        smtp.send_message(msg)\n```",
+      "explanationMd": "`EmailMessage` tự động xử lý mã hóa UTF-8 cho tiếng Việt tốt hơn nối chuỗi `Subject: ...\n\n...` thủ công dễ lỗi header.",
+      "alternativeMd": "Gửi cảnh báo qua AWS SES (`boto3.client('ses')`) hoặc Slack/Telegram Webhook.",
+      "extensionMd": "Thêm cờ `use_tls` để hỗ trợ chạy test với MailHog local trên cổng `1025`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `EmailMessage` (hỗ trợ Unicode tiếng Việt sạch sẽ).",
+        "Dùng `with smtplib.SMTP(...) as smtp:` + `smtp.starttls()`.",
+        "Không hardcode mật khẩu."
+      ],
+      "verifyMd": "Test với MailHog/Mailpit local (`SMTP_PORT=1025` không cần TLS) hoặc Gmail App Password để nhận email cảnh báo.",
+      "pitfallsMd": "Dùng mật khẩu đăng nhập Gmail thường thay vì **App Password** (bị lỗi `535 Username and Password not accepted`)."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "SSH vào Server từ Python bằng Paramiko để kiểm tra & khởi động lại Container",
+      "promptMd": "Viết hàm `remote_exec(host, user, key_path, command)` dùng `paramiko.SSHClient()` để chạy một lệnh trên server từ xa, đọc trọn vẹn `stdout`, `stderr` và `exit_code`, và đảm bảo luôn đóng kết nối SSH trong khối `finally`.",
+      "hint1": "Phải đọc `stdout.read().decode()` trước hoặc kiểm tra `stdout.channel.recv_exit_status()` để chắc chắn lệnh đã chạy xong.",
+      "hint2": "Bắt `paramiko.SSHException` và `OSError`.",
+      "solutionMd": "```python\nimport paramiko\n\ndef remote_exec(host: str, user: str, key_path: str, command: str) -> tuple[int, str, str]:\n    client = paramiko.SSHClient()\n    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())\n    try:\n        client.connect(hostname=host, username=user, key_filename=key_path, timeout=10)\n        _, stdout, stderr = client.exec_command(command, timeout=30)\n        out = stdout.read().decode(\"utf-8\", errors=\"replace\")\n        err = stderr.read().decode(\"utf-8\", errors=\"replace\")\n        rc = stdout.channel.recv_exit_status()\n        return rc, out, err\n    finally:\n        client.close()\n```",
+      "explanationMd": "Lấy đúng `recv_exit_status()` giúp Python biết chính xác lệnh SSH trên server thành công (`0`) hay thất bại (`!= 0`).",
+      "alternativeMd": "Dùng thư viện `fabric` (xây dựng trên `paramiko`) nếu cần nhiều thao tác SSH cấp cao.",
+      "extensionMd": "Nạp `known_hosts` bằng `client.load_system_host_keys()` trên môi trường Production thay vì `AutoAddPolicy`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đọc `stdout`, `stderr`, `recv_exit_status()`.",
+        "Đóng `client.close()` trong `finally:`."
+      ],
+      "verifyMd": "Gọi thử `remote_exec` với lệnh `uptime` trả về `(0, '... load average ...', '')`.",
+      "pitfallsMd": "Quên `client.close()` khi có exception làm rò rỉ file descriptor / socket trên Control Node."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Xây dựng cơ chế Circuit Breaker / Cooldown cho Script Auto-Heal",
+      "promptMd": "Nếu một ứng dụng bị lỗi cấu hình nặng (crash ngay sau khi khởi động) mà script giám sát chạy mỗi 30 giây lại SSH `docker restart` liên tục vô hạn, server sẽ bị quá tải. Hãy viết lớp/hàm `AutoHealer` giới hạn tối đa `3` lần restart liên tiếp trong `15` phút (`cooldown`), nếu vượt quá thì ngừng tự restart và chỉ gửi cảnh báo khẩn cấp cho kỹ sư trực.",
+      "hint1": "Dùng `datetime.now()` và `timedelta(minutes=15)` để lọc lịch sử restart.",
+      "hint2": "Đây là tư duy **Circuit Breaker** tránh vòng lặp restart vô tận (crash loop).",
+      "solutionMd": "```python\nfrom datetime import datetime, timedelta\n\nclass AutoHealer:\n    def __init__(self, max_restarts: int = 3, window_minutes: int = 15):\n        self.max_restarts = max_restarts\n        self.window = timedelta(minutes=window_minutes)\n        self.restart_history: list[datetime] = []\n\n    def can_restart(self, now: datetime | None = None) -> bool:\n        now = now or datetime.now()\n        cutoff = now - self.window\n        self.restart_history = [t for t in self.restart_history if t >= cutoff]\n        return len(self.restart_history) < self.max_restarts\n\n    def record_restart(self, now: datetime | None = None) -> None:\n        self.restart_history.append(now or datetime.now())\n\nif __name__ == \"__main__\":\n    healer = AutoHealer(max_restarts=3, window_minutes=15)\n    for i in range(5):\n        if healer.can_restart():\n            healer.record_restart()\n            print(f\"Attempt {i+1}: Restarting service...\")\n        else:\n            print(f\"Attempt {i+1}: Cooldown triggered! Escalating to on-call engineer.\")\n```",
+      "explanationMd": "Tích hợp rate-limit / circuit breaker vào script tự phục hồi ngăn chặn tình trạng script automation vô tình làm tình hình sự cố tệ hơn.",
+      "alternativeMd": "Lưu trạng thái vào file JSON hoặc Redis nếu script được cron gọi lại mỗi lần chạy mới.",
+      "extensionMd": "Viết unit test bằng `pytest`/`unittest` truyền mốc thời gian giả định sau 16 phút để kiểm chứng bộ đếm tự mở lại.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Lưu timestamp các lần restart gần nhất.",
+        "Lọc các lần restart trong cửa sổ 15 phút (`timedelta(minutes=15)`).",
+        "Ngừng restart nếu `len >= 3`."
+      ],
+      "verifyMd": "3 lần đầu in `Restarting service...`, lần 4 và 5 in `Cooldown triggered! Escalating...`.",
+      "pitfallsMd": "Quên lọc bỏ các lần restart cũ hơn 15 phút làm bộ đếm không bao giờ reset."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Viết Unit Test với unittest.mock để kiểm thử Boto3 & Requests không cần AWS/Internet",
+      "promptMd": "Viết một bài unit test bằng thư viện chuẩn `unittest` (`unittest.mock.patch`) kiểm thử hàm kiểm tra HTTP `is_site_healthy(url)` trong 2 trường hợp: (1) giả lập `requests.get` trả về `status_code = 200` → trả về `True`; (2) giả lập `requests.get` ném `requests.exceptions.Timeout` → trả về `False`.",
+      "hint1": "`mock_get.return_value.status_code = 200` và `mock_get.side_effect = requests.exceptions.Timeout`.",
+      "hint2": "Chạy bằng `python3 -m unittest test_monitor.py`.",
+      "solutionMd": "```python\nimport unittest\nfrom unittest.mock import MagicMock, patch\nimport requests\n\ndef is_site_healthy(url: str) -> bool:\n    try:\n        r = requests.get(url, timeout=5)\n        return r.status_code == 200\n    except requests.exceptions.RequestException:\n        return False\n\nclass TestMonitor(unittest.TestCase):\n    @patch(\"requests.get\")\n    def test_healthy_site(self, mock_get: MagicMock) -> None:\n        mock_get.return_value.status_code = 200\n        self.assertTrue(is_site_healthy(\"http://example.com\"))\n\n    @patch(\"requests.get\")\n    def test_timeout_site(self, mock_get: MagicMock) -> None:\n        mock_get.side_effect = requests.exceptions.Timeout(\"timed out\")\n        self.assertFalse(is_site_healthy(\"http://example.com\"))\n\nif __name__ == \"__main__\":\n    unittest.main()\n```",
+      "explanationMd": "Mocking giúp chạy test cho các script automation ngay trong CI/CD pipeline hoàn toàn offline và không tốn chi phí Cloud.",
+      "alternativeMd": "Dùng thư viện `moto` (`@mock_aws`) để giả lập toàn bộ AWS API cho `boto3`.",
+      "extensionMd": "Thêm test case giả lập `status_code = 503`.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `unittest.TestCase` và `@patch(\"requests.get\")`.",
+        "Kiểm chứng cả trường hợp pass và timeout."
+      ],
+      "verifyMd": "`python3 -m unittest` báo `Ran 2 tests ... OK`.",
+      "pitfallsMd": "Patch sai đường dẫn module (nếu hàm nằm trong `monitor.py` dùng `from requests import get`, phải patch `monitor.get` thay vì `requests.get`)."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi boto3 create_volume báo InvalidVolume.ZoneMismatch khi gắn vào EC2",
+      "promptMd": "Khi chạy script tự động khôi phục dữ liệu từ EBS Snapshot để gắn vào EC2 `i-0123456789` (đang chạy ở `ap-southeast-1b`), bước `attach_volume` báo lỗi:\n```text\nClientError: An error occurred (InvalidVolume.ZoneMismatch) when calling the AttachVolume operation: The volume 'vol-abc' is in availability zone 'ap-southeast-1a' and cannot be attached to an instance in 'ap-southeast-1b'.\n```\nHãy giải thích nguyên nhân và sửa đoạn code tạo volume.",
+      "hint1": "EBS Snapshot lưu ở cấp Region nên có thể tạo Volume mới ở bất kỳ AZ nào trong Region đó.",
+      "hint2": "Lấy AZ từ `instance['Placement']['AvailabilityZone']`.",
+      "solutionMd": "**Nguyên nhân:** EBS Volume là tài nguyên gắn chặt với một **Availability Zone** cụ thể. Đoạn code đã hardcode `ap-southeast-1a` trong khi EC2 đích nằm ở `ap-southeast-1b`.\n\n**Cách sửa:** Truy vấn động AZ của chính EC2 instance đích trước khi gọi `create_volume`:\n```python\ninst = ec2.describe_instances(InstanceIds=[instance_id])[\"Reservations\"][0][\"Instances\"][0]\ntarget_az = inst[\"Placement\"][\"AvailabilityZone\"]\nnew_vol = ec2.create_volume(SnapshotId=snap_id, AvailabilityZone=target_az)\n```",
+      "explanationMd": "Đây là một trong những ưu điểm của EBS Snapshot: nó giúp di chuyển dữ liệu giữa các AZ trong cùng Region bằng cách tạo Volume mới ở AZ đích từ Snapshot.",
+      "alternativeMd": "Truyền AZ qua CLI parameter và kiểm tra đối chiếu với AZ của instance trước khi tạo.",
+      "extensionMd": "Kiểm tra tên thiết bị gắn volume (`/dev/xvdf` vs `/dev/sdf` trên các loại Nitro/Xen instance).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích EBS Volume gắn với 1 AZ cố định, khác với Snapshot (lưu ở S3 cấp Region).",
+        "Sửa code lấy động AZ từ `describe_instances`."
+      ],
+      "verifyMd": "`new_vol['AvailabilityZone'] == target_az` và `attach_volume` thành công.",
+      "pitfallsMd": "Hardcode AZ trong script backup/restore."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Script Paramiko bị treo hoặc không bắt được lỗi khi lệnh từ xa thất bại",
+      "promptMd": "Một bạn viết đoạn code SSH dùng `paramiko` như sau:\n```python\nstdin, stdout, stderr = ssh.exec_command(\"docker restart nonexistent_container\")\nprint(\"Restarted successfully!\")\n```\nDù container `nonexistent_container` không hề tồn tại (lệnh trên server trả lỗi `No such container`), script Python vẫn in `\"Restarted successfully!\"`. Hãy chỉ ra lỗi logic và sửa lại đúng.",
+      "hint1": "`exec_command` chỉ gửi lệnh đi và trả về 3 stream ngay lập tức.",
+      "hint2": "Gọi `rc = stdout.channel.recv_exit_status()` để chờ lệnh kết thúc và lấy exit code.",
+      "solutionMd": "**Nguyên nhân:** `ssh.exec_command()` không kiểm tra exit code của lệnh chạy trên server từ xa và không ném Python exception khi lệnh Linux thất bại.\n\n**Code sửa đúng:**\n```python\n_, stdout, stderr = ssh.exec_command(\"docker restart nonexistent_container\")\nrc = stdout.channel.recv_exit_status()\nif rc != 0:\n    err_msg = stderr.read().decode(\"utf-8\", errors=\"replace\").strip()\n    raise RuntimeError(f\"Remote command failed (rc={rc}): {err_msg}\")\nprint(\"Restarted successfully!\")\n```",
+      "explanationMd": "Luôn kiểm tra `recv_exit_status()` sau `exec_command` để phát hiện thất bại ở máy đích và xử lý kịp thời.",
+      "alternativeMd": "Dùng `fabric.Connection.run()` vốn mặc định tự ném `UnexpectedExit` khi exit code != 0.",
+      "extensionMd": "Thêm `timeout=30` vào `exec_command` để tránh treo nếu lệnh trên server bị hang.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích `exec_command` chạy bất đồng bộ và không tự ném exception khi lệnh shell trả exit code khác 0.",
+        "Đọc `stdout.channel.recv_exit_status()` và `stderr.read()` để kiểm tra kết quả thật."
+      ],
+      "verifyMd": "Khi container không tồn tại, script ném `RuntimeError` kèm thông báo lỗi từ `stderr` thay vì báo thành công giả.",
+      "pitfallsMd": "Đóng `ssh.close()` trước khi gọi `stdout.read()` hoặc `recv_exit_status()` làm lệnh chưa kịp trả kết quả đã bị ngắt."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Website Production sập lúc 3 giờ sáng — Thiết kế luồng Auto-Heal",
+      "promptMd": "Ứng dụng Docker trên một EC2 nhỏ thỉnh thoảng bị lỗi tràn bộ nhớ (OOM) lúc nửa đêm khiến trang web trả về `502` hoặc `Connection refused`. Trước khi kịp tái cấu trúc chuyển sang Kubernetes, hãy thiết kế một kịch bản giám sát & tự phục hồi bằng Python (`requests` + `paramiko` + `smtplib` + `AutoHealer` cooldown) chạy từ một máy giám sát ngoài.",
+      "hint1": "Sau khi `docker restart`, đợi 5-10 giây rồi probe lại HTTP để xác nhận đã sống lại thật chưa!",
+      "hint2": "Nếu probe lại vẫn fail hoặc vượt ngưỡng cooldown → gửi Email/Slack khẩn cấp.",
+      "solutionMd": "**Luồng Auto-Heal hoàn chỉnh:**\n1. **Probe (`requests`):** Mỗi 60s gọi `GET https://app.example.com/health` (`timeout=5`), thử lại 2 lần cách 5s để tránh báo giả do giật mạng.\n2. **Khi phát hiện lỗi:** Kiểm tra `AutoHealer.can_restart()` (tối đa 3 lần / 15 phút).\n3. **Tự phục hồi (`paramiko`):** Nếu được phép restart, SSH vào server chạy `docker restart app-container`, chờ 10s rồi gọi lại `/health`.\n4. **Thông báo (`smtplib`/Slack):**\n   - Nếu `/health` lên lại `200`: gửi cảnh báo mức `WARNING` ('Đã tự động restart app lúc 03:00').\n   - Nếu vẫn lỗi hoặc vượt cooldown: gửi cảnh báo mức `CRITICAL` đánh thức kỹ sư trực on-call.",
+      "explanationMd": "Tự động hóa khâu sơ cứu giúp giảm MTTR (Mean Time To Recovery) từ vài chục phút xuống vài chục giây, nhưng vẫn có Circuit Breaker và bước Verify sau restart để tránh lặp vô tận.",
+      "alternativeMd": "Dùng Docker `--restart=unless-stopped` + Healthcheck trên chính host đó kết hợp Prometheus Alertmanager (sẽ học ở Module 8 & 14).",
+      "extensionMd": "Trước khi `docker restart`, thu thập `docker logs --tail 100 app-container` lưu lại để sáng hôm sau dev phân tích nguyên nhân OOM.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Kết hợp đủ 4 thành phần: HTTP probe, Circuit Breaker/Cooldown, SSH restart, Email/Webhook alert."
+      ],
+      "verifyMd": "Thử tắt container trên lab -> trong vòng 1 chu kỳ, script tự SSH bật lại container và gửi log báo phục hồi.",
+      "pitfallsMd": "Không xác minh lại `/health` sau khi restart, hoặc không có cooldown khiến server bị restart liên tục."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Module 6: Hệ thống Python Auto-Monitor, Alert & EBS Backup Suite",
+      "promptMd": "Tổng hợp toàn bộ Module 6 (Ngày 22-24): Xây dựng một mini-package Python `devops_auto/` gồm:\n1. `config.py`: đọc cấu hình từ biến môi trường (`TARGET_URL`, `SSH_HOST`, `SSH_USER`, `SSH_KEY`, `AWS_REGION`, `BACKUP_KEEP`).\n2. `monitor.py`: kiểm tra HTTP health + cơ chế `AutoHealer` cooldown + `paramiko` restart + gửi cảnh báo console/email.\n3. `aws_backup.py`: dùng `boto3` tạo & xoay vòng EBS Snapshot (hỗ trợ `--dry-run`).\n4. `cli.py`: điểm vào dùng `argparse` với 2 subcommand `monitor` và `backup`, kèm `requirements.txt` và `test_suite.py` (`unittest.mock`) chạy pass 100%.",
+      "hint1": "Dùng `parser.add_subparsers(dest=\"command\", required=True)` trong `argparse`.",
+      "hint2": "Chạy `python3 -m unittest test_suite.py` để xác minh logic.",
+      "solutionMd": "```python\n# devops_auto/config.py\nimport os\nfrom dataclasses import dataclass\n\n@dataclass\nclass AppConfig:\n    target_url: str = os.environ.get(\"TARGET_URL\", \"http://localhost:8080/health\")\n    aws_region: str = os.environ.get(\"AWS_REGION\", \"ap-southeast-1\")\n    backup_keep: int = int(os.environ.get(\"BACKUP_KEEP\", \"2\"))\n```\n```python\n# devops_auto/monitor.py\nimport requests\n\ndef probe_http(url: str, timeout: int = 5) -> bool:\n    try:\n        r = requests.get(url, timeout=timeout)\n        return r.status_code == 200\n    except requests.exceptions.RequestException:\n        return False\n```\n```python\n# devops_auto/cli.py\nimport argparse\nfrom devops_auto.config import AppConfig\nfrom devops_auto.monitor import probe_http\n\ndef main() -> None:\n    parser = argparse.ArgumentParser(description=\"DevOps Python Automation Suite\")\n    sub = parser.add_subparsers(dest=\"cmd\", required=True)\n    sub.add_parser(\"monitor\", help=\"Run HTTP health probe\")\n    b = sub.add_parser(\"backup\", help=\"Run EBS snapshot backup\")\n    b.add_argument(\"--dry-run\", action=\"store_true\")\n    args = parser.parse_args()\n\n    cfg = AppConfig()\n    if args.cmd == \"monitor\":\n        ok = probe_http(cfg.target_url)\n        print(f\"Monitor {cfg.target_url}: {'UP' if ok else 'DOWN'}\")\n    elif args.cmd == \"backup\":\n        print(f\"Backup runner (region={cfg.aws_region}, keep={cfg.backup_keep}, dry_run={args.dry_run})\")\n\nif __name__ == \"__main__\":\n    main()\n```",
+      "explanationMd": "Tổ chức thành package `devops_auto/` với `dataclass` config, subcommand CLI và unit test giúp công cụ dễ mở rộng và tích hợp vào Cron hoặc Jenkins pipeline.",
+      "alternativeMd": "Đóng gói thành Docker image Python chạy như một CronJob trên Kubernetes.",
+      "extensionMd": "Hoàn thiện `test_suite.py` mock cả `probe_http` và `boto3`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Chia module sạch sẽ theo PEP 8.",
+        "Có `requirements.txt` (`requests`, `boto3`, `paramiko`).",
+        "Có `test_suite.py` mock kiểm thử pass offline."
+      ],
+      "verifyMd": "`python3 -m devops_auto.cli monitor` và `python3 -m devops_auto.cli backup --dry-run` chạy sạch không lỗi.",
+      "pitfallsMd": "Quên file `__init__.py` trong `devops_auto/` hoặc chạy sai đường dẫn import."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Backup chỉ có giá trị khi bạn đã từng Restore thử",
+      "scenarioMd": "Bạn viết script `boto3` tạo EBS Snapshot hàng đêm suốt 6 tháng, nhưng chưa bao giờ chạy thử bước `create_volume` và `mount` dữ liệu.",
+      "reflectionMd": "Nguyên tắc 'Schrödinger's Backup' trong vận hành hệ thống là gì?",
+      "suggestedAnswerMd": "Một bản sao lưu chưa từng được kiểm thử phục hồi (restore drill) thì không thể chắc chắn nó dùng được khi thảm họa xảy ra. Cần định kỳ test tạo volume từ snapshot, mount vào EC2 tạm và kiểm tra tính toàn vẹn dữ liệu."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Auto-Heal có giới hạn (Guardrails) vs Vòng lặp phá hoại",
+      "scenarioMd": "Không có giới hạn cooldown, một script tự phục hồi có thể restart dịch vụ hàng trăm lần trong đêm và che lấp nguyên nhân gốc rễ.",
+      "reflectionMd": "Vì sao mọi hệ thống tự động hóa (Auto-Heal, Auto-Cleanup) đều phải có Dry-Run, Logging và Guardrails?",
+      "suggestedAnswerMd": "Tự động hóa khuếch đại tốc độ: nếu logic đúng nó tiết kiệm hàng giờ; nếu logic sai nó có thể xóa sạch snapshot hoặc gây quá tải server trong vài giây. Guardrails (`--dry-run`, giữ tối thiểu N bản backup, cooldown restart, cảnh báo người trực) là bắt buộc."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Boto3 cho Automation Động vs Terraform cho Hạ tầng Tĩnh",
+      "scenarioMd": "Có bạn dùng `boto3` viết script tạo cả VPC, Subnet, Route Table, EC2, Security Group thay cho Terraform.",
+      "reflectionMd": "Vì sao không nên dùng `boto3` thay thế Terraform để dựng kiến trúc hạ tầng?",
+      "suggestedAnswerMd": "`boto3` là imperative (mệnh lệnh từng bước) và không quản lý state (`terraform.tfstate`) hay biểu đồ phụ thuộc để cập nhật/xóa an toàn. Hãy dùng **Terraform** (Module 13) để cấp phát hạ tầng cốt lõi, và dùng **`boto3`** cho các tác vụ vận hành động (backup/cleanup snapshot, audit tags, tự động hóa CI/CD)."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Sự khác biệt giữa `ec2.describe_instances()` và `ec2.describe_instance_status()` trong `boto3` là gì?",
+      "payload": {
+        "options": [
+          "`describe_instances` trả về thông tin cấu hình & state (`running`/`stopped`); `describe_instance_status` trả về kết quả System & Instance Status Checks (2/2 checks)",
+          "`describe_instance_status` dùng để tắt EC2",
+          "Hai API trả về dữ liệu hoàn toàn giống hệt nhau",
+          "`describe_instance_status` chỉ chạy được cho RDS"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "VM có thể ở trạng thái `running` nhưng OS bên trong chưa boot xong hoặc gặp lỗi phần cứng — `describe_instance_status` mới phản ánh 2/2 health checks của AWS.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi gọi `ec2.describe_snapshots(OwnerIds=['self'])`, tham số `OwnerIds=['self']` có tác dụng gì?",
+      "payload": {
+        "options": [
+          "Chỉ lấy các snapshot do chính tài khoản AWS của bạn sở hữu (tránh tải hàng triệu public snapshot)",
+          "Xóa các snapshot của người khác",
+          "Chỉ lấy snapshot đang bị lỗi",
+          "Tự động tạo snapshot mới"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Nếu thiếu `OwnerIds=['self']`, `describe_snapshots()` có thể trả về hàng triệu snapshot công khai trên AWS!",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Đúng hay Sai: Khi khôi phục một EBS Volume mới từ Snapshot bằng `create_volume()`, bạn có thể tạo Volume ở bất kỳ Availability Zone nào khác với EC2 instance rồi vẫn `attach_volume` vào EC2 đó được.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. EBS Volume và EC2 Instance bắt buộc phải nằm trong **cùng một Availability Zone** mới gắn vào nhau được.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Khi xoay vòng dọn dẹp snapshot cũ (giữ lại `2` bản mới nhất), bạn sắp xếp danh sách snapshot theo trường nào và theo thứ tự nào?",
+      "payload": {
+        "options": [
+          "`SnapshotId` tăng dần",
+          "`StartTime` giảm dần (`reverse=True`), rồi xóa phần từ vị trí `[2:]` trở đi",
+          "`VolumeSize` giảm dần",
+          "`State` tăng dần"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Sắp xếp `StartTime` giảm dần đặt 2 bản mới nhất ở đầu danh sách (`[:2]`), các bản cũ hơn nằm ở `[2:]` để xóa.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Thư viện Python phổ biến dùng để kết nối SSH và thực thi lệnh từ xa trên Linux server (như `docker restart`) là `______`.",
+      "payload": {
+        "acceptedAnswers": [
+          "paramiko"
+        ]
+      },
+      "explanationMd": "`paramiko` triển khai giao thức SSHv2 hoàn toàn bằng Python.",
+      "type": "fill",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Khi dùng `paramiko`, sau `stdin, stdout, stderr = ssh.exec_command(cmd)`, làm thế nào biết chính xác lệnh trên server trả về thành công (`0`) hay thất bại (`!= 0`)?",
+      "payload": {
+        "options": [
+          "Kiểm tra `stdout.channel.recv_exit_status()`",
+          "Kiểm tra `if ssh:`",
+          "`exec_command` tự ném lỗi nếu lệnh thất bại",
+          "Kiểm tra `len(stdin)`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`exec_command` không tự ném exception khi lệnh shell lỗi; phải đọc exit code qua `stdout.channel.recv_exit_status()`.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Chọn TẤT CẢ các biện pháp an toàn khi xây dựng hệ thống Python Auto-Heal & Backup:",
+      "payload": {
+        "options": [
+          "Hỗ trợ cờ --dry-run để kiểm tra danh sách tài nguyên sẽ tác động trước khi chạy thật",
+          "Giới hạn số lần restart tối đa trong một khoảng thời gian (Cooldown / Circuit Breaker)",
+          "Luôn kiểm tra lại trạng thái dịch vụ sau khi restart",
+          "Xóa toàn bộ snapshot cũ trước khi tạo snapshot mới để tiết kiệm dung lượng"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bao giờ xóa hết snapshot cũ trước khi tạo và xác nhận snapshot mới thành công!",
+      "type": "multi",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Khi dùng thư viện `schedule` trong vòng lặp `while True: schedule.run_pending()`, tại sao bắt buộc phải thêm `time.sleep(1)`?",
+      "payload": {
+        "options": [
+          "Để tránh vòng lặp chạy liên tục không nghỉ làm ngốn 100% CPU",
+          "Vì `schedule` không chạy được nếu thiếu `time.sleep`",
+          "Để tự động kết nối lại Internet",
+          "Để xóa cache bộ nhớ"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Không có `time.sleep(1)`, vòng `while True` sẽ lặp hàng triệu lần mỗi giây đốt hết 1 core CPU.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Ghép mỗi module/phương thức với đúng nhiệm vụ trong kịch bản Automation:",
+      "payload": {
+        "pairs": {
+          "smtplib": "Gửi email cảnh báo qua giao thức SMTP/TLS",
+          "paramiko": "Mở phiên SSH chạy lệnh khắc phục từ xa",
+          "schedule": "Lập lịch chạy hàm kiểm tra định kỳ trong Python",
+          "ec2.get_waiter('volume_available')": "Chờ EBS Volume chuyển sang trạng thái sẵn sàng trước khi attach"
+        }
+      },
+      "explanationMd": "Bốn thành phần chính trong tài liệu `14 - Automation Handout`.",
+      "type": "match",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Sắp xếp đúng thứ tự khôi phục dữ liệu từ EBS Snapshot gắn vào một EC2 instance đang chạy:",
+      "payload": {
+        "items": [
+          "Gọi ec2.attach_volume() gắn vào EC2",
+          "Lấy AvailabilityZone của EC2 đích và tìm Snapshot mới nhất",
+          "Chờ volume mới đạt trạng thái available bằng waiter",
+          "Gọi ec2.create_volume() từ Snapshot tại đúng AZ đó"
+        ],
+        "correctOrder": [
+          "Lấy AvailabilityZone của EC2 đích và tìm Snapshot mới nhất",
+          "Gọi ec2.create_volume() từ Snapshot tại đúng AZ đó",
+          "Chờ volume mới đạt trạng thái available bằng waiter",
+          "Gọi ec2.attach_volume() gắn vào EC2"
+        ]
+      },
+      "explanationMd": "Tìm AZ & Snapshot → tạo Volume → đợi `available` → attach vào EC2.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Đúng hay Sai: Khi gửi email cảnh báo qua `smtplib` sử dụng Gmail, bạn có thể dùng mật khẩu đăng nhập tài khoản Google thông thường thay cho App Password mà không bị từ chối.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Google yêu cầu sử dụng **App Password** (khi bật 2FA) hoặc OAuth2; mật khẩu đăng nhập thông thường bị từ chối với lỗi xác thực.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Khi viết `schedule.every(5).minutes.do(my_func)`, điều gì xảy ra nếu bạn viết nhầm thành `schedule.every(5).minutes.do(my_func())` (có dấu ngoặc `()`)?",
+      "payload": {
+        "options": [
+          "`my_func` chạy ngay lập tức 1 lần lúc đăng ký và sau đó ném lỗi `TypeError` khi đến lịch",
+          "Hàm chạy nhanh gấp 5 lần",
+          "Không có sự khác biệt nào",
+          "Hàm chạy ngầm ở background thread"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Thêm `()` làm Python gọi thực thi `my_func` ngay lập tức và truyền kết quả trả về (thường là `None`) vào `.do()`, gây lỗi khi scheduler kích hoạt.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Tại sao nên dùng `unittest.mock` (hoặc `moto`) để viết bài test cho các script `boto3` và `paramiko`?",
+      "payload": {
+        "options": [
+          "Để kiểm thử logic code nhanh chóng trong CI/CD hoàn toàn offline, không phụ thuộc server thật và không tốn chi phí AWS",
+          "Để tăng tốc độ mạng Internet",
+          "Vì `boto3` không chạy được trong Linux",
+          "Để bỏ qua kiểm tra cú pháp Python"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Mocking cô lập logic xử lý của script khỏi hạ tầng bên ngoài, đảm bảo test chạy nhanh, ổn định và miễn phí.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Trong `boto3`, lệnh nào liệt kê tên các cụm Kubernetes đang có trên AWS EKS trong region hiện tại?",
+      "payload": {
+        "options": [
+          "eks.describe_eks()",
+          "eks.list_clusters()",
+          "ec2.list_eks()",
+          "eks.get_nodes()"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`boto3.client('eks').list_clusters()` trả về dictionary chứa key `clusters` là danh sách tên cụm.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Trong `smtplib.SMTP`, trước khi gọi `smtp.login()`, ta gọi phương thức `smtp.______()` để nâng cấp kết nối thường lên kết nối mã hóa TLS an toàn.",
+      "payload": {
+        "acceptedAnswers": [
+          "starttls"
+        ]
+      },
+      "explanationMd": "`smtp.starttls()` kích hoạt mã hóa TLS trên cổng submission `587`.",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "describe_instances vs describe_instance_status",
+      "back": "describe_instances xem cấu hình & state (running/stopped); describe_instance_status xem 2/2 System & Instance Status Checks."
+    },
+    {
+      "front": "Quy tắc vàng describe_snapshots()",
+      "back": "Luôn truyền OwnerIds=['self'] để chỉ lấy snapshot của tài khoản mình."
+    },
+    {
+      "front": "Restore EBS Volume từ Snapshot",
+      "back": "Phải tạo Volume ở đúng AvailabilityZone của EC2 đích, đợi waiter volume_available, rồi mới attach_volume."
+    },
+    {
+      "front": "Paramiko kiểm tra lệnh thành công",
+      "back": "Dùng stdout.channel.recv_exit_status() == 0 và luôn gọi client.close() trong finally."
+    },
+    {
+      "front": "Circuit Breaker cho Auto-Heal",
+      "back": "Giới hạn số lần restart (VD max 3 lần / 15 phút) để tránh vòng lặp restart vô tận làm sập hệ thống."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Hãy thiết kế giải pháp tự động sao lưu và xoay vòng xóa EBS Snapshot trên AWS bằng Python.",
+      "sampleAnswer": "Dùng `boto3.client('ec2')` lọc các volume có tag `Backup=true` qua `describe_volumes`; gọi `create_snapshot` gắn tag quản lý; sau đó gọi `describe_snapshots(OwnerIds=['self'])` theo từng `volume-id`, sắp xếp theo `StartTime` giảm dần và xóa từ phần tử `[keep:]` trở đi. Định kỳ kiểm thử restore bằng `create_volume` đúng AZ + `attach_volume`."
+    },
+    {
+      "question": "Khi viết script Python giám sát website và tự động restart container qua SSH, bạn phòng ngừa rủi ro gì?",
+      "sampleAnswer": "Đặt timeout và retry nhẹ trước khi kết luận website chết (tránh false positive); áp dụng cooldown/circuit breaker (không restart quá 3 lần trong 15 phút); kiểm tra `recv_exit_status()` sau lệnh SSH; verify lại HTTP `/health` sau restart; và thu thập log container trước khi restart để phục vụ điều tra nguyên nhân gốc."
+    },
+    {
+      "question": "Tại sao trong hệ thống tự động hóa lớn, `boto3` thường đi cùng Terraform chứ không thay thế Terraform?",
+      "sampleAnswer": "Terraform dùng mô hình khai báo (declarative) và quản lý State để tạo, cập nhật và xóa hạ tầng cốt lõi (VPC, EKS, RDS) an toàn. `boto3` là SDK lập trình mệnh lệnh (imperative), phù hợp nhất cho các tác vụ vận hành động hàng ngày như backup/cleanup snapshot, kiểm toán tag, hay tích hợp vào pipeline."
+    }
+  ],
+  "resources": [
+    {
+      "title": "NEW Handouts: 14 - Automation with Python & Boto3 (p6-11)",
+      "sourcePath": "NEW handouts + checklists/14 - Automation Handout.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "NEW Checklists: 14 - Automation Checklist (Parts 2-3)",
+      "sourcePath": "NEW handouts + checklists/14 - Automation Checklist.pdf",
+      "resourceType": "pdf"
+    }
+  ]
+}

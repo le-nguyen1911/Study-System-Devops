@@ -1,0 +1,573 @@
+{
+  "dayNumber": 37,
+  "moduleCode": "M10",
+  "title": "Pipeline as Code: Jenkinsfile Declarative Syntax, Stages, Post, When, Parameters & Input",
+  "type": "learn",
+  "week": 6,
+  "durationMinutes": 270,
+  "objectives": [
+    "Phân biệt **Declarative Pipeline** (`pipeline { ... }`, chuẩn khuyến nghị) và **Scripted Pipeline** (`node { ... }`, linh hoạt bằng Groovy thuần).",
+    "Viết thành thạo cấu trúc `Jenkinsfile` Declarative đầy đủ: `agent`, `tools`, `environment`, `parameters` (`string`, `choice`, `booleanParam`), `stages`/`stage`/`steps`, `when` conditions và `post` (`always`, `success`, `failure`).",
+    "Tích hợp các điều khiển nâng cao: chạy bước song song (`parallel`), tương tác duyệt thủ công (`input` kèm `timeout`), gọi Groovy script ngoài (`load`) và biến môi trường hệ thống Jenkins (`/env-vars.html`)."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 36: đã hiểu Jenkins Controller–Agent, Docker-in-Jenkins và Freestyle Job."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Declarative vs Scripted Pipeline\n| Tiêu chí | Declarative Pipeline (Khuyên dùng) | Scripted Pipeline |\n| --- | --- | --- |\n| **Khối bao ngoài** | `pipeline { ... }` | `node { ... }` |\n| **Đặc điểm** | Cú pháp có cấu trúc rõ ràng, kiểm tra lỗi sớm trước khi chạy | Viết bằng Groovy tự do (`for`, `if/else`, `try/catch`) |\n| **Khi nào dùng** | 95% các dự án CI/CD chuẩn | Khi cần logic lập trình phức tạp (hoặc nhúng khối `script { ... }` trong Declarative) |\n\n---\n\n## 2. Cấu trúc đầy đủ của Declarative `Jenkinsfile` (`08 - Jenkins Handout` s17-25)\n```groovy\npipeline {\n    agent any\n\n    parameters {\n        choice(name: 'DEPLOY_ENV', choices: ['dev', 'staging', 'prod'], description: 'Môi trường triển khai')\n        booleanParam(name: 'RUN_INTEGRATION', defaultValue: true, description: 'Chạy Integration Test?')\n        string(name: 'APP_TAG', defaultValue: '1.0.0', description: 'Phiên bản tag')\n    }\n\n    environment {\n        APP_NAME = 'orders-api'\n        REGISTRY = 'localhost:5050'\n    }\n\n    stages {\n        stage('Test') {\n            steps {\n                echo \"Building ${env.APP_NAME} #${env.BUILD_NUMBER} on branch ${env.BRANCH_NAME}\"\n                sh 'echo \"Running unit tests...\"'\n            }\n        }\n\n        stage('Integration Test') {\n            when {\n                expression { return params.RUN_INTEGRATION }\n            }\n            steps {\n                sh 'echo \"Running integration tests...\"'\n            }\n        }\n\n        stage('Approve Prod') {\n            when {\n                expression { return params.DEPLOY_ENV == 'prod' }\n            }\n            steps {\n                timeout(time: 15, unit: 'MINUTES') {\n                    input message: 'Xác nhận deploy lên Production?', ok: 'Deploy Now'\n                }\n            }\n        }\n    }\n\n    post {\n        success { echo 'Pipeline PASSED!' }\n        failure { echo 'Pipeline FAILED! Sending alert...' }\n        always  { cleanWs() }\n    }\n}\n```\n\n---\n\n## 3. Các khối lệnh cốt lõi cần nhớ\n- **Biến môi trường có sẵn (`<jenkins-url>/env-vars.html`):** `BUILD_NUMBER`, `BUILD_ID`, `JOB_NAME`, `WORKSPACE`, `GIT_COMMIT`, `BRANCH_NAME` (trong Multibranch).\n- **`when` conditions:** `branch 'main'`, `expression { ... }`, `allOf { ... }`, `anyOf { ... }`, `not { ... }`.\n- **`post` conditions:** `always` (luôn chạy, dùng để `cleanWs()` hoặc xóa file tạm), `success`, `failure`, `unstable`, `changed`.\n- **`parallel`:** Chạy nhiều stage cùng lúc (VD vừa chạy Unit Test vừa chạy Lint/Audit) để rút ngắn thời gian CI.\n- **`input` + `timeout`:** Luôn bọc `input` trong `timeout(time: ..., unit: 'MINUTES')` để nếu không có ai bấm duyệt, pipeline không bị treo giữ Executor mãi mãi!",
+  "walkthroughMd": "## Walkthrough: Tạo Pipeline Job từ `Jenkinsfile` & Kiểm thử `when`, `parameters`, `post`\n\n### Bước 1: Tạo `Jenkinsfile` chuẩn trong repo Git mẫu\n```groovy\npipeline {\n    agent any\n    parameters {\n        choice(name: 'TARGET_ENV', choices: ['dev', 'staging'], description: 'Target Environment')\n    }\n    environment {\n        IMAGE_TAG = \"1.0.${env.BUILD_NUMBER}\"\n    }\n    stages {\n        stage('Checkout & Info') {\n            steps {\n                echo \"Build #${env.BUILD_NUMBER} -> Target: ${params.TARGET_ENV}, Tag: ${env.IMAGE_TAG}\"\n            }\n        }\n        stage('Parallel Quality Checks') {\n            parallel {\n                stage('Unit Test') {\n                    steps { sh 'echo \"Unit Tests OK\"' }\n                }\n                stage('Security Lint') {\n                    steps { sh 'echo \"Lint OK\"' }\n                }\n            }\n        }\n        stage('Staging Smoke') {\n            when { expression { return params.TARGET_ENV == 'staging' } }\n            steps {\n                sh 'echo \"Running staging smoke test...\"'\n            }\n        }\n    }\n    post {\n        always { echo 'Cleanup workspace...' }\n        success { echo 'Build succeeded!' }\n        failure { echo 'Build failed!' }\n    }\n}\n```\n\n### Bước 2: Tạo Job kiểu **Pipeline** trên Jenkins UI\n1. *New Item* → nhập tên `day37-pipeline` → chọn **Pipeline**.\n2. Ở mục *Pipeline*: chọn *Pipeline script from SCM* (hoặc dán *Pipeline script* để test nhanh).\n3. Bấm **Build Now** lần 1 (để Jenkins đọc khối `parameters {}`), từ lần 2 nút sẽ đổi thành **Build with Parameters**.",
+  "summaryMd": "## Tóm tắt Ngày 37\n- **Declarative `Jenkinsfile`:** Chuẩn cấu trúc `pipeline { agent; parameters; environment; tools; stages; post }`.\n- **Điều khiển thông minh:** Dùng `when` để rẽ nhánh theo branch/parameter; dùng `parallel` để tăng tốc các bước kiểm tra độc lập; dùng `timeout + input` để duyệt thủ công an toàn.\n- **`post` Block:** Dùng `always { cleanWs() }` và `success`/`failure` để dọn dẹp và gửi thông báo.",
+  "nextDayNoteMd": "Ngày mai (Ngày 38) chúng ta sẽ học **Multibranch Pipelines**, quản lý **Credentials** an toàn (`withCredentials`), **Shared Libraries** (Groovy `vars/`, `src/`) và **Git Webhooks** tự động kích hoạt build.",
+  "lab": {
+    "title": "Lab Chính: Viết Jenkinsfile hoàn chỉnh với Docker Agent, Parallel Checks, Input Gate & Post Cleanup",
+    "requirementsMd": "- Jenkins (từ Ngày 36) có kết nối Docker hoặc `agent any`.\n- Có repo Git chứa mã nguồn + `Jenkinsfile`.",
+    "problemMd": "1. Tạo `Jenkinsfile` gồm:\n   - `parameters`: `choice` `ENV` (`dev`, `prod`), `booleanParam` `SKIP_LINT` (`false`).\n   - `environment`: `APP_VER = \"1.0.${BUILD_NUMBER}\"`. \n   - `stages`:\n     * `Test & Lint` chạy `parallel`: `Unit Test` và `Code Lint` (stage `Code Lint` có `when { expression { return !params.SKIP_LINT } }`).\n     * `Build Package`: đóng gói artifact giả lập hoặc `docker build`.\n     * `Manual Approval`: chỉ chạy khi `ENV == 'prod'`, bọc `input` trong `timeout(time: 10, unit: 'MINUTES')`.\n     * `Deploy`: in thông báo triển khai phiên bản `${APP_VER}` tới `${params.ENV}`.\n   - `post`: `always { cleanWs() }`, `failure { echo 'Notify failure' }`.\n2. Kiểm chứng kịch bản chạy với `ENV=dev` (bỏ qua bước duyệt) và `ENV=prod` (dừng chờ duyệt).",
+    "solutionMd": "```groovy\npipeline {\n    agent any\n\n    parameters {\n        choice(name: 'ENV', choices: ['dev', 'prod'], description: 'Target environment')\n        booleanParam(name: 'SKIP_LINT', defaultValue: false, description: 'Skip lint check?')\n    }\n\n    environment {\n        APP_VER = \"1.0.${env.BUILD_NUMBER}\"\n    }\n\n    stages {\n        stage('Test & Lint') {\n            parallel {\n                stage('Unit Test') {\n                    steps {\n                        sh 'echo \"Running unit tests for ${APP_VER}...\"'\n                    }\n                }\n                stage('Code Lint') {\n                    when {\n                        expression { return !params.SKIP_LINT }\n                    }\n                    steps {\n                        sh 'echo \"Running linter...\"'\n                    }\n                }\n            }\n        }\n\n        stage('Build Package') {\n            steps {\n                sh 'echo \"Packaging version ${APP_VER}...\"'\n            }\n        }\n\n        stage('Manual Approval') {\n            when {\n                expression { return params.ENV == 'prod' }\n            }\n            steps {\n                timeout(time: 10, unit: 'MINUTES') {\n                    input message: \"Approve deployment of ${env.APP_VER} to PROD?\", ok: 'Approve'\n                }\n            }\n        }\n\n        stage('Deploy') {\n            steps {\n                echo \"Deploying ${env.APP_VER} to ${params.ENV}\"\n            }\n        }\n    }\n\n    post {\n        success {\n            echo \"Deployment of ${env.APP_VER} to ${params.ENV} SUCCEEDED.\"\n        }\n        failure {\n            echo \"Pipeline FAILED! Check console logs.\"\n        }\n        always {\n            cleanWs()\n        }\n    }\n}\n```",
+    "isVerified": false,
+    "objectiveMd": "Thiết kế một `Jenkinsfile` Declarative chuẩn thực tế cho ứng dụng Node.js/Python: chạy kiểm thử song song, dùng điều kiện `when` chỉ cho phép đóng gói ở nhánh `main` hoặc khi chọn tham số, có bước duyệt `input` bọc trong `timeout`, và `post` dọn dẹp sạch.",
+    "verifyMd": "- Khi chọn `ENV=dev`, `Manual Approval` hiện trạng thái *Skipped due to when conditional*.\n- Khi chọn `ENV=prod`, pipeline tạm dừng hiện nút bấm *Proceed / Abort* và tự hủy nếu quá 10 phút."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Viết Jenkinsfile cơ bản với environment và biến tích hợp sẵn",
+      "promptMd": "Viết một Declarative `Jenkinsfile` tối thiểu có 2 stage (`Build`, `Test`), khai báo `environment { APP_NAME = 'demo-svc' }`, và sử dụng `sh` in ra tên app, `BUILD_NUMBER`, `JOB_NAME` và `WORKSPACE`.",
+      "hint1": "Trong Jenkinsfile, dùng `sh 'echo $BUILD_NUMBER'` (nháy đơn để Shell đọc env an toàn) tốt hơn `sh \"echo ${BUILD_NUMBER}\"` khi không cần Groovy.",
+      "hint2": "Tham khảo danh sách biến tại `<jenkins_url>/env-vars.html`.",
+      "solutionMd": "```groovy\npipeline {\n    agent any\n    environment {\n        APP_NAME = 'demo-svc'\n    }\n    stages {\n        stage('Build') {\n            steps {\n                sh 'echo \"Building $APP_NAME | Job: $JOB_NAME | Build: #$BUILD_NUMBER\"'\n            }\n        }\n        stage('Test') {\n            steps {\n                sh 'echo \"Testing inside workspace: $WORKSPACE\"'\n            }\n        }\n    }\n}\n```",
+      "explanationMd": "Dùng nháy đơn `sh '...'` để Shell tự mở rộng biến môi trường giúp tránh cảnh báo bảo mật Groovy String Interpolation khi xử lý credentials sau này.",
+      "alternativeMd": "Dùng `echo \"...\"` của Jenkins step khi chỉ cần in chuỗi đơn giản không gọi shell.",
+      "extensionMd": "Mở `<jenkins_url>/env-vars.html` để xem toàn bộ biến môi trường có sẵn.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đủ `pipeline`, `agent any`, `environment`, `stages`, `steps`.",
+        "Phân biệt dấu nháy đơn `'...'` (shell env) và nháy kép `\"...\"` (Groovy interpolation) trong `sh`."
+      ],
+      "verifyMd": "Console output in đầy đủ giá trị `APP_NAME`, `JOB_NAME`, `BUILD_NUMBER`, `WORKSPACE`.",
+      "pitfallsMd": "Viết `agent` thiếu `any` hoặc thiếu `steps { ... }` bên trong `stage`."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Khai báo Parameters (string, choice, booleanParam) cho Build linh hoạt",
+      "promptMd": "Thêm khối `parameters` vào `Jenkinsfile` gồm 3 tham số: `VERSION` (string, mặc định `1.0.0`), `ENV` (choice: `dev`, `staging`, `prod`), và `DRY_RUN` (booleanParam, mặc định `true`). Sau đó in giá trị 3 tham số trong stage `Print Params`.",
+      "hint1": "Phần tử đầu tiên trong mảng `choices: ['dev', 'staging', 'prod']` là giá trị mặc định.",
+      "hint2": "Lần chạy đầu tiên sau khi thêm `parameters`, Jenkins cần chạy 1 lượt để nạp định nghĩa tham số.",
+      "solutionMd": "```groovy\npipeline {\n    agent any\n    parameters {\n        string(name: 'VERSION', defaultValue: '1.0.0', description: 'App version')\n        choice(name: 'ENV', choices: ['dev', 'staging', 'prod'], description: 'Target env')\n        booleanParam(name: 'DRY_RUN', defaultValue: true, description: 'Simulate only?')\n    }\n    stages {\n        stage('Print Params') {\n            steps {\n                echo \"Version=${params.VERSION}, Env=${params.ENV}, DryRun=${params.DRY_RUN}\"\n            }\n        }\n    }\n}\n```",
+      "explanationMd": "`parameters` cho phép tái sử dụng một pipeline cho nhiều môi trường hoặc phiên bản khác nhau khi bấm *Build with Parameters*.",
+      "alternativeMd": "Dùng `password(name: 'API_KEY', ...)` nếu cần nhập tạm mật khẩu (tốt hơn là dùng Jenkins Credentials).",
+      "extensionMd": "Thêm `trim: true` vào `string(...)` để tự cắt khoảng trắng thừa khi người dùng nhập.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đúng cú pháp `string(...)`, `choice(...)`, `booleanParam(...)`.",
+        "Truy cập qua `params.VERSION`, `params.ENV`, `params.DRY_RUN`."
+      ],
+      "verifyMd": "Trên giao diện job xuất hiện nút **Build with Parameters** kèm dropdown `ENV` và checkbox `DRY_RUN`.",
+      "pitfallsMd": "Gọi `env.DRY_RUN` (kiểu String `'true'`) thay vì `params.DRY_RUN` (kiểu Boolean `true`)."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Sử dụng khối post (always, success, failure) để dọn dẹp & thông báo",
+      "promptMd": "Viết `Jenkinsfile` minh họa khối `post`: tạo một file tạm `tmp.txt` trong stage `Run`, giả lập lỗi nếu `params.FAIL_IT == true` (`error('Simulated failure')`), và dùng `post` để luôn xóa `tmp.txt` (`always`), in chúc mừng khi thành công (`success`), và in cảnh báo khi lỗi (`failure`).",
+      "hint1": "Hàm `error('msg')` trong Jenkins chủ động đánh dấu build thất bại và nhảy ngay xuống khối `post`.",
+      "hint2": "Trong `always`, dùng `sh 'rm -f tmp.txt'` hoặc `cleanWs()` (cần plugin Workspace Cleanup).",
+      "solutionMd": "```groovy\npipeline {\n    agent any\n    parameters {\n        booleanParam(name: 'FAIL_IT', defaultValue: false, description: 'Force fail?')\n    }\n    stages {\n        stage('Run') {\n            steps {\n                sh 'touch tmp.txt'\n                script {\n                    if (params.FAIL_IT) { error('Simulated failure!') }\n                }\n            }\n        }\n    }\n    post {\n        success { echo 'Status: SUCCESS' }\n        failure { echo 'Status: FAILURE - Sending alert' }\n        always  { sh 'rm -f tmp.txt && echo \"Cleaned up tmp.txt\"' }\n    }\n}\n```",
+      "explanationMd": "Khối `post` đảm bảo không bao giờ để lại file rác hoặc container tạm trên Build Agent dù pipeline bị lỗi giữa chừng.",
+      "alternativeMd": "Đặt `post` riêng cho từng `stage` (không chỉ ở cấp `pipeline`).",
+      "extensionMd": "Tìm hiểu thêm điều kiện `post { changed { ... } }` (chỉ báo khi trạng thái chuyển từ PASS sang FAIL hoặc ngược lại).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đúng cấu trúc `post { always { ... } success { ... } failure { ... } }`.",
+        "Kiểm chứng `always` vẫn chạy cả khi stage `Run` bị `error(...)`."
+      ],
+      "verifyMd": "Khi `FAIL_IT = true`, build đỏ (`FAILURE`) nhưng dòng `Cleaned up tmp.txt` trong `always` vẫn chạy.",
+      "pitfallsMd": "Đặt bước `rm -f` ở cuối `stages` thay vì trong `post { always { ... } }` — khi build fail ở stage giữa, bước cuối sẽ bị bỏ qua!"
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Sử dụng điều kiện when (branch, expression, allOf, environment)",
+      "promptMd": "Trong một Multibranch Pipeline, hãy viết 3 điều kiện `when` cho 3 stage khác nhau: (1) Stage `Deploy Dev` chỉ chạy trên nhánh `develop` (`branch 'develop'`); (2) Stage `Deploy Prod` chỉ chạy trên nhánh `main` VÀ khi biến môi trường `ENABLE_PROD` bằng `'true'` (`allOf`); (3) Stage `PR Check` chạy khi là Pull Request (`changeRequest()`).",
+      "hint1": "Kiểm tra biến môi trường trong `when` dùng `environment name: 'ENABLE_PROD', value: 'true'`.",
+      "hint2": "Có thể thêm `beforeAgent true` vào `when` để kiểm tra điều kiện TRƯỚC khi cấp phát Docker agent (tiết kiệm thời gian!).",
+      "solutionMd": "```groovy\n        stage('Deploy Dev') {\n            when {\n                beforeAgent true\n                branch 'develop'\n            }\n            steps { echo 'Deploying to DEV...' }\n        }\n\n        stage('Deploy Prod') {\n            when {\n                beforeAgent true\n                allOf {\n                    branch 'main'\n                    environment name: 'ENABLE_PROD', value: 'true'\n                }\n            }\n            steps { echo 'Deploying to PROD...' }\n        }\n\n        stage('PR Check') {\n            when {\n                changeRequest()\n            }\n            steps { echo 'Running PR verification...' }\n        }\n```",
+      "explanationMd": "`beforeAgent true` giúp Jenkins đánh giá `when` trước khi tốn công khởi tạo Docker/Kubernetes agent cho một stage sắp bị bỏ qua.",
+      "alternativeMd": "Dùng `branch pattern: 'release/.*', comparator: 'REGEXP'` cho nhóm nhánh release.",
+      "extensionMd": "Tìm hiểu `when { changeset '**/*.java' }` để chỉ build backend khi có file `.java` thay đổi trong monorepo.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đúng cú pháp `when { branch 'develop' }`, `when { allOf { ... } }`, `when { changeRequest() }`."
+      ],
+      "verifyMd": "Các stage không khớp nhánh tự động hiện màu xám *Skipped* trên Pipeline Stage View.",
+      "pitfallsMd": "Dùng `branch 'main'` trong một Pipeline job đơn lẻ không phải Multibranch (trong job đơn không có `env.BRANCH_NAME` nên `when { branch 'main' }` sẽ luôn skip!)."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Gọi External Groovy Script từ Jenkinsfile bằng load (theo 08 - Jenkins Handout)",
+      "promptMd": "Theo `08 - Jenkins Handout` (s21): Khi `Jenkinsfile` bắt đầu dài, bạn có thể tách các hàm helper ra file `script.groovy` nằm cùng repo và nạp vào `Jenkinsfile` bằng `load \"script.groovy\"`. Hãy viết file `script.groovy` chứa 2 hàm `buildApp()` và `testApp()`, rồi viết `Jenkinsfile` gọi 2 hàm này trong khối `script { ... }`.",
+      "hint1": "Nếu quên `return this;` ở dòng cuối cùng của `script.groovy`, biến `gv` sẽ là `null`!",
+      "hint2": "Nên nạp `gv = load 'script.groovy'` trong stage `Init` hoặc đầu pipeline.",
+      "solutionMd": "```groovy\n// script.groovy\ndef buildApp() {\n    echo \"Building application version ${env.BUILD_NUMBER}...\"\n}\n\ndef testApp() {\n    echo \"Testing application...\"\n}\n\nreturn this\n```\n```groovy\n// Jenkinsfile\ndef gv\npipeline {\n    agent any\n    stages {\n        stage('Init') {\n            steps {\n                script {\n                    gv = load 'script.groovy'\n                }\n            }\n        }\n        stage('Build') {\n            steps {\n                script { gv.buildApp() }\n            }\n        }\n        stage('Test') {\n            steps {\n                script { gv.testApp() }\n            }\n        }\n    }\n}\n```",
+      "explanationMd": "Tách logic Groovy ra `script.groovy` giúp `Jenkinsfile` sạch sẽ, dễ đọc và là bước đệm trước khi học **Shared Libraries** ở Ngày 38.",
+      "alternativeMd": "Dùng **Jenkins Shared Library** khi muốn chia sẻ hàm Groovy cho nhiều Git repository khác nhau.",
+      "extensionMd": "Truyền tham số vào hàm `gv.deployApp(params.ENV)`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "File `script.groovy` kết thúc bằng `return this;` (rất quan trọng!).",
+        "`Jenkinsfile` dùng `def gv = load 'script.groovy'` trong `script { ... }`."
+      ],
+      "verifyMd": "Pipeline nạp `script.groovy` và in đúng output từ `buildApp()` và `testApp()`.",
+      "pitfallsMd": "Quên `return this` ở cuối file `script.groovy` gây lỗi `NullPointerException: Cannot invoke method buildApp() on null object`."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Chạy các tác vụ kiểm tra song song (Parallel Stages) để giảm thời gian CI",
+      "promptMd": "Một pipeline có 3 bước kiểm tra độc lập nhau: `Backend Test` (tốn 3 phút), `Frontend Test` (tốn 2 phút), và `Security Scan` (tốn 2 phút). Nếu chạy tuần tự mất 7 phút; hãy viết khối `parallel` với `failFast true` để cả 3 chạy đồng thời (chỉ mất ~3 phút) và tự động hủy các nhánh còn lại ngay lập tức nếu 1 nhánh bị lỗi.",
+      "hint1": "Đặt `failFast true` ngay trên `parallel {` bên trong stage cha.",
+      "hint2": "Lưu ý: một `stage` chỉ được chứa `steps` HOẶC `parallel` (không chứa đồng thời cả hai).",
+      "solutionMd": "```groovy\n        stage('Quality Gates') {\n            failFast true\n            parallel {\n                stage('Backend Test') {\n                    steps { sh 'echo \"Backend tests OK\"' }\n                }\n                stage('Frontend Test') {\n                    steps { sh 'echo \"Frontend tests OK\"' }\n                }\n                stage('Security Scan') {\n                    steps { sh 'echo \"Trivy scan OK\"' }\n                }\n            }\n        }\n```",
+      "explanationMd": "`parallel` rút ngắn thời gian chờ phản hồi cho developer, còn `failFast true` tiết kiệm tài nguyên Executor bằng cách hủy các nhánh đang chạy ngay khi có 1 nhánh fail.",
+      "alternativeMd": "Gắn `agent { docker { ... } }` riêng cho từng stage con bên trong `parallel` (VD `Backend Test` dùng `maven`, `Frontend Test` dùng `node`).",
+      "extensionMd": "Thử kết hợp `when` bên trong một stage con của `parallel`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đúng cấu trúc `parallel { stage(...) { ... } ... }`.",
+        "Có `failFast true`."
+      ],
+      "verifyMd": "Stage View hiển thị 3 nhánh chạy song song đồng thời.",
+      "pitfallsMd": "Viết `steps { ... }` ngang hàng với `parallel { ... }` trong cùng một `stage` (Declarative Pipeline báo lỗi cú pháp!)."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Kết hợp khối tools {} và Docker Agent trong cùng một Jenkinsfile",
+      "promptMd": "Viết `Jenkinsfile` sử dụng `agent none` ở cấp độ `pipeline`, sau đó chỉ định từng `agent` riêng cho từng stage: Stage 1 (`Build Jar`) chạy trong container `maven:3.9-eclipse-temurin-17-alpine` (mount `-v /root/.m2:/root/.m2` cache); Stage 2 (`Build Image`) chạy trên `agent any` (nơi có Docker CLI) để build Docker image từ `target/*.jar` vừa tạo.",
+      "hint1": "Nếu Stage 1 và Stage 2 chạy trên 2 node khác nhau, dùng `stash name: 'jar-file', includes: 'target/*.jar'` ở Stage 1 và `unstash 'jar-file'` ở Stage 2.",
+      "hint2": "Đặt `reuseNode true` trong `agent { docker { ... } }` nếu muốn dùng chung workspace trên cùng một node!",
+      "solutionMd": "```groovy\npipeline {\n    agent none\n    stages {\n        stage('Build Jar') {\n            agent {\n                docker {\n                    image 'maven:3.9-eclipse-temurin-17-alpine'\n                    args '-v m2_cache:/root/.m2'\n                }\n            }\n            steps {\n                sh 'mvn clean package -B'\n                stash name: 'app-jar', includes: 'target/*.jar'\n            }\n        }\n        stage('Build Docker Image') {\n            agent any\n            steps {\n                unstash 'app-jar'\n                sh 'docker build -t my-java-app:${BUILD_NUMBER} .'\n            }\n        }\n    }\n}\n```",
+      "explanationMd": "`agent none` + per-stage `docker` agent + `stash`/`unstash` là mô hình cực kỳ mạnh mẽ giúp từng stage dùng đúng container công cụ nhẹ nhất mà vẫn truyền artifact sạch sẽ sang stage sau.",
+      "alternativeMd": "Nếu dùng 1 node cố định, đặt `agent any` ở cấp `pipeline` và `reuseNode true` ở stage Docker.",
+      "extensionMd": "Thêm stage `post { always { ... } }` dọn image local sau khi push.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Đặt `agent none` ở top-level `pipeline`.",
+        "Stage 1 dùng `agent { docker { image '...' args '...' } }`.",
+        "Dùng `stash` / `unstash` (hoặc `reuseNode true` nếu cùng node) để truyền artifact giữa các agent khác nhau."
+      ],
+      "verifyMd": "Stage 1 build bằng container Maven (có cache `m2_cache`), Stage 2 nhận được `.jar` qua `unstash` và build Docker image.",
+      "pitfallsMd": "Dùng `agent none` nhưng quên khai báo `agent` trong một stage con nào đó (gây lỗi cú pháp Declarative)."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Xử lý an toàn bước Manual Approval (input) với timeout và submitter",
+      "promptMd": "Trong `08 - Jenkins Handout` (s24), bước `input` dùng để yêu cầu kỹ sư/quản lý xác nhận trước khi deploy lên Production. Tuy nhiên nếu viết trần `input 'Deploy?'`, pipeline sẽ giữ Executor treo mãi mãi nếu mọi người về nhà hết! Hãy viết bước `input` chuẩn Production có: (1) giới hạn `timeout(time: 30, unit: 'MINUTES')`; (2) chỉ cho phép user thuộc nhóm `release-managers` bấm duyệt (`submitter`); (3) cho phép chọn lại môi trường hoặc nhập ghi chú (`parameters` bên trong `input`) và lưu kết quả vào biến.",
+      "hint1": "Đặt `agent none` ở stage `Approval` là mẹo tối ưu cực hay: trong 30 phút chờ sếp bấm nút, không có máy Agent nào bị chiếm dụng!",
+      "hint2": "Bọc trong `timeout(time: 30, unit: 'MINUTES')`.",
+      "solutionMd": "```groovy\n        stage('Approval for Production') {\n            agent none\n            steps {\n                script {\n                    timeout(time: 30, unit: 'MINUTES') {\n                        def releaseNote = input(\n                            id: 'ProdGate',\n                            message: 'Xác nhận triển khai lên Production?',\n                            ok: 'Deploy Production',\n                            submitter: 'release-managers,admin',\n                            parameters: [\n                                string(name: 'RELEASE_NOTE', defaultValue: 'Routine release', description: 'Ghi chú phát hành')\n                            ]\n                        )\n                        echo \"Approved! Release Note: ${releaseNote}\"\n                    }\n                }\n            }\n        }\n```",
+      "explanationMd": "Kết hợp `agent none` + `timeout` + `submitter` giúp quy trình duyệt thủ công vừa an toàn phân quyền, vừa không lãng phí tài nguyên Build Agent.",
+      "alternativeMd": "Gửi thông báo Slack kèm link `${env.BUILD_URL}input` ngay trước bước `input` để người duyệt biết mà bấm.",
+      "extensionMd": "Tìm hiểu tùy chọn `options { timeout(time: 20, unit: 'MINUTES') }` cho toàn bộ pipeline.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Bọc `input` trong `timeout`.",
+        "Có `submitter:` và `parameters:` bên trong `input`.",
+        "Đặt `agent none` quanh stage `Approval` (nếu có thể) để không giữ máy build trong lúc chờ người duyệt!"
+      ],
+      "verifyMd": "Stage tạm dừng chờ duyệt mà không chiếm bất kỳ executor nào; quá 30 phút tự hủy (`ABORTED`).",
+      "pitfallsMd": "Đặt `input` bên trong `agent any` và không có `timeout` làm kẹt cứng 1 executor suốt cuối tuần."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi 'WorkflowScript: Groovy syntax / Expected a step' trong Declarative Jenkinsfile",
+      "promptMd": "Một học viên viết đoạn `Jenkinsfile` sau và gặp lỗi biên dịch ngay lúc bắt đầu chạy:\n```groovy\npipeline {\n    agent any\n    stages {\n        stage('Check') {\n            steps {\n                def myVar = 'hello'\n                if (myVar == 'hello') {\n                    echo myVar\n                }\n            }\n        }\n    }\n}\n```\nHãy giải thích vì sao Declarative Pipeline từ chối `def` và `if` trực tiếp trong `steps { ... }` và sửa lại đúng.",
+      "hint1": "Muốn viết `def`, `if/else`, `for`, `try/catch` bên trong Declarative `steps`, phải bọc trong `script { ... }`.",
+      "hint2": "Cách tốt hơn nữa nếu chỉ rẽ nhánh stage là dùng `when { ... }`.",
+      "solutionMd": "**Nguyên nhân:** Khối `steps { ... }` của **Declarative Pipeline** chỉ cho phép gọi các Jenkins steps (`sh`, `echo`, `git`, `stash`...). Các câu lệnh lập trình Groovy thuần (`def`, `if`, `for`, `try/catch`) bắt buộc phải nằm trong khối `script { ... }`.\n\n**Code sửa đúng:**\n```groovy\npipeline {\n    agent any\n    stages {\n        stage('Check') {\n            steps {\n                script {\n                    def myVar = 'hello'\n                    if (myVar == 'hello') {\n                        echo myVar\n                    }\n                }\n            }\n        }\n    }\n}\n```",
+      "explanationMd": "Hiểu ranh giới giữa Declarative DSL và khối `script { ... }` giúp bạn xử lý lỗi biên dịch `WorkflowScript` ngay lập tức.",
+      "alternativeMd": "Dùng `environment { myVar = 'hello' }` và `when { environment name: 'myVar', value: 'hello' }` thuần Declarative.",
+      "extensionMd": "Tìm hiểu công cụ **Pipeline Syntax / Declarative Directive Generator** có sẵn ngay dưới mỗi job trên Jenkins UI.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích Declarative `steps { ... }` chỉ chấp nhận các Jenkins Pipeline Steps, không chấp nhận câu lệnh Groovy thuần nếu thiếu khối `script { ... }`.",
+        "Sửa lại bằng `script { ... }` (hoặc dùng `environment` + `when`)."
+      ],
+      "verifyMd": "Pipeline chạy thành công và in ra `hello`.",
+      "pitfallsMd": "Lạm dụng quá nhiều `script { ... }` biến toàn bộ Declarative Pipeline thành Scripted Pipeline khó đọc."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Lỗi nhầm dấu nháy đơn vs nháy kép trong sh step của Jenkinsfile",
+      "promptMd": "Trong `Jenkinsfile`, bạn viết:\n```groovy\nstage('Check') {\n    steps {\n        sh 'echo \"Build number is: ${BUILD_NUMBER}\"'\n        sh \"echo \"Build number is: $BUILD_NUMBER\"\"\n    }\n}\n```\nDòng thứ 2 bị lỗi cú pháp Groovy ngay lập tức! Hãy giải thích sự khác nhau giữa `sh '...'` và `sh \"...\"` (cả về cú pháp lẫn rủi ro bảo mật) và viết lại đúng.",
+      "hint1": "Trong Groovy, `\"...\"` sẽ tìm `${...}` hoặc `$VAR` để thay thế TRƯỚC KHI gửi chuỗi cho `sh`.",
+      "hint2": "Nếu muốn dùng nháy kép bên trong chuỗi `\"...\"`, phải thoát `\\\"` hoặc tốt nhất dùng `sh '...'` để Shell tự đọc `$VAR`!",
+      "solutionMd": "**Nguyên nhân:** Dòng 2 dùng nháy kép `\"...\"` bên ngoài và lại dùng nháy kép chưa escape bên trong làm ngắt chuỗi Groovy. Ngoài ra, nếu bạn dùng `sh \"echo $MY_SECRET\"` (nháy kép), Jenkins sẽ cảnh báo bảo mật (**Insecure interpolation of sensitive variables**) vì giá trị bí mật có thể bị lộ vào log hoặc gây shell injection.\n\n**Cách viết đúng:**\n```groovy\n// Cách 1 (Khuyên dùng - an toàn nhất): dùng nháy đơn để Shell tự đọc biến môi trường\nsh 'echo \"Build number is: $BUILD_NUMBER\"'\n\n// Cách 2 (Khi cần truyền biến Groovy params.ENV): dùng nháy kép và escape nháy kép trong nếu có\nsh \"echo \\\"Deploying to ${params.ENV}\\\"\"\n```",
+      "explanationMd": "Nguyên tắc vàng trong `Jenkinsfile`: luôn dùng `sh '...'` (nháy đơn) khi đọc biến môi trường/Credentials, chỉ dùng `sh \"...\"` khi thực sự cần chèn biến Groovy như `params.*` (hoặc đưa `params.*` vào `environment {}` rồi vẫn dùng `sh '...'`!).",
+      "alternativeMd": "Dùng `sh ''' ... '''` (3 nháy đơn) cho script nhiều dòng.",
+      "extensionMd": "Chuyển `params.ENV` sang `environment { TARGET = \"${params.ENV}\" }` để mọi lệnh `sh` đều dùng được nháy đơn `'$TARGET'`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích nháy đơn (`'...'`) truyền thẳng cho Shell; nháy kép (`\"...\"`) do Groovy nội suy trước và không thể lồng nháy kép chưa escape.",
+        "Nêu rủi ro bảo mật khi nội suy Secret trong nháy kép."
+      ],
+      "verifyMd": "Pipeline chạy sạch không lỗi cú pháp và không có cảnh báo bảo mật Groovy interpolation.",
+      "pitfallsMd": "Dùng `sh \"docker login -p ${PASS}\"` (nháy kép) làm lộ mật khẩu trong cảnh báo Groovy."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Pipeline mất 20 phút và thường xuyên bị treo Executor",
+      "promptMd": "Pipeline hiện tại của dự án mất 20 phút mỗi lần chạy vì: (1) chạy tuần tự Unit Test, Integration Test, Lint và Security Scan; (2) bước duyệt lên Staging không có timeout nên cuối tuần treo mất 2 ngày; (3) không dọn workspace sau khi chạy khiến ổ đĩa Agent đầy 100%. Hãy đề xuất 3 cải tiến trực tiếp vào `Jenkinsfile` để giải quyết cả 3 vấn đề.",
+      "hint1": "Khối `options { ... }` trong `pipeline` cho phép đặt `timeout` tổng cho cả job và `buildDiscarder(logRotator(numToKeepStr: '20'))`.",
+      "hint2": "Dùng `cleanWs()` trong `post { always { ... } }`.",
+      "solutionMd": "**3 cải tiến trực tiếp trong `Jenkinsfile`:**\n1. **Chạy song song (`parallel`):** Gom Unit Test, Lint, Security Scan vào `parallel { ... }` kèm `failFast true` → giảm thời gian CI từ 20 phút xuống còn ~6–8 phút.\n2. **Chống treo Executor (`options` + `timeout`):**\n   - Đặt giới hạn tổng ở cấp pipeline: `options { timeout(time: 30, unit: 'MINUTES'); buildDiscarder(logRotator(numToKeepStr: '20')) }`.\n   - Đặt `agent none` và bọc `timeout(time: 15, unit: 'MINUTES')` quanh bước `input`.\n3. **Chống đầy ổ đĩa:** Đặt `post { always { cleanWs() } }` để luôn xóa workspace tạm sau mỗi build.",
+      "explanationMd": "Chỉ với vài dòng cấu hình Declarative chuẩn, bạn giải quyết đồng thời tốc độ phản hồi, độ ổn định Executor và dung lượng đĩa trên Jenkins.",
+      "alternativeMd": "Thêm `disableConcurrentBuilds()` trong `options` nếu pipeline deploy không cho phép 2 build chạy đè nhau cùng lúc.",
+      "extensionMd": "Tìm hiểu `options { timestamps() }` để gắn giờ phút chính xác vào từng dòng console log.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Đủ 3 cải tiến: `parallel` cho các test/scan độc lập, `timeout` + `agent none` cho `input`, và `options { timeout(...); buildDiscarder(...) }` + `post { always { cleanWs() } }`."
+      ],
+      "verifyMd": "Thời gian pipeline giảm > 50%, không còn build treo qua đêm và ổ cứng Agent ổn định.",
+      "pitfallsMd": "Quên `buildDiscarder` khiến lịch sử build và log tích tụ hàng nghìn lần làm đầy `$JENKINS_HOME`."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Viết Jenkinsfile Chuẩn Sản Xuất cho Ứng Dụng Java/Node.js",
+      "promptMd": "Viết một `Jenkinsfile` hoàn chỉnh (có thể lưu vào Git repo mẫu và test trên Jenkins ở Ngày 36) hội tụ đầy đủ các thành phần đã học:\n- `options`: `timestamps()`, `timeout(time: 20, unit: 'MINUTES')`, `buildDiscarder(logRotator(numToKeepStr: '10'))`.\n- `parameters`: `choice` `DEPLOY_ENV` (`staging`, `prod`), `booleanParam` `RUN_SCAN` (`true`).\n- `environment`: `VERSION = \"1.0.${BUILD_NUMBER}\"`.\n- `stages`: `Checkout`, `Parallel Checks` (`Unit Test` + `Security Audit` có `when`), `Build Artifact`, `Prod Gate` (`when` + `agent none` + `timeout` + `input`), `Deploy`.\n- `post`: `always { cleanWs() }`, `success`, `failure`.",
+      "hint1": "Đặt `agent any` ở cấp `pipeline`, và riêng stage `Prod Gate` ghi `agent none` để không giữ máy build khi chờ duyệt.",
+      "hint2": "Kiểm tra cú pháp Declarative bằng tính năng *Replay* hoặc *Pipeline Syntax* trên Jenkins.",
+      "solutionMd": "```groovy\npipeline {\n    agent any\n\n    options {\n        timestamps()\n        timeout(time: 20, unit: 'MINUTES')\n        buildDiscarder(logRotator(numToKeepStr: '10'))\n    }\n\n    parameters {\n        choice(name: 'DEPLOY_ENV', choices: ['staging', 'prod'], description: 'Target environment')\n        booleanParam(name: 'RUN_SCAN', defaultValue: true, description: 'Run security scan?')\n    }\n\n    environment {\n        APP_NAME = 'devops-app'\n        VERSION  = \"1.0.${env.BUILD_NUMBER}\"\n    }\n\n    stages {\n        stage('Checkout') {\n            steps {\n                sh 'echo \"Checked out $APP_NAME version $VERSION\"'\n            }\n        }\n\n        stage('Parallel Quality Checks') {\n            failFast true\n            parallel {\n                stage('Unit Test') {\n                    steps { sh 'echo \"Unit tests passed\"' }\n                }\n                stage('Security Audit') {\n                    when { expression { return params.RUN_SCAN } }\n                    steps { sh 'echo \"Security audit passed\"' }\n                }\n            }\n        }\n\n        stage('Build Artifact') {\n            steps {\n                sh 'echo \"Built artifact ${APP_NAME}:${VERSION}\"'\n            }\n        }\n\n        stage('Prod Gate') {\n            agent none\n            when { expression { return params.DEPLOY_ENV == 'prod' } }\n            steps {\n                timeout(time: 10, unit: 'MINUTES') {\n                    input message: \"Deploy ${env.APP_NAME} ${env.VERSION} to PROD?\", ok: 'Deploy'\n                }\n            }\n        }\n\n        stage('Deploy') {\n            steps {\n                sh 'echo \"Deploying $APP_NAME:$VERSION to $DEPLOY_ENV\"'\n            }\n        }\n    }\n\n    post {\n        success { echo \"SUCCESS: ${env.APP_NAME}:${env.VERSION}\" }\n        failure { echo \"FAILED: Check build #${env.BUILD_NUMBER}\" }\n        always  { cleanWs() }\n    }\n}\n```",
+      "explanationMd": "Đây là bộ khung `Jenkinsfile` chuẩn mực có thể dùng làm nền cho hầu hết các dự án thực tế; ở Ngày 38–39 chúng ta sẽ gắn thêm Credentials, Shared Library, Dynamic Versioning và Push Docker/Nexus thật.",
+      "alternativeMd": "Tách phần logic lặp lại sang Shared Library (Ngày 38).",
+      "extensionMd": "Thêm `disableConcurrentBuilds()` vào `options`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đủ `options`, `parameters`, `environment`, `parallel`, `when`, `timeout + input`, `post`.",
+        "Dùng nháy đơn `sh '...'` an toàn."
+      ],
+      "verifyMd": "Chạy trên Jenkins với `DEPLOY_ENV=staging` chạy thẳng tới Deploy; với `DEPLOY_ENV=prod` dừng ở `Prod Gate` chờ xác nhận.",
+      "pitfallsMd": "Quên cài plugin `Workspace Cleanup` nếu Jenkins tối giản (hầu hết cài mặc định trong 'Install suggested plugins')."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Fail Fast & Parallelize (Phản hồi nhanh cho Developer)",
+      "scenarioMd": "Developer đẩy code lên nhưng phải đợi 25 phút mới biết mình gõ sai 1 dòng syntax hoặc fail 1 unit test cơ bản.",
+      "reflectionMd": "Làm thế nào để tối ưu trải nghiệm CI mà vẫn giữ đầy đủ kiểm tra chất lượng?",
+      "suggestedAnswerMd": "Đặt các bước nhanh (Lint, Unit Test) chạy đầu tiên và chạy song song (`parallel` + `failFast true`), trước các bước nặng (Integration Test, Docker Build/Push). Nhờ đó lỗi được báo trong 1–2 phút đầu."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Không bao giờ để tài nguyên CI bị rò rỉ hoặc treo",
+      "scenarioMd": "Pipeline chạy một thời gian thì máy Agent hết ổ đĩa hoặc bị treo hàng loạt build chờ `input`.",
+      "reflectionMd": "Ba lớp bảo vệ bắt buộc trong mọi `Jenkinsfile` là gì?",
+      "suggestedAnswerMd": "(1) `options { timeout(...); buildDiscarder(...) }`; (2) bọc `input` trong `timeout` (kèm `agent none`); (3) `post { always { cleanWs() } }`."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Giữ Jenkinsfile khai báo gọn sạch, đừng nhồi 500 dòng Bash",
+      "scenarioMd": "Một `Jenkinsfile` nhồi nhét hàng trăm dòng lệnh Bash phức tạp trong mỗi `sh '''...'''`.",
+      "reflectionMd": "Cách tổ chức code CI sạch sẽ là gì?",
+      "suggestedAnswerMd": "`Jenkinsfile` chỉ nên đóng vai trò điều phối (orchestrator) các `stages`; logic build/test chi tiết nên nằm trong `Makefile`/`Dockerfile`/script trong repo (hoặc Shared Library), dễ test ngay cả ở máy cá nhân không cần Jenkins."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Sự khác biệt chính giữa **Declarative Pipeline** và **Scripted Pipeline** trong Jenkins là gì?",
+      "payload": {
+        "options": [
+          "Declarative bắt đầu bằng `pipeline { ... }` với cấu trúc rõ ràng (`stages`, `post`, `when`); Scripted bắt đầu bằng `node { ... }` viết bằng Groovy tự do",
+          "Scripted không hỗ trợ lệnh `sh`",
+          "Declarative chỉ chạy được trên Windows",
+          "Scripted không thể lưu trong Git"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Declarative là cú pháp chuẩn hiện đại được Jenkins khuyến nghị cho đa số dự án.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Trong Declarative `Jenkinsfile`, nếu muốn viết logic Groovy thuần (như `def x = ...`, `if/else`, `for`) bên trong khối `steps { ... }`, bạn phải bọc nó trong khối nào?",
+      "payload": {
+        "options": [
+          "groovy { ... }",
+          "script { ... }",
+          "code { ... }",
+          "eval { ... }"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Khối `script { ... }` là cầu nối cho phép chạy mã Scripted Groovy bên trong Declarative `steps`.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Đúng hay Sai: Khối `post { always { cleanWs() } }` chỉ chạy khi các stage phía trên đều thành công (`SUCCESS`).",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. `always` trong `post` luôn chạy bất kể kết quả pipeline là `SUCCESS`, `FAILURE` hay `ABORTED`.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Để kiểm tra danh sách toàn bộ biến môi trường mặc định của Jenkins (như `BUILD_NUMBER`, `JOB_NAME`, `WORKSPACE`), bạn có thể truy cập đường dẫn nào trên chính Jenkins server của mình?",
+      "payload": {
+        "options": [
+          "/api/vars",
+          "/env-vars.html",
+          "/system/env",
+          "/jenkins-vars.json"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`<jenkins_url>/env-vars.html` (hoặc `/pipeline-syntax/globals#env`) liệt kê toàn bộ biến có sẵn.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Trong `Jenkinsfile`, để chạy đồng thời hai stage kiểm tra (`Unit Test` và `Lint`) nhằm rút ngắn thời gian pipeline, ta bọc chúng trong khối `______ { ... }`.",
+      "payload": {
+        "acceptedAnswers": [
+          "parallel"
+        ]
+      },
+      "explanationMd": "`parallel { stage('A') {...} stage('B') {...} }` chạy song song các stage con.",
+      "type": "fill",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Chọn TẤT CẢ các thực hành tốt khi sử dụng bước duyệt thủ công `input` trong `Jenkinsfile`:",
+      "payload": {
+        "options": [
+          "Bọc `input` trong `timeout(time: ..., unit: 'MINUTES')` để tránh treo mãi mãi",
+          "Đặt `agent none` cho stage chứa `input` để không chiếm giữ Build Executor trong lúc chờ duyệt",
+          "Dùng `submitter:` để giới hạn đúng người/nhóm có quyền bấm duyệt",
+          "Luôn đặt `input` bên trong một container Build đang chạy để giữ tài nguyên"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "`agent none` + `timeout` + `submitter` là bộ 3 chuẩn Production cho `input`.",
+      "type": "multi",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Trong `Jenkinsfile`, khi nạp hàm Groovy từ một file bên ngoài bằng `def helper = load 'script.groovy'`, dòng cuối cùng của `script.groovy` bắt buộc phải là gì?",
+      "payload": {
+        "options": [
+          "export all",
+          "return this",
+          "exit 0",
+          "module.exports"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`return this` trả về đối tượng script để `Jenkinsfile` gọi được các hàm bên trong.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Ghép mỗi mục trong khối `post` với thời điểm nó được kích hoạt:",
+      "payload": {
+        "pairs": {
+          "always": "Luôn chạy sau khi kết thúc pipeline bất kể trạng thái nào",
+          "success": "Chỉ chạy khi toàn bộ pipeline đạt trạng thái SUCCESS",
+          "failure": "Chỉ chạy khi pipeline bị lỗi FAILED",
+          "changed": "Chỉ chạy khi trạng thái build hiện tại khác với lần build ngay trước đó"
+        }
+      },
+      "explanationMd": "Các điều kiện phổ biến nhất trong khối `post` của Jenkins.",
+      "type": "match",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Tại sao trong bước `sh` của `Jenkinsfile`, bạn nên ưu tiên viết nháy đơn `sh 'echo $BUILD_NUMBER'` thay vì nháy kép `sh \"echo ${BUILD_NUMBER}\"` (đặc biệt khi dùng với biến mật khẩu)?",
+      "payload": {
+        "options": [
+          "Nháy đơn truyền thẳng tên biến cho Shell đọc từ môi trường, tránh Groovy String Interpolation gây cảnh báo bảo mật lộ secret hoặc shell injection",
+          "Nháy kép không chạy được trên Linux",
+          "Nháy đơn chạy nhanh gấp 10 lần",
+          "Nháy kép bị cấm trong Declarative Pipeline"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Jenkins luôn cảnh báo *Insecure interpolation of sensitive variables* khi dùng nháy kép chèn biến Credentials vào `sh`.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Thuộc tính `beforeAgent true` bên trong khối `when { ... }` của một stage có tác dụng gì?",
+      "payload": {
+        "options": [
+          "Đánh giá điều kiện `when` TRƯỚC khi cấp phát Docker/Kubernetes agent cho stage đó, tránh lãng phí thời gian khởi tạo agent nếu stage bị skip",
+          "Chạy stage này trước tất cả các stage khác",
+          "Tự động cài Docker lên agent",
+          "Chạy trước khối `environment`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Mặc định `when` được kiểm tra sau khi đã vào `agent` của stage; `beforeAgent true` đảo ngược lại để tiết kiệm tài nguyên.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Sắp xếp đúng thứ tự 4 phần cơ bản từ trên xuống dưới trong một Declarative `Jenkinsfile`:",
+      "payload": {
+        "items": [
+          "stages { ... }",
+          "agent any",
+          "post { ... }",
+          "environment { ... }"
+        ],
+        "correctOrder": [
+          "agent any",
+          "environment { ... }",
+          "stages { ... }",
+          "post { ... }"
+        ]
+      },
+      "explanationMd": "Cấu trúc chuẩn: `agent` → `options`/`parameters`/`environment` → `stages` → `post`.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Đúng hay Sai: Khi chạy với `agent none` ở cấp `pipeline` và các stage con chạy trên các container/node khác nhau, bạn có thể dùng `stash` và `unstash` để truyền file artifact (như `target/*.jar`) giữa các stage.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. `stash` lưu tạm tập file vào Controller để stage sau `unstash` về workspace của agent mới.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Trong `options { buildDiscarder(logRotator(numToKeepStr: '20')) }`, cấu hình này giúp ích gì cho Jenkins?",
+      "payload": {
+        "options": [
+          "Chỉ giữ lại 20 bản lịch sử build và log gần nhất, tránh làm đầy ổ đĩa `$JENKINS_HOME`",
+          "Tăng số executor lên 20",
+          "Giới hạn thời gian chạy 20 phút",
+          "Chạy song song 20 stage"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`buildDiscarder` tự động dọn dẹp các build log và artifact lưu trữ cũ.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Nếu một `parallel` block có 3 stage chạy đồng thời và bạn muốn ngay khi 1 stage thất bại thì 2 stage còn lại bị hủy ngay lập tức (không chạy tiếp tốn thời gian), bạn thêm cấu hình nào?",
+      "payload": {
+        "options": [
+          "stopOnFail true",
+          "failFast true",
+          "abortAll true",
+          "breakOnErr true"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`failFast true` đặt ngay trong stage chứa `parallel`.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Hàm tích hợp sẵn dùng trong khối `post { always { ... } }` (thuộc plugin Workspace Cleanup) để xóa sạch thư mục làm việc tạm sau khi build xong là `______()`.",
+      "payload": {
+        "acceptedAnswers": [
+          "cleanWs"
+        ]
+      },
+      "explanationMd": "`cleanWs()` dọn sạch `$WORKSPACE` để tránh tốn đĩa và tránh nhiễm bẩn giữa các lần build.",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "Declarative vs Scripted Pipeline",
+      "back": "Declarative: pipeline { agent; stages; post } (chuẩn, dễ đọc). Scripted: node { ... } (Groovy tự do; dùng khối script {} trong Declarative)."
+    },
+    {
+      "front": "sh '...' vs sh \"...\" trong Jenkinsfile",
+      "back": "Dùng nháy đơn sh '...' để Shell đọc env/Credentials an toàn; tránh nháy kép sh \"...\" với secret để không bị cảnh báo Groovy Interpolation."
+    },
+    {
+      "front": "input + timeout + agent none",
+      "back": "Luôn bọc input trong timeout(...) và đặt agent none để không giữ Executor bị treo mãi nếu chưa có người bấm duyệt."
+    },
+    {
+      "front": "parallel + failFast true",
+      "back": "Chạy nhiều stage kiểm tra đồng thời và hủy ngay các nhánh còn lại nếu 1 nhánh fail."
+    },
+    {
+      "front": "load 'script.groovy'",
+      "back": "Nạp hàm Groovy từ file ngoài vào Jenkinsfile; file script.groovy phải kết thúc bằng 'return this'."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Declarative Pipeline khác gì Scripted Pipeline và khi nào bạn dùng `script { ... }`?",
+      "sampleAnswer": "Declarative Pipeline dùng cú pháp khai báo có cấu trúc chặt chẽ (`pipeline`, `agent`, `stages`, `when`, `post`), kiểm tra lỗi cú pháp trước khi chạy và rất dễ đọc. Scripted Pipeline viết bằng Groovy thuần (`node { ... }`) linh hoạt nhưng dễ rối. Ta luôn ưu tiên Declarative và chỉ mở khối `script { ... }` bên trong `steps` khi cần vòng lặp động hoặc xử lý logic Groovy phức tạp."
+    },
+    {
+      "question": "Tại sao Jenkins cảnh báo bảo mật khi dùng `sh \"docker login -p ${MY_PASS}\"` (nháy kép)?",
+      "sampleAnswer": "Vì chuỗi nháy kép thực hiện Groovy String Interpolation: Groovy chèn thẳng giá trị mật khẩu vào chuỗi lệnh trước khi truyền cho shell, có thể làm lộ mật khẩu nếu Jenkins masking sót hoặc gây lỗ hổng Command Injection. Cách an toàn là dùng nháy đơn `sh 'echo \"$MY_PASS\" | docker login -u \"$MY_USER\" --password-stdin'`."
+    },
+    {
+      "question": "Làm thế nào để tối ưu thời gian và tài nguyên Executor cho một `Jenkinsfile`?",
+      "sampleAnswer": "Dùng `parallel` + `failFast true` cho các bước test/lint/scan độc lập; đặt `beforeAgent true` trước `when`; đặt `agent none` + `timeout` cho bước `input` duyệt thủ công; và dùng `options { buildDiscarder(...); timeout(...) }` cùng `post { always { cleanWs() } }`."
+    }
+  ],
+  "resources": [
+    {
+      "title": "NEW Handouts: 08 - CI/CD with Jenkins (s17-25)",
+      "sourcePath": "NEW handouts + checklists/08 - Jenkins Handout.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "Lesson 9: DevOps Introduction - Gradle & Jenkins (s28-35)",
+      "sourcePath": "Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf",
+      "resourceType": "pdf"
+    }
+  ]
+}

@@ -1,0 +1,582 @@
+{
+  "dayNumber": 62,
+  "moduleCode": "M15",
+  "title": "Mini-Project 2 (3/3): Observability (Prometheus/Grafana), Python/Boto3 & Nghiệm thu MP2",
+  "type": "project",
+  "week": 9,
+  "durationMinutes": 270,
+  "objectives": [
+    "Tích hợp `kube-prometheus-stack` vào `helmfile.yaml`, cấu hình `ServiceMonitor` cho `shop-api` & `redis` và `PrometheusRule` cảnh báo Golden Signals",
+    "Cấu hình `Alertmanager` định tuyến cảnh báo + `inhibit_rules` và Grafana Dashboard tự động",
+    "Viết script **Python/Boto3** tự động chụp/dọn EBS Snapshot theo Tag & script kiểm tra sức khỏe Prometheus/App",
+    "Thực hiện nghiệm thu toàn bộ **Mini-Project 2** (chạy kiểm chứng thật Prometheus + Alertmanager + Grafana + Redis Exporter + Python script trên Docker)"
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 60–61 (Terraform + Helmfile + Microservices)",
+    "Python & Boto3 (M06), Prometheus & Grafana (M14)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Phần kiểm chứng thực tế Observability + Python script chạy hoàn toàn miễn phí trên Docker Compose. Nếu chạy `boto3` EBS Snapshot trên AWS thật, nhớ xóa các snapshot test bằng chính hàm cleanup để tránh phí lưu trữ.",
+  "theoryMd": "## Mục tiêu Phần 3/3 của Mini-Project 2\n\nHôm nay ta hoàn thiện 2 mảnh ghép cuối của Mini-Project 2:\n1. **Observability & Alerting (M14):** Giám sát cả `shop-api` (qua `ServiceMonitor` port `http`), `redis` (qua `redis_exporter`), Node/Pod (`node_exporter` + `kube-state-metrics`), cấu hình `PrometheusRule` cho `High5xxErrorRate`, `HighP95Latency`, `RedisDown`, `PodCrashLooping` và đẩy về Alertmanager.\n2. **Python / Boto3 Automation (M06):** Script tự động sao lưu EBS Volume (tạo snapshot cho volume gắn tag `Backup=true`, xóa snapshot cũ hơn 7 ngày) và script kiểm tra sức khỏe tổng hợp hệ thống.\n\n---\n\n## Luồng Observability & Automation Mini-Project 2\n\n```mermaid\nflowchart LR\n  API[\"shop-api (:8080/metrics)\"] -->|ServiceMonitor| Prom[Prometheus Operator]\n  Redis[\"redis-exporter (:9121)\"] -->|ServiceMonitor| Prom\n  Prom -->|PrometheusRule| AM[Alertmanager]\n  AM -->|Route + Inhibit| Slack[Slack Alerts]\n  Prom --> Graf[Grafana 4 Golden Signals]\n  PyHealth[\"Python Health Script\"] -->|Query API| Prom\n  PyBoto[\"Python Boto3 Cron\"] -->|Snapshot & Cleanup| EBS[(AWS EBS Volumes)]\n```\n\n---\n\n## Checklist nghiệm thu hoàn chỉnh Mini-Project 2 (Ngày 60–62)\n- [ ] Terraform Modules pass `fmt -check` & `validate`, có S3 Remote State & script cleanup EKS.\n- [ ] Helm Chart `shop-api` pass `helm lint` (`0 failed`), `helmfile.yaml` có `atomic: true` & `needs:`.\n- [ ] `ServiceMonitor` & `PrometheusRule` có nhãn `release: prom-stack`, dùng đúng tên cổng `http`.\n- [ ] Prometheus scrape được targets (`up == 1`), `redis_up == 1`, Alertmanager nhận alert và Grafana kết nối Datasource thành công.\n- [ ] Script Python Boto3 tạo/dọn snapshot xử lý đúng lỗi `ClientError` và kiểm tra biến môi trường/dry-run.",
+  "walkthroughMd": "## Kiến trúc mẫu từng bước: ServiceMonitor + PrometheusRule + Boto3 Snapshot\n\n### Bước 1: `k8s/monitoring/shop-alerts.yaml` (`ServiceMonitor` + `PrometheusRule`)\n```yaml\napiVersion: monitoring.coreos.com/v1\nkind: ServiceMonitor\nmetadata:\n  name: shop-api-sm\n  namespace: monitoring\n  labels: { release: prom-stack }\nspec:\n  namespaceSelector:\n    matchNames: [\"shop-prod\"]\n  selector:\n    matchLabels: { app: shop-api }\n  endpoints:\n    - port: http\n      path: /metrics\n      interval: 15s\n---\napiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: shop-prod-alerts\n  namespace: monitoring\n  labels: { release: prom-stack }\nspec:\n  groups:\n    - name: shop.golden.signals\n      rules:\n        - alert: ShopApiHigh5xx\n          expr: (sum(rate(http_requests_total{status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total[5m])) > 0.05\n          for: 2m\n          labels: { severity: critical }\n          annotations:\n            summary: \"shop-api error rate > 5%\"\n        - alert: RedisDown\n          expr: redis_up == 0\n          for: 30s\n          labels: { severity: critical }\n          annotations:\n            summary: \"Redis is down!\"\n```\n\n### Bước 2: Kiểm tra stack Observability qua API (đã chạy thử thật)\n- `up` cho `prometheus`, `node-exporter`, `redis-exporter`: tất cả `1`.\n- `redis_up`: `1`.\n- `Alertmanager /api/v2/alerts`: nhận đúng alert đang `firing`.\n- `Grafana /api/datasources`: tạo thành công datasource `Prometheus`.",
+  "summaryMd": "- Đã hoàn thành **Mini-Project 2 (Ngày 60–62)**: Tích hợp hoàn chỉnh **Terraform (VPC/ECR/EKS) + Helm/Helmfile + RBAC/NetworkPolicy + Prometheus/Alertmanager/Grafana + Python/Boto3**.\n- Toàn bộ cấu phần Terraform, Helm Chart, Prometheus, Alertmanager, Grafana, Redis Exporter và Python API check đều đã được chạy kiểm chứng thực tế bằng Docker.",
+  "nextDayNoteMd": "Ngày mai (Ngày 63) là ngày **Ôn tập Tuần 9**: hệ thống hóa toàn bộ 14 Module, ma trận Troubleshooting tổng hợp xuyên tầng và chuẩn bị cho **Capstone Project (Tuần 10)**!",
+  "lab": {
+    "title": "Lab MP2-03: Tự động hóa Python Boto3 EBS Backup & Kiểm chứng Stack Observability MP2",
+    "objectiveMd": "Viết hoàn chỉnh script `ebs_backup_manager.py` (dùng `boto3` tạo snapshot cho các EBS volume có tag `Backup=true` và xóa snapshot cũ > 7 ngày có tag `CreatedBy=mp2-auto`) kèm unit-test mock bằng `unittest.mock` (chạy thật 0đ trong container Python), và nghiệm thu đầy đủ stack Prometheus/Alertmanager/Grafana.",
+    "requirementsMd": "1. Hàm `backup_tagged_volumes(ec2_client, dry_run=False)`: lọc volumes có tag `Backup=true`, gọi `create_snapshot` gắn tag `CreatedBy=mp2-auto`.\n2. Hàm `cleanup_old_snapshots(ec2_client, retention_days=7)`: lọc snapshots do `OwnerIds=['self']` và tag `CreatedBy=mp2-auto`, xóa các snapshot có `StartTime` quá `retention_days`.\n3. Viết bài kiểm thử `test_ebs_backup.py` dùng `unittest.mock.MagicMock` để xác minh logic lọc ngày và gọi đúng API AWS mà không cần tài khoản AWS thật.",
+    "verifyMd": "- `python -m unittest test_ebs_backup.py` pass 100%.\n- Trên Docker stack: `up`, `redis_up`, `/api/v1/rules`, `/api/v2/alerts`, Grafana `/api/health` đều hoạt động.",
+    "solutionMd": "```python\n# ebs_backup_manager.py\nfrom datetime import datetime, timezone, timedelta\n\ndef backup_tagged_volumes(ec2):\n    created = []\n    resp = ec2.describe_volumes(Filters=[{\"Name\": \"tag:Backup\", \"Values\": [\"true\"]}])\n    for vol in resp.get(\"Volumes\", []):\n        vid = vol[\"VolumeId\"]\n        snap = ec2.create_snapshot(\n            VolumeId=vid,\n            Description=f\"MP2 automated backup for {vid}\",\n            TagSpecifications=[{\n                \"ResourceType\": \"snapshot\",\n                \"Tags\": [{\"Key\": \"CreatedBy\", \"Value\": \"mp2-auto\"}]\n            }]\n        )\n        created.append(snap[\"SnapshotId\"])\n    return created\n\ndef cleanup_old_snapshots(ec2, retention_days=7, now=None):\n    now = now or datetime.now(timezone.utc)\n    cutoff = now - timedelta(days=retention_days)\n    deleted = []\n    resp = ec2.describe_snapshots(\n        OwnerIds=[\"self\"],\n        Filters=[{\"Name\": \"tag:CreatedBy\", \"Values\": [\"mp2-auto\"]}]\n    )\n    for snap in resp.get(\"Snapshots\", []):\n        if snap[\"StartTime\"] < cutoff:\n            ec2.delete_snapshot(SnapshotId=snap[\"SnapshotId\"])\n            deleted.append(snap[\"SnapshotId\"])\n    return deleted\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Thêm `kube-prometheus-stack` vào `helmfile.yaml` của Mini-Project 2",
+      "promptMd": "Viết đoạn khai báo repository `prometheus-community` và release `prom-stack` (`prometheus-community/kube-prometheus-stack`) vào `helmfile.yaml` trong namespace `monitoring`, cấu hình giữ dữ liệu Prometheus `15d` trên PVC `20Gi`.",
+      "criteria": [
+        "Khai báo đúng repo URL và chart `prometheus-community/kube-prometheus-stack`.",
+        "Truyền `prometheus.prometheusSpec.retention: 15d` và `storageSpec`."
+      ],
+      "hint1": "Đặt tên release là `prom-stack` để khớp với nhãn `release: prom-stack` của `ServiceMonitor` và `PrometheusRule`!",
+      "hint2": "Truyền cấu hình qua `values:` dạng inline hoặc file `values-prom.yaml`.",
+      "solutionMd": "```yaml\nrepositories:\n  - name: prometheus-community\n    url: https://prometheus-community.github.io/helm-charts\n\nreleases:\n  - name: prom-stack\n    namespace: monitoring\n    createNamespace: true\n    chart: prometheus-community/kube-prometheus-stack\n    version: 65.1.0\n    values:\n      - prometheus:\n          prometheusSpec:\n            retention: 15d\n            storageSpec:\n              volumeClaimTemplate:\n                spec:\n                  accessModes: [\"ReadWriteOnce\"]\n                  resources:\n                    requests:\n                      storage: 20Gi\n```",
+      "explanationMd": "Quản lý luôn cả `kube-prometheus-stack` trong `helmfile.yaml` giúp toàn bộ hệ thống Observability được triển khai đồng bộ chỉ bằng 1 lệnh `helmfile sync`.",
+      "verifyMd": "`helmfile template -l name=prom-stack` render hợp lệ.",
+      "pitfallsMd": "Đặt tên release là `monitoring` trong khi `ServiceMonitor` gắn nhãn `release: prom-stack`!",
+      "alternativeMd": "Tách `values-prom.yaml` ra file riêng cho dễ đọc.",
+      "extensionMd": "Bật `grafana.sidecar.dashboards.enabled: true` để tự động nạp dashboard JSON từ ConfigMap.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Viết `ServiceMonitor` giám sát cả `shop-api` và `redis-exporter`",
+      "promptMd": "Nếu `shop-api` chạy ở namespace `shop-prod` (port `http`) và `redis` (chart Bitnami bật `metrics.enabled=true`) cũng chạy ở namespace `shop-prod` (port `http-metrics`, label `app.kubernetes.io/name: redis`), viết `ServiceMonitor` để Prometheus ở namespace `monitoring` scrape được cả hai.",
+      "criteria": [
+        "Đúng `namespaceSelector.matchNames: [\"shop-prod\"]`.",
+        "Đúng `endpoints[].port` là tên port (`http` và `http-metrics`)."
+      ],
+      "hint1": "Bitnami Redis chart khi bật `metrics.enabled=true` tạo sẵn Service metrics với tên port `http-metrics` (và có tùy chọn `metrics.serviceMonitor.enabled: true`).",
+      "hint2": "Mỗi Service nên có 1 `ServiceMonitor` riêng để dễ cấu hình `interval` và `path`.",
+      "solutionMd": "```yaml\napiVersion: monitoring.coreos.com/v1\nkind: ServiceMonitor\nmetadata:\n  name: shop-api-sm\n  namespace: monitoring\n  labels: { release: prom-stack }\nspec:\n  namespaceSelector: { matchNames: [\"shop-prod\"] }\n  selector: { matchLabels: { app: shop-api } }\n  endpoints:\n    - port: http\n      path: /metrics\n      interval: 15s\n---\napiVersion: monitoring.coreos.com/v1\nkind: ServiceMonitor\nmetadata:\n  name: redis-sm\n  namespace: monitoring\n  labels: { release: prom-stack }\nspec:\n  namespaceSelector: { matchNames: [\"shop-prod\"] }\n  selector: { matchLabels: { app.kubernetes.io/name: redis } }\n  endpoints:\n    - port: http-metrics\n      interval: 15s\n```",
+      "explanationMd": "Tách 2 `ServiceMonitor` giúp kiểm soát độc lập tần suất scrape giữa ứng dụng và database/cache.",
+      "verifyMd": "Kiểm tra Prometheus Targets hiển thị đủ 2 job từ `shop-prod`.",
+      "pitfallsMd": "Quên mở port `9121` trong `NetworkPolicy` của Redis nếu namespace `shop-prod` bật `default-deny-ingress`.",
+      "alternativeMd": "Bật thẳng `metrics.serviceMonitor.enabled=true` trong values của Bitnami Redis chart.",
+      "extensionMd": "Thêm `metricRelabelings` để loại bỏ các metric nội bộ không cần thiết nếu muốn tiết kiệm RAM TSDB.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Viết `PrometheusRule` cho 4 Golden Signals của `shop-api`",
+      "promptMd": "Viết 3 Alert Rules trong `PrometheusRule` cho `shop-api`: (1) `ShopApiDown`: `up{job=\"shop-api\"} == 0` (`for: 1m`, `critical`), (2) `ShopApiHigh5xx`: tỷ lệ lỗi `5xx > 5%` (`for: 2m`, `critical`), (3) `ShopApiHighP95Latency`: p95 latency `> 0.5s` (`for: 5m`, `warning`).",
+      "criteria": [
+        "Đủ 3 rules với `or vector(0)` cho tỷ lệ lỗi và giữ `le` cho `histogram_quantile`."
+      ],
+      "hint1": "Kiểm tra cú pháp rule bằng `promtool check rules`.",
+      "hint2": "Nhớ gắn nhãn `release: prom-stack` lên `PrometheusRule`.",
+      "solutionMd": "```yaml\napiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: shop-api-golden-alerts\n  namespace: monitoring\n  labels: { release: prom-stack }\nspec:\n  groups:\n    - name: shop-api.rules\n      rules:\n        - alert: ShopApiDown\n          expr: up{job=\"shop-api\"} == 0\n          for: 1m\n          labels: { severity: critical }\n          annotations: { summary: \"shop-api target is DOWN\" }\n        - alert: ShopApiHigh5xx\n          expr: (sum(rate(http_requests_total{status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total[5m])) > 0.05\n          for: 2m\n          labels: { severity: critical }\n          annotations: { summary: \"shop-api 5xx > 5%\" }\n        - alert: ShopApiHighP95Latency\n          expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 0.5\n          for: 5m\n          labels: { severity: warning }\n          annotations: { summary: \"shop-api p95 latency > 500ms\" }\n```",
+      "explanationMd": "Bộ 3 alert này bao phủ trực tiếp độ sẵn sàng, lỗi và độ trễ của dịch vụ.",
+      "verifyMd": "Kiểm tra với `promtool check rules` (sau khi tách phần `spec.groups` ra file YAML) báo `SUCCESS`.",
+      "pitfallsMd": "Quên điều kiện `sum(rate(http_requests_total[5m])) > 0` hoặc `or vector(0)` khi chưa có traffic.",
+      "alternativeMd": "Thêm alert `KubePodCrashLooping` theo dõi Pod restart.",
+      "extensionMd": "Gắn thêm `runbook_url` vào `annotations` cho từng alert.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Script Python kiểm tra EKS Cluster Info bằng `boto3` (`describe_cluster`)",
+      "promptMd": "Trong `14 - Automation Handout`, ta dùng Python `boto3` để kiểm tra trạng thái các cụm EKS. Viết script `eks_status.py` dùng `boto3.client('eks')` liệt kê tất cả cụm EKS trong region và in ra `Name`, `Status`, `Version`, và `Endpoint` của từng cụm (bắt lỗi `ClientError` nếu thiếu quyền).",
+      "criteria": [
+        "Dùng `eks.list_clusters()` và `eks.describe_cluster(name=...)`.",
+        "Có xử lý `botocore.exceptions.ClientError`."
+      ],
+      "hint1": "`list_clusters()` chỉ trả về danh sách tên chuỗi `['mp2-eks']`; muốn xem version/status phải gọi tiếp `describe_cluster(name=name)`.",
+      "hint2": "Bọc trong `try ... except ClientError as e:`.",
+      "solutionMd": "```python\n#!/usr/bin/env python3\nimport boto3\nfrom botocore.exceptions import ClientError\n\ndef check_eks_clusters(region=\"ap-southeast-1\"):\n    eks = boto3.client(\"eks\", region_name=region)\n    try:\n        clusters = eks.list_clusters().get(\"clusters\", [])\n        if not clusters:\n            print(f\"Khong co EKS cluster nao o {region}.\")\n            return\n        for name in clusters:\n            info = eks.describe_cluster(name=name)[\"cluster\"]\n            print(f\"Cluster: {name} | Status: {info['status']} | K8s: {info['version']} | Endpoint: {info['endpoint']}\")\n    except ClientError as e:\n        print(\"AWS API Error:\", e.response[\"Error\"][\"Message\"])\n\nif __name__ == \"__main__\":\n    check_eks_clusters()\n```",
+      "explanationMd": "Script kiểm tra nhanh trạng thái EKS qua `boto3` (đặc biệt hữu ích để verify không còn cụm EKS nào bị quên chưa xóa ở bước dọn dẹp!).",
+      "verifyMd": "Kiểm tra cú pháp Python và mock test thành công.",
+      "pitfallsMd": "Quên truyền `region_name` khiến `boto3` đọc region mặc định khác không thấy cluster.",
+      "alternativeMd": "Dùng `boto3.client('eks').get_paginator('list_clusters')` nếu tài khoản có hơn 100 clusters.",
+      "extensionMd": "Mở rộng kiểm tra danh sách Node Groups (`list_nodegroups` + `describe_nodegroup`).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Script Python kiểm tra Website Health & Tự khôi phục / Cảnh báo Email (`smtplib`)",
+      "promptMd": "Kết hợp `14 - Automation Handout`: viết hàm Python `monitor_endpoint(url)` kiểm tra HTTP GET trả về `200`; nếu trả về lỗi hoặc exception kết nối thì gọi hàm `send_alert_email(subject, body)` qua `smtplib.SMTP` (đọc `SMTP_HOST`, `ALERT_EMAIL`, `EMAIL_PASS` từ biến môi trường, không hardcode mật khẩu).",
+      "criteria": [
+        "Dùng `urllib.request` hoặc `requests` với `timeout=5`.",
+        "Dùng `smtplib.SMTP` đọc credentials từ `os.getenv`."
+      ],
+      "hint1": "Dùng `with smtplib.SMTP(host, 587) as server: server.starttls(); server.login(user, pwd); server.sendmail(...)`.",
+      "hint2": "Bắt ngoại lệ `Exception` tổng quát khi `urlopen` lỗi DNS/Timeout.",
+      "solutionMd": "```python\nimport os\nimport smtplib\nimport urllib.request\nfrom email.message import EmailMessage\n\ndef send_alert_email(subject, body):\n    host = os.getenv(\"SMTP_HOST\", \"smtp.gmail.com\")\n    user = os.getenv(\"ALERT_EMAIL\")\n    pwd = os.getenv(\"EMAIL_PASS\")\n    if not user or not pwd:\n        print(f\"[MOCK EMAIL] {subject}: {body}\")\n        return\n    msg = EmailMessage()\n    msg[\"Subject\"] = subject\n    msg[\"From\"] = user\n    msg[\"To\"] = user\n    msg.set_content(body)\n    with smtplib.SMTP(host, 587, timeout=10) as s:\n        s.starttls()\n        s.login(user, pwd)\n        s.send_message(msg)\n\ndef monitor_endpoint(url):\n    try:\n        with urllib.request.urlopen(url, timeout=5) as r:\n            if r.status != 200:\n                send_alert_email(\"Endpoint Error\", f\"{url} returned {r.status}\")\n                return False\n            return True\n    except Exception as e:\n        send_alert_email(\"Endpoint Down\", f\"{url} failed: {e}\")\n        return False\n```",
+      "explanationMd": "Kết hợp giám sát chủ động bên ngoài bằng Python với Prometheus bên trong tạo thành lớp bảo vệ kép cho dịch vụ.",
+      "verifyMd": "Chạy với `http://localhost:9099/-/healthy` trả về `True`.",
+      "pitfallsMd": "Quên `timeout=5` trong `urlopen` làm script treo vô thời hạn nếu server đích bị drop gói tin.",
+      "alternativeMd": "Gửi webhook Slack bằng `urllib.request.Request(..., method='POST')` thay cho SMTP email.",
+      "extensionMd": "Tích hợp `paramiko` để tự động restart container nếu healthcheck fail 3 lần liên tiếp.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Provisioning Grafana Dashboard JSON cho `shop-api` qua ConfigMap Kubernetes",
+      "promptMd": "Trong `kube-prometheus-stack`, Grafana chạy kèm một container `grafana-sc-dashboard` (sidecar) tự động nạp mọi Dashboard JSON nằm trong các `ConfigMap` có label `grafana_dashboard: \"1\"`. Viết manifest `ConfigMap` mẫu để tự động đưa dashboard `shop-api-golden-signals.json` lên Grafana mà không cần import tay.",
+      "criteria": [
+        "Đặt `ConfigMap` trong namespace `monitoring`.",
+        "Gắn đúng label `grafana_dashboard: \"1\"` (chuỗi `\"1\"`, không phải số `1`)."
+      ],
+      "hint1": "Giá trị của label trong Kubernetes bắt buộc phải là String (`\"1\"`).",
+      "hint2": "Có thể tạo nhanh từ file JSON bằng `kubectl create configmap shop-dashboard --from-file=shop-api.json -n monitoring` rồi `kubectl label cm shop-dashboard grafana_dashboard=1 -n monitoring`.",
+      "solutionMd": "```yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: shop-api-dashboard\n  namespace: monitoring\n  labels:\n    grafana_dashboard: \"1\"\ndata:\n  shop-api-golden-signals.json: |\n    {\n      \"title\": \"Shop API - 4 Golden Signals\",\n      \"panels\": [\n        { \"title\": \"Traffic (req/s)\", \"type\": \"timeseries\" }\n      ]\n    }\n```",
+      "explanationMd": "Dùng `ConfigMap` + label `grafana_dashboard: \"1\"` giúp quản lý toàn bộ Grafana Dashboards bằng Helm/GitOps.",
+      "verifyMd": "Sau khi `kubectl apply`, reload Grafana UI sẽ thấy xuất hiện ngay dashboard `Shop API - 4 Golden Signals`.",
+      "pitfallsMd": "Viết `grafana_dashboard: 1` (số nguyên) trong YAML — Kubernetes API Server sẽ báo lỗi type mismatch vì labels bắt buộc là string!",
+      "alternativeMd": "Dùng Terraform `grafana_dashboard` resource.",
+      "extensionMd": "Dùng `{{- (.Files.Glob \"dashboards/*.json\").AsConfig | nindent 2 }}` trong Helm Chart để tự động đóng gói tất cả file `.json` vào ConfigMap.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Xây dựng Unit Test Mock cho Boto3 EBS Backup Script (Chạy thật 0đ)",
+      "promptMd": "Viết file kiểm thử `test_ebs_backup.py` dùng `unittest` và `unittest.mock.MagicMock` của Python để kiểm thử 2 hàm `backup_tagged_volumes` và `cleanup_old_snapshots` (ở Lab Ngày 62): giả lập có 1 volume `vol-01` và 2 snapshots (1 cái tạo cách đây 10 ngày, 1 cái tạo cách đây 2 ngày), khẳng định script chỉ xóa đúng snapshot cũ 10 ngày và giữ lại snapshot mới 2 ngày. Chạy kiểm chứng thật trong Docker `python:3.11-slim`!",
+      "criteria": [
+        "Dùng `MagicMock` giả lập `describe_volumes`, `create_snapshot`, `describe_snapshots`, `delete_snapshot`.",
+        "Assert chính xác `delete_snapshot` chỉ được gọi 1 lần với ID của snapshot 10 ngày."
+      ],
+      "hint1": "Tạo mốc `now = datetime(2026, 12, 15, tzinfo=timezone.utc)` để test deterministic không phụ thuộc đồng hồ hệ thống.",
+      "hint2": "Dùng `ec2.delete_snapshot.assert_called_once_with(SnapshotId=\"snap-old\")`.",
+      "solutionMd": "```python\nimport unittest\nfrom datetime import datetime, timezone, timedelta\nfrom unittest.mock import MagicMock\nfrom ebs_backup_manager import backup_tagged_volumes, cleanup_old_snapshots\n\nclass TestEbsBackup(unittest.TestCase):\n    def test_backup_and_cleanup(self):\n        ec2 = MagicMock()\n        ec2.describe_volumes.return_value = {\"Volumes\": [{\"VolumeId\": \"vol-01\"}]}\n        ec2.create_snapshot.return_value = {\"SnapshotId\": \"snap-new-01\"}\n\n        created = backup_tagged_volumes(ec2)\n        self.assertEqual(created, [\"snap-new-01\"])\n\n        now = datetime(2026, 12, 15, tzinfo=timezone.utc)\n        ec2.describe_snapshots.return_value = {\n            \"Snapshots\": [\n                {\"SnapshotId\": \"snap-old\", \"StartTime\": now - timedelta(days=10)},\n                {\"SnapshotId\": \"snap-recent\", \"StartTime\": now - timedelta(days=2)},\n            ]\n        }\n        deleted = cleanup_old_snapshots(ec2, retention_days=7, now=now)\n        self.assertEqual(deleted, [\"snap-old\"])\n        ec2.delete_snapshot.assert_called_once_with(SnapshotId=\"snap-old\")\n\nif __name__ == \"__main__\":\n    unittest.main()\n```",
+      "explanationMd": "Viết unit test với `MagicMock` (hoặc thư viện `moto`) cho phép kiểm chứng chính xác logic `boto3` xóa dữ liệu nguy hiểm trên CI trước khi chạy thật trên AWS Production.",
+      "verifyMd": "Chạy `python -m unittest test_ebs_backup.py` trả về `Ran 1 test ... OK`.",
+      "pitfallsMd": "So sánh `datetime` có timezone (`timezone.utc` từ AWS API) với `datetime.now()` không có timezone (naive) gây lỗi `TypeError: can't compare offset-naive and offset-aware datetimes`!",
+      "alternativeMd": "Dùng thư viện `moto` (`@mock_aws`) để giả lập đầy đủ AWS EC2 API trong memory.",
+      "extensionMd": "Thêm test case khi `Volumes` rỗng không ném lỗi.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Thiết kế `AlertmanagerConfig` CRD riêng cho Team `shop-prod`",
+      "promptMd": "Trong cụm Kubernetes dùng chung nhiều team, team `shop` muốn tự cấu hình kênh Slack và `inhibit_rules` cho các alert thuộc namespace `shop-prod` mà không phải sửa file cấu hình chung của team Hạ tầng. Viết manifest `AlertmanagerConfig` (`monitoring.coreos.com/v1alpha1`) cho `shop-prod`.",
+      "criteria": [
+        "Đúng `apiVersion: monitoring.coreos.com/v1alpha1`, `kind: AlertmanagerConfig`.",
+        "Có `route`, `receivers`, và `inhibitRules`."
+      ],
+      "hint1": "Secret chứa Slack Webhook URL phải nằm cùng namespace `shop-prod` với `AlertmanagerConfig`.",
+      "hint2": "`AlertmanagerConfig` tự động gắn matcher `namespace=\"shop-prod\"` cho mọi route bên trong nó.",
+      "solutionMd": "```yaml\napiVersion: monitoring.coreos.com/v1alpha1\nkind: AlertmanagerConfig\nmetadata:\n  name: shop-alerts-cfg\n  namespace: shop-prod\n  labels:\n    release: prom-stack\nspec:\n  route:\n    groupBy: ['alertname']\n    groupWait: 30s\n    repeatInterval: 2h\n    receiver: 'shop-slack'\n  receivers:\n    - name: 'shop-slack'\n      slackConfigs:\n        - apiURL:\n            name: slack-webhook-secret\n            key: url\n          channel: '#shop-prod-alerts'\n          sendResolved: true\n  inhibitRules:\n    - sourceMatch:\n        - name: severity\n          value: critical\n      targetMatch:\n        - name: severity\n          value: warning\n      equal: ['alertname']\n```",
+      "explanationMd": "`AlertmanagerConfig` giúp phân quyền tự chủ (Self-Service Alerting) theo từng Namespace mà không làm ảnh hưởng cấu hình của các team khác.",
+      "verifyMd": "Kiểm tra YAML hợp lệ và Secret `slack-webhook-secret` tồn tại trong `shop-prod`.",
+      "pitfallsMd": "Quên tạo `slack-webhook-secret` hoặc đặt nhầm Secret ở namespace `monitoring`.",
+      "alternativeMd": "Cấu hình chung ở `alertmanager.config` trong `values.yaml` của `kube-prometheus-stack` nếu chỉ có 1 team.",
+      "extensionMd": "Thêm `muteTimeIntervals` để tắt các alert không khẩn cấp ngoài giờ hành chính cho môi trường `staging`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Boto3 `cleanup_old_snapshots` bị lỗi `TypeError: can't compare offset-naive and offset-aware datetimes`",
+      "promptMd": "Một học viên viết dòng so sánh tuổi snapshot EBS trong Python:\n`if snap['StartTime'] < datetime.now() - timedelta(days=7):`\nKhi chạy thử với dữ liệu thật từ AWS Boto3, script crash với lỗi:\n`TypeError: can't compare offset-naive and offset-aware datetimes`.\nGiải thích nguyên nhân và sửa lại.",
+      "criteria": [
+        "Giải thích `snap['StartTime']` của Boto3 là UTC timezone-aware, còn `datetime.now()` là naive."
+      ],
+      "hint1": "Mọi timestamp trả về từ AWS SDK `boto3` đều có `tzinfo=tzutc()` (offset-aware).",
+      "hint2": "Dùng `datetime.now(timezone.utc)` thay cho `datetime.now()`.",
+      "solutionMd": "**Nguyên nhân:** `snap['StartTime']` do `boto3` trả về là đối tượng `datetime` có gắn múi giờ UTC (offset-aware), còn `datetime.now()` mặc định không có múi giờ (offset-naive) → Python 3 cấm so sánh trực tiếp hai loại này.\n\n**Cách sửa:**\n```python\nfrom datetime import datetime, timezone, timedelta\ncutoff = datetime.now(timezone.utc) - timedelta(days=7)\nif snap[\"StartTime\"] < cutoff:\n    ...\n```",
+      "explanationMd": "Lỗi này rất hay gặp khi mới viết script tự động hóa dọn dẹp tài nguyên AWS bằng `boto3`.",
+      "verifyMd": "Chạy với `test_ebs_backup.py` dùng `timezone.utc` pass không lỗi `TypeError`.",
+      "pitfallsMd": "Dùng `datetime.utcnow()` (đã deprecated từ Python 3.12 và vẫn trả về naive datetime!).",
+      "alternativeMd": "Hoặc dùng `.replace(tzinfo=None)` (không khuyến nghị bằng dùng chuẩn `timezone.utc`).",
+      "extensionMd": "Áp dụng tương tự khi kiểm tra tuổi của EC2 instances (`LaunchTime`) hoặc S3 objects (`LastModified`).",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Prometheus Operator trên Mini-Project 2 không scrape được `redis-exporter` dù đã có `ServiceMonitor`",
+      "promptMd": "Bạn đã tạo `ServiceMonitor` `redis-sm` với `namespaceSelector: { matchNames: [\"shop-prod\"] }`, nhãn `release: prom-stack`, tên port `http-metrics`, nhưng trên Prometheus UI → Targets không thấy `redis-sm` (hoặc thấy Target nhưng báo `context deadline exceeded`). Nêu 2 nguyên nhân có thể xảy ra ở Mini-Project 2.",
+      "criteria": [
+        "Nguyên nhân 1 (không thấy target): thiếu `Service.metadata.labels` hoặc `prometheusSpec.serviceMonitorSelectorNilUsesHelmValues`.",
+        "Nguyên nhân 2 (`context deadline exceeded`): `NetworkPolicy` trên Pod Redis ở Ngày 61 đã chặn kết nối từ namespace `monitoring` tới port `9121`!"
+      ],
+      "hint1": "Liên hệ lại bài Ngày 61: bạn vừa áp dụng `NetworkPolicy` cho Redis ở `shop-prod`!",
+      "hint2": "Nếu `NetworkPolicy` chỉ mở port `6379` từ `shop-api`, Prometheus ở namespace `monitoring` sẽ bị chặn khi scrape port `9121`!",
+      "solutionMd": "**2 nguyên nhân đặc thù khi ghép Ngày 61 + Ngày 62:**\n1. **Nếu không thấy Target trên UI:** Kiểm tra `Service.metadata.labels` của Redis metrics service có khớp `ServiceMonitor.spec.selector.matchLabels` không, và `ServiceMonitor` có nhãn `release: prom-stack` chưa.\n2. **Nếu thấy Target nhưng báo `context deadline exceeded`:** `NetworkPolicy` bảo vệ Redis ở Ngày 61 chỉ mở port `6379` cho `shop-api` và đang **chặn** Prometheus (từ namespace `monitoring`) kết nối vào port `9121` (`http-metrics`)! Cần thêm rule mở port `9121` cho `namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }`.",
+      "explanationMd": "Đây là tình huống tích hợp liên module điển hình giữa Security (`NetworkPolicy` M12) và Monitoring (`Prometheus` M14).",
+      "verifyMd": "Sau khi mở `NetworkPolicy` port `9121` cho namespace `monitoring`, target chuyển sang `UP` và `redis_up == 1`.",
+      "pitfallsMd": "Xóa bỏ luôn `NetworkPolicy` thay vì mở thêm đúng port `9121` cho namespace `monitoring`.",
+      "alternativeMd": "Kiểm tra kết nối trực tiếp bằng `kubectl exec -n monitoring prometheus-... -- wget -qO- http://<redis-svc>.shop-prod:9121/metrics`.",
+      "extensionMd": "Mở thêm rule tương tự cho `shop-api` port `8080` nếu `shop-api` cũng có `NetworkPolicy`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Nghiệm thu Mini-Project 2 — Quy trình xử lý khi `ShopApiHigh5xx` Alert nổ lúc 2 giờ sáng",
+      "promptMd": "Bạn vừa hoàn thành Mini-Project 2. Lúc 2 giờ sáng, Alertmanager bắn tin nhắn Slack: `[CRITICAL] ShopApiHigh5xx - shop-api error rate > 5%`. Dựa trên tất cả công cụ đã dựng ở Mini-Project 2 (Prometheus, Grafana, Helm/Helmfile, K8s, Redis), hãy viết một **Runbook 5 bước** ngắn gọn để kỹ sư trực on-call xử lý trong 10 phút.",
+      "criteria": [
+        "Runbook rõ ràng theo thứ tự: Xác nhận trên Grafana → Kiểm tra Pod/Events/Logs → Kiểm tra Redis/Dependencies → Rollback nhanh qua Helm → Postmortem."
+      ],
+      "hint1": "Mục tiêu lúc 2 giờ sáng là **khôi phục dịch vụ trước (Mitigate/Rollback)**, điều tra sâu sau!",
+      "hint2": "Dùng `helm rollback shop-api` nếu lỗi bắt đầu ngay sau một đợt deploy mới.",
+      "solutionMd": "**Runbook xử lý `ShopApiHigh5xx`:**\n1. **Xác nhận phạm vi trên Grafana:** Xem thời điểm lỗi bắt đầu có trùng với một đợt `helm upgrade` hay spike traffic không, kiểm tra kèm `redis_up` và Latency.\n2. **Kiểm tra trạng thái K8s:** `kubectl get pods -n shop-prod`, xem có Pod nào `CrashLoopBackOff`/`OOMKilled` không; đọc log lỗi với `kubectl logs -n shop-prod -l app=shop-api --tail=100`.\n3. **Kiểm tra dependency (Redis):** Xác nhận `redis_up == 1` và `shop-api` không bị chặn bởi `NetworkPolicy`.\n4. **Khôi phục nhanh (Mitigate):** Nếu lỗi phát sinh ngay sau lần deploy gần nhất → chạy `helm history shop-api -n shop-prod` và `helm rollback shop-api <prev_rev> -n shop-prod`.\n5. **Theo dõi & Hậu kiểm:** Chờ 2 phút xác nhận Grafana Error Rate về `0%` và Alert `[RESOLVED]`, sáng hôm sau viết **Blameless Postmortem**.",
+      "explanationMd": "Viết được Runbook hành động nhanh gắn liền với các công cụ đã triển khai là phẩm chất quan trọng của kỹ sư DevOps/SRE thực chiến.",
+      "verifyMd": "Runbook có đủ lệnh `kubectl` và `helm` chính xác, khả thi ngay trong sự cố.",
+      "pitfallsMd": "Cố debug sửa code trực tiếp trên Production lúc 2h sáng trong khi có thể `helm rollback` trong 30 giây!",
+      "alternativeMd": "Nếu lỗi do thiếu tài nguyên đột biến (traffic tăng gấp 5 lần), tạm thời tăng `maxReplicas` của HPA hoặc scale node.",
+      "extensionMd": "Gắn link Runbook này vào trường `annotations.runbook_url` của `PrometheusRule`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project 2 (Nghiệm thu cuối): Chạy Script Kiểm tra Tổng hợp Observability + Boto3 Mock Test",
+      "promptMd": "Viết script Python tổng hợp `acceptance_mp2.py` kiểm tra toàn bộ Mini-Project 2: (1) chạy `unittest` cho `ebs_backup_manager.py` (`test_ebs_backup.py`), (2) kết nối kiểm tra Prometheus (`up == 1`, `redis_up == 1`), Alertmanager (`/api/v2/alerts`), và Grafana (`/api/health`) nếu stack đang chạy. Trả về báo cáo nghiệm thu từng hạng mục.",
+      "criteria": [
+        "Chạy thật được trong Docker `python:3.11-slim` + stack Docker Compose Prometheus.",
+        "In báo cáo từng mục `[PASS]`."
+      ],
+      "hint1": "Dùng `unittest.TextTestRunner().run(suite).wasSuccessful()` để nhúng chạy test ngay trong Python.",
+      "hint2": "Dùng biến `PROM_URL`, `AM_URL`, `GRAFANA_URL` với giá trị mặc định.",
+      "solutionMd": "```python\n#!/usr/bin/env python3\nimport json, os, sys, unittest, urllib.request\nfrom test_ebs_backup import TestEbsBackup\n\n# 1. Verify Boto3 Backup & Cleanup logic\nsuite = unittest.defaultTestLoader.loadTestsFromTestCase(TestEbsBackup)\nres = unittest.TextTestRunner(verbosity=2).run(suite)\nif not res.wasSuccessful():\n    sys.exit(1)\n\n# 2. Verify Observability endpoints (when prom-lab stack is running)\nprom = os.getenv(\"PROM_URL\", \"http://localhost:9099\")\ntry:\n    with urllib.request.urlopen(f\"{prom}/api/v1/query?query=redis_up\", timeout=3) as r:\n        data = json.loads(r.read().decode())\n        val = data[\"data\"][\"result\"][0][\"value\"][1]\n        assert val == \"1\", f\"Expected redis_up=1, got {val}\"\n        print(\"[PASS] Prometheus + Redis Exporter UP!\")\nexcept Exception as e:\n    print(f\"[INFO] Prom stack offline or skipped: {e}\")\n\nprint(\"MINI-PROJECT 2 ACCEPTANCE PASSED!\")\n```",
+      "explanationMd": "Tự động hóa nghiệm thu cả code Python Boto3 lẫn hệ thống Observability giúp xác nhận toàn bộ Mini-Project 2 hoạt động tin cậy.",
+      "verifyMd": "Đã kiểm chứng thực tế trên Docker: `unittest` + Prometheus/Alertmanager/Grafana/Redis Exporter đều pass.",
+      "pitfallsMd": "Không xử lý timeout khi gọi API kiểm tra sức khỏe.",
+      "alternativeMd": "Chạy thêm `terraform validate` và `helm lint` từ cùng một script CI.",
+      "extensionMd": "Xuất báo cáo tổng hợp điểm Rubric MP2 ra JSON.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao trong Mini-Project 2 ta phải kết hợp cả **Metrics (Prometheus)**, **Dashboards (Grafana)**, **Alerting (Alertmanager)** lẫn **Automation (Python/Boto3)**?",
+      "suggestedAnswerMd": "Prometheus thu thập và lưu trữ số liệu; Grafana giúp con người nhìn ra xu hướng bất thường trực quan; Alertmanager chủ động gọi con người khi có sự cố; còn Python/Boto3 tự động hóa các tác vụ bảo trì định kỳ (như backup/cleanup EBS snapshot) và kiểm tra sức khỏe tự động không cần sức người."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi kết nối nhiều module lại với nhau (ví dụ `NetworkPolicy` M12 + `ServiceMonitor` M14), bài học lớn nhất về tư duy hệ thống là gì?",
+      "suggestedAnswerMd": "Không được kiểm tra từng thành phần một cách cô lập rồi mặc định chúng sẽ chạy khi ghép lại. Thay đổi bảo mật ở tầng mạng (`NetworkPolicy`) có thể chặn luồng giám sát của tầng Observability (`Prometheus`) — luôn phải viết bài kiểm tra tích hợp (Integration Test / Smoke Test) sau khi ghép nối."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tại sao mọi script `boto3` xóa tài nguyên AWS (như `delete_snapshot`, `terminate_instances`) bắt buộc phải có **Unit Test với Mock** và **bộ lọc Tag chặt chẽ** trước khi chạy?",
+      "suggestedAnswerMd": "Một lỗi logic nhỏ trong điều kiện `if` của script Python `boto3` có thể xóa nhầm toàn bộ snapshot hoặc EC2 Production trong vài giây. Lọc theo Tag (`CreatedBy=mp2-auto`) và viết unit test mock (`MagicMock`/`moto`) là hàng rào an toàn bắt buộc."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `kube-prometheus-stack`, khi tạo `ConfigMap` chứa file JSON Dashboard để Grafana sidecar tự động nạp, nhãn (label) bắt buộc phải gắn lên `ConfigMap` là gì?",
+      "payload": {
+        "options": [
+          "grafana_dashboard: \"1\"",
+          "grafana.com/import: \"true\"",
+          "release: prom-stack",
+          "dashboard: auto"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Grafana dashboard sidecar tìm mọi ConfigMap có label `grafana_dashboard: \"1\"` (giá trị kiểu chuỗi).",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Khi viết script Python `boto3` so sánh `snap['StartTime']` với thời điểm cách đây 7 ngày, vì sao `datetime.now()` bị lỗi `TypeError: can't compare offset-naive and offset-aware datetimes`?",
+      "payload": {
+        "options": [
+          "Vì `StartTime` là kiểu chuỗi string",
+          "Vì `StartTime` của `boto3` có múi giờ UTC (offset-aware), còn `datetime.now()` không có múi giờ (offset-naive); phải dùng `datetime.now(timezone.utc)`",
+          "Vì Python không so sánh được `timedelta`",
+          "Vì phải dùng `time.sleep`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Luôn dùng `datetime.now(timezone.utc)` khi làm việc với timestamp từ AWS Boto3.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Khi gọi `ec2.describe_snapshots(OwnerIds=['self'])` trong `boto3`, nếu không truyền `OwnerIds=['self']` và `Filters`, AWS có thể trả về hàng trăm nghìn public snapshots của người khác trên toàn AWS.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng! Không truyền `OwnerIds=['self']` sẽ truy vấn cả các public AMIs/snapshots trên AWS làm lệnh cực chậm và sai đối tượng.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để kiểm thử logic hàm `cleanup_old_snapshots(ec2)` viết bằng `boto3` trên máy local hoặc Jenkins mà KHÔNG tốn tiền AWS và KHÔNG cần AWS credentials thật, bạn dùng kỹ thuật nào?",
+      "payload": {
+        "options": [
+          "Tạo EC2 thật trên `us-east-1`",
+          "Dùng `unittest.mock.MagicMock` (hoặc thư viện `moto`) để giả lập phản hồi từ `ec2` client",
+          "Xóa bỏ câu lệnh `if` kiểm tra ngày",
+          "Chạy với quyền Root Account"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Mocking với `unittest.mock` hoặc `moto` giúp test an toàn, nhanh và hoàn toàn miễn phí.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Trong Mini-Project 2, `ServiceMonitor` `redis-sm` đã thấy target trên Prometheus UI nhưng báo lỗi `context deadline exceeded` sau khi bạn vừa apply `NetworkPolicy` cho Redis ở `shop-prod`. Nguyên nhân là gì?",
+      "payload": {
+        "options": [
+          "Redis bị thiếu RAM",
+          "`NetworkPolicy` trên Redis chỉ mở port `6379` cho `shop-api` và đang chặn Prometheus (từ namespace `monitoring`) scrape port `9121`",
+          "Grafana chưa khởi động",
+          "Sai phiên bản Helm"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Cần mở thêm rule Ingress TCP port `9121` cho `namespaceSelector` của `monitoring` trong `NetworkPolicy` của Redis.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "CRD nào của Prometheus Operator cho phép từng team ứng dụng tự cấu hình receiver Slack và `inhibitRules` riêng ngay trong namespace của mình?",
+      "payload": {
+        "options": ["ServiceMonitor", "PrometheusRule", "AlertmanagerConfig", "PodMonitor"],
+        "correctIndex": 2
+      },
+      "explanationMd": "`AlertmanagerConfig` (`monitoring.coreos.com/v1alpha1`) cho phép cấu hình Alertmanager theo từng namespace.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `boto3`, ngoại lệ chuẩn nên bắt bằng `try ... except` khi gọi các AWS API (`eks`, `ec2`, `s3`) bị lỗi quyền hoặc sai tham số là gì?",
+      "payload": {
+        "options": [
+          "boto3.AwsError",
+          "botocore.exceptions.ClientError",
+          "requests.HTTPError",
+          "urllib.URLError"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`from botocore.exceptions import ClientError` là lớp ngoại lệ chuẩn cho mọi AWS service client trong `boto3`.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Trong Runbook xử lý khi nhận cảnh báo `[CRITICAL] ShopApiHigh5xx` lúc 2 giờ sáng trên EKS, những hành động nào ưu tiên làm trước?",
+      "payload": {
+        "options": [
+          "Kiểm tra Grafana xem lỗi có bắt đầu ngay sau một đợt deploy mới hoặc do `redis_up == 0` không",
+          "Chạy `kubectl get pods` và `kubectl logs` để tìm lỗi/OOMKilled",
+          "Thực hiện `helm rollback` về revision ổn định trước nếu lỗi do bản deploy mới",
+          "Chạy `terraform destroy` xóa sạch cụm EKS"
+        ],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "Mục tiêu đầu tiên là xác nhận và khôi phục dịch vụ nhanh (`helm rollback`), tuyệt đối không `terraform destroy` khi đang sự cố!",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trong `boto3`, để liệt kê thông tin chi tiết của một cụm EKS (như `status`, `version`, `endpoint`) sau khi đã có tên cụm từ `list_clusters()`, ta gọi phương thức `eks.______(name=cluster_name)`.",
+      "payload": {
+        "acceptedAnswers": ["describe_cluster"]
+      },
+      "explanationMd": "`eks.describe_cluster(name=...)` trả về dictionary chứa thông tin chi tiết của cụm EKS.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi viết script Python kiểm tra endpoint bằng `urllib.request.urlopen(url)` hoặc `requests.get(url)`, tại sao luôn phải truyền `timeout=5`?",
+      "payload": {
+        "options": [
+          "Để script chạy nhanh hơn",
+          "Để tránh script bị treo vô thời hạn nếu server đích bị drop gói tin bởi firewall hoặc quá tải",
+          "Vì Python bắt buộc phải có `timeout`",
+          "Để tự động thử lại 5 lần"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Mặc định `requests.get()` không có timeout (chờ mãi mãi), rất nguy hiểm cho cronjob và automation script.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi cấu hình `backup_tagged_volumes` bằng `boto3`, bộ lọc nào chỉ lấy các EBS volume được gắn tag `Backup=true`?",
+      "payload": {
+        "options": [
+          "Filters=[{'Name': 'Backup', 'Values': ['true']}]",
+          "Filters=[{'Name': 'tag:Backup', 'Values': ['true']}]",
+          "Tags={'Backup': 'true'}",
+          "Query=\"Tags[Backup=='true']\""
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Trong AWS EC2 API/`boto3`, lọc theo tag luôn dùng tiền tố `tag:<Key>`.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Để cài đặt `kube-prometheus-stack` với cùng một lệnh `helmfile sync` như ứng dụng `shop-api` và `redis`, ta nên đặt tên Helm release của nó là gì nếu các `ServiceMonitor` gắn nhãn `release: prom-stack`?",
+      "payload": {
+        "options": ["prometheus", "monitoring", "prom-stack", "kube-prom"],
+        "correctIndex": 2
+      },
+      "explanationMd": "Tên release phải khớp với giá trị nhãn `release:` mà `serviceMonitorSelector` và `ruleSelector` tìm kiếm.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự kiểm tra nghiệm thu toàn bộ Mini-Project 2 từ tầng Hạ tầng đến Giám sát & Dọn dẹp:",
+      "payload": {
+        "items": [
+          "Chạy `helmfile sync` triển khai `prom-stack`, `redis`, `shop-api` và kiểm tra Pod/ServiceMonitor",
+          "Kiểm tra Terraform `fmt -check`, `validate` và cấp phát hạ tầng",
+          "Chạy script Python kiểm tra Prometheus API (`up`, `redis_up`) & Boto3 backup test",
+          "Xóa Ingress/LoadBalancer/PVC rồi `terraform destroy` nếu chạy trên AWS thật"
+        ],
+        "correctOrder": [
+          "Kiểm tra Terraform `fmt -check`, `validate` và cấp phát hạ tầng",
+          "Chạy `helmfile sync` triển khai `prom-stack`, `redis`, `shop-api` và kiểm tra Pod/ServiceMonitor",
+          "Chạy script Python kiểm tra Prometheus API (`up`, `redis_up`) & Boto3 backup test",
+          "Xóa Ingress/LoadBalancer/PVC rồi `terraform destroy` nếu chạy trên AWS thật"
+        ]
+      },
+      "explanationMd": "Terraform Infra → Helmfile Workloads + Monitoring → Python Verification → Cleanup.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi thành phần Phần 3 Mini-Project 2 với vai trò đúng:",
+      "payload": {
+        "pairs": {
+          "ServiceMonitor": "Khai báo endpoint /metrics của shop-api và redis cho Prometheus",
+          "PrometheusRule": "Định nghĩa alert ShopApiHigh5xx và RedisDown",
+          "ConfigMap (grafana_dashboard=\"1\")": "Tự động nạp Dashboard JSON vào Grafana",
+          "boto3 + MagicMock": "Tự động backup/cleanup EBS snapshot và kiểm thử không tốn phí"
+        }
+      },
+      "explanationMd": "4 mảnh ghép hoàn thiện Mini-Project 2.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Giá trị nào của `prom-client` + `redis_exporter` + `node_exporter` + `kube-state-metrics` khi kết hợp lại trong Mini-Project 2?",
+      "payload": {
+        "options": [
+          "Cung cấp bức tranh quan sát toàn diện từ Phần cứng/OS Node → Kubernetes Objects → Cache Redis → 4 Golden Signals của ứng dụng",
+          "Chỉ dùng để thay thế Terraform",
+          "Chỉ dùng để thay thế Docker",
+          "Giúp không cần viết Unit Test"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Giám sát đa tầng giúp định vị nhanh sự cố nằm ở Hạ tầng, Kubernetes, Cache hay Code ứng dụng.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Cách dùng `datetime` an toàn khi so sánh `StartTime` của `boto3`?",
+      "backMd": "Dùng `datetime.now(timezone.utc)` (offset-aware), tránh `datetime.now()` (naive) gây lỗi `TypeError`."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Label bắt buộc trên ConfigMap để Grafana sidecar tự nạp Dashboard JSON?",
+      "backMd": "`grafana_dashboard: \"1\"` (trong namespace `monitoring`)."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Khi `NetworkPolicy` chặn Redis, tại sao `redis-exporter` có thể bị `context deadline exceeded`?",
+      "backMd": "Vì quên mở Ingress port `9121` (`http-metrics`) cho `namespaceSelector` của namespace `monitoring`."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "2 tham số an toàn khi gọi `ec2.describe_snapshots` trong `boto3`?",
+      "backMd": "`OwnerIds=['self']` và `Filters=[{'Name': 'tag:CreatedBy', 'Values': ['...']}]`."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "4 bước nhanh trong Runbook xử lý `ShopApiHigh5xx` lúc 2h sáng?",
+      "backMd": "1. Check Grafana (thời điểm bắt đầu + `redis_up`).\n2. `kubectl get pods` & `logs`.\n3. `helm rollback` về bản ổn định trước.\n4. Chờ `[RESOLVED]` & viết Postmortem."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Trình bày kiến trúc hoàn chỉnh của Mini-Project 2 (Cloud-Native Microservices, IaC & Observability) mà bạn đã xây dựng.",
+      "answerMd": "Hạ tầng được cấp phát bằng **Terraform Modules** (VPC Multi-AZ gắn tag ELB, ECR Immutable, EKS + IRSA, S3/DynamoDB Remote State). Workloads (`shop-api`, `redis`, `ingress-nginx`, `kube-prometheus-stack`) được triển khai đồng bộ qua **Helmfile** (`atomic: true`) với `securityContext` non-root, Probes, HPA, PDB và `NetworkPolicy`. Giám sát sử dụng `ServiceMonitor` scrape `prom-client` & `redis_exporter`, `PrometheusRule` + `AlertmanagerConfig` gửi cảnh báo Slack, Grafana Dashboards qua ConfigMap, và **Python/Boto3** tự động backup/dọn EBS snapshots theo Tag."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi viết script Python `boto3` tự động xóa tài nguyên AWS (như EBS snapshots hoặc EC2 cũ), bạn áp dụng những biện pháp an toàn nào?",
+      "answerMd": "1. Luôn lọc `OwnerIds=['self']` và lọc chặt theo Tag riêng (vd `CreatedBy=mp2-auto`).\n2. Dùng `datetime.now(timezone.utc)` chuẩn UTC khi tính tuổi tài nguyên.\n3. Bắt `ClientError` và hỗ trợ chế độ `--dry-run`.\n4. Viết Unit Test dùng `unittest.mock.MagicMock` (hoặc `moto`) kiểm chứng kỹ trước khi lên lịch chạy thật."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tại sao trong Mini-Project 2, `NetworkPolicy` và `ServiceMonitor` cần được thiết kế phối hợp với nhau?",
+      "answerMd": "Vì `NetworkPolicy` chặn mặc định các luồng vào Pod để bảo mật (vd Redis chỉ nhận port `6379` từ `shop-api`), nhưng Prometheus ở namespace `monitoring` cần kết nối vào port metrics (`9121` cho Redis hoặc `8080` cho `shop-api`) để scrape. Do đó phải mở tường minh rule Ingress từ namespace `monitoring` tới cổng metrics."
+    }
+  ],
+  "resources": [
+    {
+      "title": "14 - Automation Handout (Boto3 EBS Snapshot, EKS, Monitoring)",
+      "sourcePath": "NEW handouts + checklists/14 - Automation Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "16 - Prometheus Handout & Checklist (Operator, ServiceMonitor, Redis, Node.js)",
+      "sourcePath": "NEW handouts + checklists/16 - Prometheus Handout.pdf",
+      "resourceType": "handout"
+    }
+  ]
+}

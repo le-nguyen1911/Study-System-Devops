@@ -1,0 +1,589 @@
+{
+  "dayNumber": 48,
+  "moduleCode": "M12",
+  "title": "AWS Container Services (ECS, Fargate, EKS), eksctl & Jenkins CD lên EKS",
+  "type": "learn",
+  "week": 7,
+  "durationMinutes": 270,
+  "objectives": [
+    "So sánh các dịch vụ Container trên AWS: ECS, AWS Fargate, ECR và Amazon EKS",
+    "Hiểu kiến trúc Amazon EKS: Managed Control Plane, Managed Node Groups, Fargate Profile và IAM Roles for Service Accounts (IRSA)",
+    "Khởi tạo và quản trị cụm EKS nhanh bằng `eksctl` và cấu hình `kubectl` qua `aws eks update-kubeconfig`",
+    "Hoàn thành Project cuối Module 12: Tích hợp Jenkins CI/CD tự động build image lên ECR và deploy lên EKS (kèm quy trình dọn dẹp cluster)"
+  ],
+  "prerequisites": [
+    "Kubernetes Core, Services, Helm, RBAC (Ngày 44–47)",
+    "AWS IAM, VPC, ECR, AWS CLI & Jenkins (M10–M11)"
+  ],
+  "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí cao với Amazon EKS (theo ASSUMPTIONS.md):**\n> - **EKS Control Plane KHÔNG miễn phí trong Free Tier:** tốn **$0.10/giờ (~$73/tháng)** ngay khi cluster tồn tại.\n> - **EC2 Worker Nodes + NAT Gateway + ELB:** thêm khoảng **$0.10–$0.25/giờ** tùy số node `t3.small`/`t3.medium`.\n> - **Khuyến nghị tiết kiệm:** Dùng **Minikube/kind** để test manifest trước; nếu tạo EKS thật chỉ bật trong 1–2 giờ thực hành (~$0.30–$0.50) rồi **XÓA NGAY** bằng `eksctl delete cluster` (nhớ xóa Service `LoadBalancer` / `Ingress` và `PVC` trước).",
+  "theoryMd": "## 1. AWS Container Services (`11 - K8s on AWS Handout`)\n\n| Dịch vụ | Đặc điểm chính | Khi nào chọn |\n|---|---|---|\n| **Amazon ECS** | Container orchestrator riêng của AWS (Task Definition, Service) | Team dùng 100% AWS, muốn đơn giản hơn Kubernetes |\n| **AWS Fargate** | Serverless compute cho container (chạy được với cả ECS và EKS) | Không muốn quản lý, patch hay scale EC2 Worker Nodes |\n| **Amazon EKS** | Managed Kubernetes Control Plane chuẩn upstream K8s | Cần multi-cloud portability, hệ sinh thái Helm/Operators/K8s chuẩn |\n\n---\n\n## 2. Kiến trúc Amazon EKS & IAM\n\n```mermaid\nflowchart LR\n  Jenkins[Jenkins CI/CD] -->|1. Push Image| ECR[(AWS ECR)]\n  Jenkins -->|2. kubectl / helm deploy| EKSAPI[EKS Managed Control Plane]\n  subgraph VPC[\"AWS VPC\"]\n    EKSAPI --> NG[\"Managed Node Group (EC2 + ECR ReadOnly IAM)\"]\n    NG --> Pods[App Pods]\n    Pods -.->|IRSA via OIDC| S3[(AWS S3 / DynamoDB)]\n  end\n```\n\n- **Control Plane:** AWS tự vận hành `kube-apiserver` và `etcd` HA trên nhiều AZ (bạn trả $0.10/giờ và không phải lo nâng cấp/backup etcd).\n- **Data Plane (Worker Nodes):**\n  1. **Managed Node Groups:** Cụm EC2 Auto Scaling Group do EKS quản lý (gắn IAM Role có `AmazonEKSWorkerNodePolicy`, `AmazonEC2ContainerRegistryReadOnly`, `AmazonEKS_CNI_Policy`).\n  2. **Fargate Profile:** Mỗi Pod chạy trên 1 microVM Fargate riêng, trả tiền theo vCPU/RAM của Pod.\n- **IRSA (IAM Roles for Service Accounts):** Gắn IAM Role trực tiếp cho từng Kubernetes `ServiceAccount` qua OIDC Provider — thay vì cho toàn bộ EC2 Node có quyền truy cập S3/DynamoDB.\n\n---\n\n## 3. Tạo EKS Cluster bằng `eksctl` & Kết nối Jenkins CD\n\n- Tạo cluster bằng file `cluster.yaml` hoặc 1 lệnh `eksctl create cluster`.\n- Cập nhật `~/.kube/config` để `kubectl` trỏ tới EKS:\n```bash\naws eks update-kubeconfig --region ap-southeast-1 --name my-eks-cluster\n```\n- **Luồng Jenkins CD lên EKS (`11 - K8s on AWS Checklist`):**\n  1. Jenkins build app & Docker image → push lên **AWS ECR**.\n  2. Jenkins sử dụng IAM Role hoặc `aws-creds` + `kubeconfig` (hoặc `aws eks update-kubeconfig`).\n  3. Thay thế `${IMAGE_TAG}` trong manifest (`envsubst < k8s/deployment.yaml | kubectl apply -f -`) hoặc chạy `helm upgrade --install --set image.tag=$BUILD_NUMBER`.\n  4. Chờ rollout thành công: `kubectl rollout status deployment/my-app`.",
+  "walkthroughMd": "## Demo từng bước: Cấu hình `eksctl`, `update-kubeconfig` & Jenkins Deploy lên EKS\n\n### Bước 1: File cấu hình `eks-cluster.yaml` tối ưu chi phí cho Lab\n```yaml\napiVersion: eksctl.io/v1alpha5\nkind: ClusterConfig\nmetadata:\n  name: devops-lab-eks\n  region: ap-southeast-1\n  version: \"1.30\"\nmanagedNodeGroups:\n  - name: lab-nodes\n    instanceType: t3.small\n    desiredCapacity: 2\n    minSize: 1\n    maxSize: 3\n```\n\n### Bước 2: Lệnh tạo & kết nối `kubectl`\n```bash\neksctl create cluster -f eks-cluster.yaml\naws eks update-kubeconfig --region ap-southeast-1 --name devops-lab-eks\nkubectl get nodes\n```\n\n### Bước 3: Dọn dẹp bắt buộc sau khi học xong\n```bash\nkubectl delete svc --all -n default\neksctl delete cluster -f eks-cluster.yaml --wait\n```",
+  "summaryMd": "- **ECS vs EKS vs Fargate:** ECS đơn giản thuần AWS; EKS chuẩn Kubernetes; Fargate chạy serverless không cần quản trị EC2 Node.\n- **EKS IAM:** Worker Node có `AmazonEC2ContainerRegistryReadOnly` nên tự pull được ECR không cần `imagePullSecrets`; dùng **IRSA** để cấp quyền AWS cho từng Pod.\n- **`eksctl` & Jenkins CD:** `eksctl` tự tạo VPC + EKS + NodeGroup; Jenkins dùng `aws eks update-kubeconfig` + `envsubst`/`helm` để deploy tự động.\n- **An toàn chi phí:** Luôn xóa LoadBalancer/Ingress/PVC trước khi chạy `eksctl delete cluster`.",
+  "nextDayNoteMd": "Ngày mai (Ngày 49) là ngày **Ôn tập & Kiểm tra tổng hợp Tuần 7** (bao gồm toàn bộ AWS CLI + Kubernetes Core + Helm + RBAC + EKS).",
+  "lab": {
+    "title": "Lab M12-05 (Project cuối Module 12): Bộ triển khai Jenkins CI/CD lên Amazon EKS (kèm Cleanup)",
+    "objectiveMd": "Xây dựng trọn bộ cấu hình triển khai một ứng dụng Docker từ AWS ECR lên Amazon EKS thông qua Jenkins Pipeline (`Jenkinsfile`, `k8s/deployment.yaml`, `eks-cluster.yaml`, và `cleanup-eks.sh`).",
+    "requirementsMd": "1. Viết `eks-cluster.yaml` dùng `eksctl` tạo cluster `m12-eks` (`t3.small`, 2 nodes) ở `ap-southeast-1`.\n2. Viết `k8s/deployment.yaml` sử dụng biến `${ECR_IMAGE}` để `envsubst` thay thế lúc deploy, kèm `readinessProbe` và `resources`.\n3. Viết `Jenkinsfile` thực hiện: Build & Push Docker image lên ECR → `aws eks update-kubeconfig` → `envsubst < k8s/deployment.yaml | kubectl apply -f -` → `kubectl rollout status`.\n4. Viết `cleanup-eks.sh` xóa sạch Ingress/LoadBalancer/PVC rồi xóa EKS cluster.",
+    "verifyMd": "- `envsubst` render ra YAML hợp lệ không còn `${ECR_IMAGE}`.\n- `kubectl apply --dry-run=client` (trên Minikube hoặc EKS) pass.\n- `bash -n cleanup-eks.sh` không lỗi cú pháp.",
+    "solutionMd": "### 1. `k8s/deployment.yaml`\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web-eks\nspec:\n  replicas: 2\n  selector:\n    matchLabels: { app: web-eks }\n  template:\n    metadata:\n      labels: { app: web-eks }\n    spec:\n      containers:\n        - name: web\n          image: ${ECR_IMAGE}\n          ports: [{ containerPort: 8080 }]\n          resources:\n            requests: { cpu: \"100m\", memory: \"128Mi\" }\n            limits: { cpu: \"250m\", memory: \"256Mi\" }\n          readinessProbe:\n            httpGet: { path: /health, port: 8080 }\n            periodSeconds: 5\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web-eks-svc\nspec:\n  type: LoadBalancer\n  selector: { app: web-eks }\n  ports: [{ port: 80, targetPort: 8080 }]\n```\n\n### 2. `Jenkinsfile` (trích đoạn Build ECR & Deploy EKS)\n```groovy\npipeline {\n  agent any\n  environment {\n    AWS_REGION = 'ap-southeast-1'\n    EKS_CLUSTER = 'm12-eks'\n    ECR_REPO = '123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/web-eks'\n    ECR_IMAGE = \"${ECR_REPO}:${BUILD_NUMBER}\"\n  }\n  stages {\n    stage('Build & Push ECR') {\n      steps {\n        sh '''\n          aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin ${ECR_REPO%/*}\n          docker build -t $ECR_IMAGE .\n          docker push $ECR_IMAGE\n        '''\n      }\n    }\n    stage('Deploy to EKS') {\n      steps {\n        sh '''\n          aws eks update-kubeconfig --region $AWS_REGION --name $EKS_CLUSTER\n          envsubst < k8s/deployment.yaml | kubectl apply -f -\n          kubectl rollout status deployment/web-eks --timeout=120s\n        '''\n      }\n    }\n  }\n}\n```\n\n### 3. `cleanup-eks.sh`\n```bash\n#!/usr/bin/env bash\nset -euo pipefail\nkubectl delete ingress --all --all-namespaces --ignore-not-found\nkubectl delete svc --all -n default --ignore-not-found\nkubectl delete pvc --all -n default --ignore-not-found\nsleep 15\neksctl delete cluster --name m12-eks --region ap-southeast-1 --wait\n```",
+    "isVerified": false
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Kết nối `kubectl` tới Amazon EKS bằng AWS CLI",
+      "promptMd": "Bạn vừa được cấp quyền truy cập vào cụm EKS tên `prod-eks` ở region `ap-southeast-1`. Viết lệnh cập nhật file `~/.kube/config` để `kubectl` trỏ vào cụm này (với alias context tên `prod-eks-ctx`) và kiểm tra danh sách Worker Nodes.",
+      "criteria": [
+        "Dùng `aws eks update-kubeconfig`.",
+        "Truyền đúng `--region`, `--name`, và `--alias`."
+      ],
+      "hint1": "AWS CLI có subcommand `aws eks update-kubeconfig`.",
+      "hint2": "Kiểm tra lại context đang chọn bằng `kubectl config current-context`.",
+      "solutionMd": "```bash\naws eks update-kubeconfig --region ap-southeast-1 --name prod-eks --alias prod-eks-ctx\nkubectl config current-context\nkubectl get nodes\n```",
+      "explanationMd": "`aws eks update-kubeconfig` cấu hình `kubectl` sử dụng `aws eks get-token` để lấy token xác thực tạm thời qua AWS IAM mỗi lần bạn gõ lệnh `kubectl`.",
+      "verifyMd": "`kubectl config current-context` in ra `prod-eks-ctx` và `kubectl get nodes` liệt kê các node `Ready`.",
+      "pitfallsMd": "Quên cấp quyền `eks:DescribeCluster` cho IAM User/Role nên `update-kubeconfig` báo `AccessDeniedException`.",
+      "alternativeMd": "Dùng `eksctl utils write-kubeconfig --cluster=prod-eks --region=ap-southeast-1`.",
+      "extensionMd": "Kiểm tra danh sách các context đang có bằng `kubectl config get-contexts`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Khởi tạo và xóa EKS Cluster bằng `eksctl`",
+      "promptMd": "Viết lệnh `eksctl create cluster` tạo cụm EKS tên `dev-eks` tại `ap-southeast-1` với 2 node `t3.small` (Managed Node Group tên `ng-dev`), và viết lệnh xóa sạch cụm này khi không dùng nữa.",
+      "criteria": [
+        "Dùng đúng cờ `--name`, `--region`, `--nodes`, `--node-type`, `--managed`.",
+        "Có lệnh `eksctl delete cluster`."
+      ],
+      "hint1": "`eksctl` tự tạo CloudFormation stacks cho VPC, IAM Roles, EKS Cluster và Node Group.",
+      "hint2": "Thêm `--wait` vào `delete cluster` để theo dõi đến khi xóa xong hoàn toàn.",
+      "solutionMd": "```bash\neksctl create cluster \\\n  --name dev-eks \\\n  --region ap-southeast-1 \\\n  --nodegroup-name ng-dev \\\n  --node-type t3.small \\\n  --nodes 2 \\\n  --managed\n\n# Xoa cluster sau khi xong:\neksctl delete cluster --name dev-eks --region ap-southeast-1 --wait\n```",
+      "explanationMd": "`eksctl` tự động hóa toàn bộ 30+ bước tạo VPC/IAM/EKS chỉ bằng 1 câu lệnh (hoặc 1 file YAML).",
+      "verifyMd": "`eksctl get cluster --region ap-southeast-1` hiển thị `dev-eks` khi tạo và rỗng sau khi xóa.",
+      "pitfallsMd": "Xóa cluster bằng `eksctl` khi bên trong K8s vẫn còn Service `type: LoadBalancer` hoặc `Ingress` → CloudFormation xóa VPC sẽ bị kẹt vì AWS ELB vẫn đang giữ ENI trong Subnet!",
+      "alternativeMd": "Dùng file `ClusterConfig` YAML (`eksctl create cluster -f cluster.yaml`) để lưu vào Git.",
+      "extensionMd": "Thêm cờ `--spot` vào nodegroup để tiết kiệm 60–70% chi phí EC2 cho cụm Dev/Test.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "So sánh lựa chọn ECS, Fargate và EKS cho 3 bài toán thực tế",
+      "promptMd": "Chọn dịch vụ phù hợp nhất (`ECS on EC2`, `ECS Fargate`, `EKS on EC2`, `EKS on Fargate`) cho 3 tình huống sau và giải thích ngắn gọn:\n(a) Team nhỏ muốn chạy 3 container API serverless, không muốn quản trị EC2 hay học Kubernetes.\n(b) Công ty lớn cần chuẩn Kubernetes để dễ chuyển đổi đa cloud (AWS/GCP/On-prem) và dùng nhiều Helm Chart.\n(c) Đã dùng EKS nhưng có một batch job chạy vài phút mỗi đêm, muốn chạy serverless không giữ EC2 node chạy không 24/7.",
+      "criteria": [
+        "Chọn đúng phương án cho cả 3 tình huống kèm lý do rõ ràng."
+      ],
+      "hint1": "Không muốn quản lý server + không cần K8s → ECS Fargate.",
+      "hint2": "Cần K8s chuẩn + workload chạy ngắn không đều → EKS Fargate Profile.",
+      "solutionMd": "- **(a) ECS Fargate:** Serverless, không phải tạo/vá EC2, chi phí Control Plane ECS miễn phí, dễ học hơn K8s.\n- **(b) EKS on EC2 (Managed Node Groups):** Dùng chuẩn Kubernetes API, hỗ trợ đầy đủ Helm/Operators/DaemonSets và dễ di chuyển sang GKE/On-prem.\n- **(c) EKS Fargate (Fargate Profile cho namespace `batch`):** Tích hợp chung vào cụm EKS nhưng batch job chỉ tính tiền đúng số phút Pod chạy.",
+      "explanationMd": "Không có dịch vụ nào 'tốt nhất cho mọi trường hợp'; chọn đúng công cụ giúp tối ưu cả nhân sự lẫn chi phí.",
+      "verifyMd": "Đối chiếu bảng so sánh ECS / Fargate / EKS trong phần Lý thuyết.",
+      "pitfallsMd": "Chọn EKS cho team nhỏ chỉ chạy 2-3 container đơn giản (tốn thêm $73/tháng Control Plane và công vận hành K8s).",
+      "alternativeMd": "Với web API đơn giản có scale-to-zero, có thể cân nhắc thêm **AWS App Runner**.",
+      "extensionMd": "Tìm hiểu **Karpenter** — công cụ autoscaling node thế hệ mới cho EKS nhanh hơn Cluster Autoscaler truyền thống.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Viết `eksctl` ClusterConfig với Private Networking & IAM OIDC",
+      "promptMd": "Viết file `eks-prod.yaml` cho `eksctl` tạo cụm `prod-eks` tại `ap-southeast-1` (K8s `1.30`) bật `iam.withOIDC: true` (để dùng IRSA) và tạo 1 Managed Node Group `workers-private` chạy ở Private Subnet (`privateNetworking: true`), `instanceType: t3.medium`, `minSize: 2`, `maxSize: 5`, `desiredCapacity: 2`.",
+      "criteria": [
+        "Khai báo `iam.withOIDC: true`.",
+        "Khai báo `privateNetworking: true` và cấu hình scaling `minSize`/`maxSize`/`desiredCapacity`."
+      ],
+      "hint1": "Trong `eksctl`, OIDC bật bằng mục `iam:\n  withOIDC: true`.",
+      "hint2": "`privateNetworking: true` đặt trong từng item của `managedNodeGroups`.",
+      "solutionMd": "```yaml\napiVersion: eksctl.io/v1alpha5\nkind: ClusterConfig\nmetadata:\n  name: prod-eks\n  region: ap-southeast-1\n  version: \"1.30\"\niam:\n  withOIDC: true\nmanagedNodeGroups:\n  - name: workers-private\n    instanceType: t3.medium\n    desiredCapacity: 2\n    minSize: 2\n    maxSize: 5\n    privateNetworking: true\n```",
+      "explanationMd": "Đặt Worker Nodes trong Private Subnet ngăn EC2 nhận Public IP, giảm thiểu bề mặt tấn công từ Internet; bật `withOIDC` là điều kiện tiên quyết để dùng IRSA.",
+      "verifyMd": "`eksctl create cluster -f eks-prod.yaml --dry-run` (hoặc kiểm tra cấu trúc YAML) hợp lệ.",
+      "pitfallsMd": "Quên `withOIDC: true` khiến sau này cài EBS CSI Driver hoặc AWS Load Balancer Controller bị lỗi không gắn được IAM Role cho ServiceAccount.",
+      "alternativeMd": "Dùng Terraform `terraform-aws-modules/eks/aws` (sẽ học ở M13) để quản lý State đồng bộ với VPC/RDS.",
+      "extensionMd": "Thêm `addons:` trong `ClusterConfig` để cài sẵn `vpc-cni`, `coredns`, `kube-proxy`, `aws-ebs-csi-driver`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Cấu hình `envsubst` trong Jenkins CD thay thế biến động cho K8s Manifest",
+      "promptMd": "Trong `Jenkinsfile`, bạn muốn thay thế đồng thời 2 biến `${APP_IMAGE}` và `${REPLICAS}` trong file `k8s/app.yaml` trước khi pipe vào `kubectl apply -f -`, nhưng KHÔNG muốn `envsubst` xóa nhầm biến `${NGINX_HOST}` (vốn là biến nội bộ trong script của Nginx config!). Viết lệnh `envsubst` an toàn.",
+      "criteria": [
+        "Truyền danh sách biến tường minh cho `envsubst` (`'$APP_IMAGE $REPLICAS'`)."
+      ],
+      "hint1": "Mặc định `envsubst` thay thế TẤT CẢ chuỗi `$VAR` / `${VAR}`, nếu biến không có trong env sẽ biến thành chuỗi rỗng!",
+      "hint2": "Bọc danh sách biến trong nháy đơn: `envsubst '$APP_IMAGE $REPLICAS' < k8s/app.yaml | kubectl apply -f -`.",
+      "solutionMd": "```bash\nexport APP_IMAGE=\"123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/api:1.0.42\"\nexport REPLICAS=\"3\"\nenvsubst '$APP_IMAGE $REPLICAS' < k8s/app.yaml | kubectl apply -f -\n```",
+      "explanationMd": "Truyền shell-format list `'$APP_IMAGE $REPLICAS'` vào `envsubst` giúp chỉ thay thế đúng 2 biến mong muốn và giữ nguyên mọi biến `$` khác trong file.",
+      "verifyMd": "Chạy `envsubst '$APP_IMAGE $REPLICAS' < k8s/app.yaml` kiểm tra `${NGINX_HOST}` vẫn còn nguyên vẹn.",
+      "pitfallsMd": "Dùng dấu ngoặc kép `\"$APP_IMAGE\"` quanh tham số `envsubst` khiến Bash tự mở rộng biến thành giá trị trước khi truyền cho `envsubst`!",
+      "alternativeMd": "Dùng `helm upgrade --install --set image.tag=$BUILD_NUMBER --set replicaCount=3` (an toàn và mạnh hơn `envsubst`).",
+      "extensionMd": "Kết hợp `kubectl apply --dry-run=server -f -` để kiểm tra manifest trước khi apply thật.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Cấp quyền IAM cho Jenkins truy cập Amazon EKS (`aws-auth` / EKS Access Entry)",
+      "promptMd": "Một Jenkins EC2 gắn IAM Role `JenkinsServerRole` chạy `aws eks update-kubeconfig` thành công, nhưng khi chạy `kubectl get pods` lại bị lỗi:\n`error: You must be logged in to the server (Unauthorized)`.\nGiải thích tại sao IAM User/Role không phải người tạo cluster lại bị `Unauthorized` trên EKS và cách cấp quyền chuẩn.",
+      "criteria": [
+        "Giải thích cơ chế ánh xạ AWS IAM sang Kubernetes RBAC (`aws-auth` ConfigMap hoặc EKS Access Entries).",
+        "Nêu lệnh `aws eks create-access-entry` hoặc cập nhật `aws-auth`."
+      ],
+      "hint1": "Chỉ IAM Principal (User/Role) đã tạo ra EKS cluster mới mặc định có quyền `system:masters`!",
+      "hint2": "Từ EKS 2024+, AWS khuyến nghị dùng **EKS Access Entries** (`aws eks create-access-entry`) thay vì sửa tay ConfigMap `aws-auth`.",
+      "solutionMd": "**Nguyên nhân:** EKS tách biệt xác thực (AWS IAM) và phân quyền (Kubernetes RBAC). Chỉ người tạo cluster mới có sẵn quyền admin; mọi IAM User/Role khác (như `JenkinsServerRole`) phải được khai báo ánh xạ vào EKS thì `kube-apiserver` mới cho phép truy cập.\n\n**Cách sửa (EKS Access Entry — chuẩn mới):**\n```bash\naws eks create-access-entry \\\n  --cluster-name m12-eks \\\n  --principal-arn arn:aws:iam::123456789012:role/JenkinsServerRole\n\naws eks associate-access-policy \\\n  --cluster-name m12-eks \\\n  --principal-arn arn:aws:iam::123456789012:role/JenkinsServerRole \\\n  --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy \\\n  --access-scope type=namespace,namespaces=app-prod\n```",
+      "explanationMd": "EKS Access Entries giúp cấp quyền theo từng namespace cho IAM Role qua AWS API mà không sợ sửa hỏng ConfigMap `kube-system/aws-auth` (vốn có thể khóa cả cụm nếu sai YAML).",
+      "verifyMd": "Từ Jenkins chạy lại `kubectl get pods -n app-prod` thành công.",
+      "pitfallsMd": "Sửa nhầm `kube-system/aws-auth` ConfigMap làm mất quyền của chính Worker Nodes (`system:bootstrappers`, `system:nodes`).",
+      "alternativeMd": "Với cụm EKS cũ dùng `API_AND_CONFIG_MAP`, dùng `eksctl create iamidentitymapping --cluster m12-eks --arn ... --group system:masters --username jenkins`.",
+      "extensionMd": "Giới hạn `--access-scope` chỉ vào đúng namespace `app-prod` thay vì `type=cluster` để đảm bảo Least Privilege.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế IRSA (IAM Roles for Service Accounts) cho Pod đọc S3 trên EKS",
+      "promptMd": "Một microservice `report-svc` chạy trong namespace `reporting` trên EKS cần đọc/ghi file vào S3 bucket `company-reports`. Thay vì gắn quyền S3 cho toàn bộ EC2 Worker Node (khiến mọi Pod khác trên Node cũng đọc được S3), hãy viết các bước cấu hình **IRSA** bằng `eksctl` và gắn vào Pod.",
+      "criteria": [
+        "Bật OIDC provider trên EKS.",
+        "Tạo `iamserviceaccount` bằng `eksctl`.",
+        "Gắn `serviceAccountName` vào Deployment."
+      ],
+      "hint1": "`eksctl create iamserviceaccount` tự động tạo IAM Role với Trust Policy OIDC và Kubernetes ServiceAccount có annotation `eks.amazonaws.com/role-arn`.",
+      "hint2": "Trong Pod chỉ cần khai báo `serviceAccountName: report-s3-sa`.",
+      "solutionMd": "**Bước 1: Đảm bảo cluster đã liên kết OIDC Provider:**\n```bash\neksctl utils associate-iam-oidc-provider --cluster m12-eks --region ap-southeast-1 --approve\n```\n**Bước 2: Tạo IAM ServiceAccount gắn Policy S3:**\n```bash\neksctl create iamserviceaccount \\\n  --name report-s3-sa \\\n  --namespace reporting \\\n  --cluster m12-eks \\\n  --region ap-southeast-1 \\\n  --attach-policy-arn arn:aws:iam::aws:policy/AmazonS3FullAccess \\\n  --approve\n```\n*(Thực tế nên dùng custom policy chỉ cho phép đúng bucket `company-reports`).*\n**Bước 3: Gắn vào Deployment:**\n```yaml\nspec:\n  template:\n    spec:\n      serviceAccountName: report-s3-sa\n      containers:\n        - name: report-svc\n          image: 123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/report:1.0.0\n```",
+      "explanationMd": "Khi Pod khởi động với `serviceAccountName` có annotation `eks.amazonaws.com/role-arn`, EKS tự inject `AWS_WEB_IDENTITY_TOKEN_FILE` vào container; AWS SDK (`boto3`/Java SDK) tự động đổi token lấy credential tạm thời của riêng Role đó.",
+      "verifyMd": "`kubectl exec -n reporting deploy/report-svc -- env | grep AWS_` hiển thị `AWS_ROLE_ARN` và `AWS_WEB_IDENTITY_TOKEN_FILE`.",
+      "pitfallsMd": "Quên `eksctl utils associate-iam-oidc-provider` trước khi tạo `iamserviceaccount`.",
+      "alternativeMd": "Dùng **EKS Pod Identity** (`aws eks create-pod-identity-association`) — tính năng mới của AWS đơn giản hơn IRSA, không cần OIDC provider.",
+      "extensionMd": "Viết Trust Policy JSON thủ công để hiểu cách `sts:AssumeRoleWithWebIdentity` kiểm tra `sub: system:serviceaccount:reporting:report-s3-sa`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Tính toán chi phí thực tế cho cụm EKS Lab & Production nhỏ",
+      "promptMd": "Ước tính chi phí chạy **1 tháng (730 giờ)** cho một cụm EKS trên `ap-southeast-1` gồm: 1 EKS Control Plane ($0.10/giờ), 2 Managed Nodes `t3.medium` ($0.0416/giờ/node), 2 NAT Gateways ($0.045/giờ/cái), 1 Application Load Balancer ($0.0225/giờ), và 2 EBS `gp3` 20GB ($0.08/GB/tháng). Đề xuất 3 cách cắt giảm chi phí này xuống ít nhất 40% cho môi trường Staging.",
+      "criteria": [
+        "Tính đúng tổng chi phí hàng tháng cho từng thành phần.",
+        "Đề xuất 3 giải pháp FinOps thực tế."
+      ],
+      "hint1": "EKS Control Plane: `0.10 × 730 = $73/tháng`; 2 NAT Gateways: `2 × 0.045 × 730 = $65.70/tháng`.",
+      "hint2": "Có thể gộp Dev & Staging vào cùng 1 cụm EKS (tách bằng Namespace) để không tốn 2 lần tiền Control Plane & NAT Gateway!",
+      "solutionMd": "**Chi phí hiện tại (730h/tháng):**\n- EKS Control Plane: `0.10 × 730 = $73.00`\n- 2 EC2 `t3.medium`: `2 × 0.0416 × 730 = $60.74`\n- 2 NAT Gateways: `2 × 0.045 × 730 = $65.70`\n- 1 ALB: `0.0225 × 730 = $16.43`\n- 2 EBS 20GB: `40 × 0.08 = $3.20`\n- **Tổng:** `~$219.07/tháng`\n\n**3 cách giảm > 40% cho môi trường Staging:**\n1. **Gộp Dev & Staging chung 1 cụm EKS** (tách bằng Namespace + RBAC + ResourceQuota) → tiết kiệm 1 Control Plane ($73) + 1 ALB ($16.43).\n2. **Dùng 1 NAT Gateway** (hoặc NAT Instance) cho Staging thay vì 2 → giảm $32.85/tháng.\n3. **Dùng EC2 Spot Instances** cho Managed Node Group Staging (giảm ~60–70% tiền EC2) hoặc scale node group về `0` vào ban đêm/cuối tuần.",
+      "explanationMd": "Trên AWS EKS, chi phí 'ẩn' lớn nhất cho cụm nhỏ thường là NAT Gateway và việc tạo quá nhiều cụm riêng lẻ cho từng môi trường.",
+      "verifyMd": "Tổng chi phí giảm hơn 50% (từ ~$219 xuống ~$90/tháng khi chia sẻ cluster hoặc tắt ngoài giờ).",
+      "pitfallsMd": "Tạo 3 cụm EKS riêng cho Dev, QA, Staging tốn ngay `$73 × 3 = $219/tháng` chỉ riêng tiền Control Plane trống!",
+      "alternativeMd": "Dùng **AWS ECS Fargate** (Control Plane $0) cho các môi trường Dev/Staging ít tải.",
+      "extensionMd": "Tìm hiểu công cụ **Kubecost** hoặc **OpenCost** để theo dõi chi phí theo từng Namespace trên EKS.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: `eksctl delete cluster` bị kẹt hoặc thất bại ở bước xóa Subnet/VPC",
+      "promptMd": "Sau khi học xong Lab EKS, bạn chạy `eksctl delete cluster --name dev-eks --region ap-southeast-1`, nhưng sau 15 phút CloudFormation stack `eksctl-dev-eks-cluster` báo trạng thái `DELETE_FAILED` với thông báo:\n`The subnet 'subnet-012345' has dependencies and cannot be deleted`.\nHãy giải thích nguyên nhân phổ biến nhất và các bước xử lý để xóa sạch không bị tính tiền tiếp.",
+      "criteria": [
+        "Xác định đúng nguyên nhân do LoadBalancer / ENI còn sót lại trong Subnet.",
+        "Nêu cách xóa ELB/SG mồ côi và xóa lại CloudFormation stack."
+      ],
+      "hint1": "Kubernetes Service `type: LoadBalancer` hoặc `Ingress` tạo ra AWS ELB/ALB nằm ngoài sự quản lý trực tiếp của CloudFormation `eksctl`!",
+      "hint2": "Nếu bạn xóa cluster trước khi chạy `kubectl delete svc`/`ingress`, AWS ELB vẫn giữ Network Interface (ENI) trong Subnet.",
+      "solutionMd": "**Nguyên nhân:** Trước khi chạy `eksctl delete cluster`, bạn chưa xóa Service `type: LoadBalancer` (hoặc `Ingress`). Kubernetes Cloud Controller chưa kịp gỡ AWS ELB/ALB, khiến ELB vẫn giữ ENI trong Subnet nên VPC/Subnet không xóa được.\n\n**Cách khắc phục:**\n1. Vào AWS EC2 Console (hoặc CLI) mục **Load Balancers**, tìm và **Delete** các ELB/ALB liên quan tới cluster `dev-eks`.\n2. Kiểm tra **Network Interfaces (ENI)** và **Security Groups** gắn tag `kubernetes.io/cluster/dev-eks` xem còn cái nào kẹt thì xóa.\n3. Quay lại AWS CloudFormation hoặc chạy lại `eksctl delete cluster --name dev-eks --region ap-southeast-1 --disable-nodegroup-eviction` để dọn sạch stack.",
+      "explanationMd": "Luôn xóa mọi Kubernetes `Ingress`, `Service` (`LoadBalancer`) và `PVC` bằng `kubectl delete` **trước** khi chạy `eksctl delete cluster`.",
+      "verifyMd": "CloudFormation không còn stack `eksctl-dev-eks-*`; EC2/ELB/NAT Gateway đều đã xóa.",
+      "pitfallsMd": "Thấy `eksctl delete` báo lỗi rồi bỏ mặc luôn, khiến Control Plane hoặc NAT Gateway/ELB tiếp tục tính tiền cả tháng!",
+      "alternativeMd": "Kiểm tra EC2 Console → `Load Balancers` và `NAT Gateways` sau mỗi lần xóa cluster để chắc chắn 100%.",
+      "extensionMd": "Kiểm tra thêm EBS volumes còn sót trạng thái `available` để xóa tránh tốn tiền lưu trữ.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Pod trên EKS không kéo được image từ ECR dù cùng tài khoản AWS",
+      "promptMd": "Bạn triển khai Deployment lên EKS trỏ tới Private ECR image `123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/orders:1.0`, nhưng Pod báo `ImagePullBackOff`: `no basic auth credentials` / `403 Forbidden`. Lưu ý: EKS Managed Node Group nằm cùng tài khoản AWS với ECR. Nguyên nhân có thể là gì?",
+      "criteria": [
+        "Kiểm tra `AmazonEC2ContainerRegistryReadOnly` trên Node IAM Role.",
+        "Kiểm tra mạng (NAT Gateway / VPC Endpoint ECR) nếu Node ở Private Subnet."
+      ],
+      "hint1": "Worker Node kéo image ECR bằng **Node Instance IAM Role**, không phải quyền của bạn chạy `kubectl`!",
+      "hint2": "Kiểm tra Node Group Role có policy `AmazonEC2ContainerRegistryReadOnly` chưa, và nếu Node ở Private Subnet thì có đường ra ECR chưa.",
+      "solutionMd": "**2 nguyên nhân phổ biến nhất:**\n1. **Thiếu quyền IAM trên Worker Node Role:** IAM Role gắn vào EKS Managed Node Group thiếu managed policy `arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly`.\n2. **Sai Region/Account ID hoặc nghẽn mạng:** URL ECR trong Deployment ghi nhầm region/account, hoặc Node ở Private Subnet nhưng thiếu NAT Gateway / VPC Endpoints (`ecr.api`, `ecr.dkr`, `s3`) để kết nối tới ECR.\n\n**Cách sửa:** Gắn `AmazonEC2ContainerRegistryReadOnly` vào Node Instance Role (nếu dùng `eksctl` mặc định đã có) và kiểm tra lại đường ra mạng + tên ECR URI.",
+      "explanationMd": "Trên EKS, `kubelet` dùng chính IAM Role của EC2 Worker Node để lấy token ECR tự động (không cần `imagePullSecrets` nếu cùng account và đủ policy).",
+      "verifyMd": "Sau khi gắn policy hoặc sửa URI, xóa Pod cũ để tạo lại → Pod kéo được image và `Running`.",
+      "pitfallsMd": "Tạo `imagePullSecrets` bằng token lấy từ `aws ecr get-login-password` — token ECR hết hạn sau 12 giờ nên sau 12 tiếng mọi Pod mới scale sẽ bị lỗi `ImagePullBackOff`!",
+      "alternativeMd": "Nếu kéo ECR từ **tài khoản AWS khác** (cross-account), cấu hình **ECR Repository Policy** cho phép Role của Node ở tài khoản EKS được phép pull.",
+      "extensionMd": "Tìm hiểu `ecr-credential-provider` được tích hợp sẵn trong `kubelet` trên EKS.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Đang chạy EKS Node Group `t3.small`, Pod mới báo `Pending` vì hết IP trên Node",
+      "promptMd": "Cụm EKS của bạn dùng 2 Node `t3.small` (2 vCPU, 2GB RAM). Dù `kubectl top nodes` thấy CPU mới dùng 30%, RAM mới dùng 45%, nhưng khi scale thêm Pod mới lại bị `Pending` với thông báo `FailedCreatePodSandBox: Too many pods` hoặc không đủ IP trong VPC Subnet. Giải thích tại sao trên AWS EKS lại xảy ra hiện tượng hết IP trước khi hết CPU/RAM?",
+      "criteria": [
+        "Giải thích cơ chế **AWS VPC CNI** (mỗi Pod nhận 1 IP thật từ VPC Subnet).",
+        "Giải thích giới hạn số ENI/IP theo từng EC2 Instance Type (`t3.small` tối đa 11 Pods)."
+      ],
+      "hint1": "Mặc định EKS dùng **AWS VPC CNI** — mỗi Pod ăn 1 địa chỉ IP trong VPC Subnet!",
+      "hint2": "EC2 `t3.small` chỉ hỗ trợ tối đa 3 ENI × 4 IP/ENI → trừ IP của Node chỉ chạy được tối đa **11 Pods/node**!",
+      "solutionMd": "**Nguyên nhân:**\n1. **Giới hạn IP theo Instance Type:** AWS VPC CNI cấp phát IP thật từ VPC Subnet cho mỗi Pod. Một máy `t3.small` chỉ gắn được tối đa 3 ENI, mỗi ENI tối đa 4 IPv4 → chỉ chạy được khoảng **11 Pods/node** (dù CPU/RAM vẫn còn trống 50%!).\n2. (Khả năng thứ 2) Subnet của VPC đã cạn kiệt IP trống.\n\n**Cách khắc phục:**\n- Nâng cấp Node sang `t3.medium` (tối đa 17 Pods) hoặc `t3.large` / `m5.large` (tối đa 29–35 Pods).\n- Hoặc bật tính năng **Prefix Delegation** (`ENABLE_PREFIX_DELEGATION=true`) trên `aws-node` (VPC CNI) để gán cả dải `/28` (16 IP) vào ENI, nâng giới hạn lên 110 Pods cho cả node nhỏ.",
+      "explanationMd": "Đây là điểm đặc thù cực kỳ quan trọng của **Amazon EKS + AWS VPC CNI** mà người dùng Minikube thường không gặp phải.",
+      "verifyMd": "`kubectl describe node <node>` kiểm tra mục `Allocatable: pods:` tăng lên hoặc `AvailableIpAddressCount` trong Subnet đủ lớn.",
+      "pitfallsMd": "Quy hoạch VPC Subnet quá nhỏ (ví dụ `/26` = 59 IP) cho cụm EKS nhiều Pod khiến cả Subnet cạn IP.",
+      "alternativeMd": "Dùng **Cluster Autoscaler** hoặc **Karpenter** để tự động thêm Node khi Pod `Pending`.",
+      "extensionMd": "Tra cứu file `eni-max-pods.txt` chính thức của AWS để biết giới hạn Pod của từng loại EC2.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Ngày 48 (Project cuối M12): Helm + Jenkinsfile + Script Cleanup hoàn chỉnh cho EKS",
+      "promptMd": "Tổng hợp toàn bộ Module 12: viết 1 `Jenkinsfile` triển khai ứng dụng bằng **Helm** (`helm upgrade --install --atomic`) lên Amazon EKS: (1) Checkout Git, (2) Build & Push Docker image lên ECR với tag `${GIT_COMMIT_SHORT}-${BUILD_NUMBER}`, (3) Cập nhật kubeconfig EKS, (4) Chạy `helm upgrade --install my-app ./helm/my-app --namespace prod --create-namespace --set image.tag=$TAG --atomic --timeout 5m`, (5) Lưu ý có stage `post` thông báo kết quả.",
+      "criteria": [
+        "Đủ 4 stages + `post` block trong Declarative `Jenkinsfile`.",
+        "Dùng `helm upgrade --install --atomic` và tag động không dùng `:latest`."
+      ],
+      "hint1": "Lấy `GIT_COMMIT_SHORT` bằng `sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()`.",
+      "hint2": "Đảm bảo `aws ecr get-login-password` trước `docker push`.",
+      "solutionMd": "```groovy\npipeline {\n  agent any\n  environment {\n    AWS_REGION  = 'ap-southeast-1'\n    EKS_CLUSTER = 'm12-eks'\n    ECR_REG     = '123456789012.dkr.ecr.ap-southeast-1.amazonaws.com'\n    ECR_REPO    = \"${ECR_REG}/my-app\"\n  }\n  stages {\n    stage('Prepare Tag') {\n      steps {\n        script {\n          def sha = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()\n          env.APP_TAG = \"${sha}-${BUILD_NUMBER}\"\n        }\n      }\n    }\n    stage('Build & Push ECR') {\n      steps {\n        sh '''\n          aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $ECR_REG\n          docker build -t $ECR_REPO:$APP_TAG .\n          docker push $ECR_REPO:$APP_TAG\n        '''\n      }\n    }\n    stage('Deploy to EKS via Helm') {\n      steps {\n        sh '''\n          aws eks update-kubeconfig --region $AWS_REGION --name $EKS_CLUSTER\n          helm upgrade --install my-app ./helm/my-app \\\n            --namespace prod --create-namespace \\\n            --set image.repository=$ECR_REPO \\\n            --set image.tag=$APP_TAG \\\n            --atomic --timeout 5m\n          kubectl rollout status deployment/my-app -n prod --timeout=120s\n        '''\n      }\n    }\n  }\n  post {\n    success { echo \"Deploy $ECR_REPO:$APP_TAG to EKS thanh cong!\" }\n    failure { echo \"Deploy that bai — Helm --atomic da tu dong rollback!\" }\n  }\n}\n```",
+      "explanationMd": "Kết hợp Git SHA + Build Number, ECR, `aws eks update-kubeconfig` và `helm upgrade --install --atomic` là chuẩn công nghiệp cho pipeline CD lên Amazon EKS.",
+      "verifyMd": "Kiểm tra cú pháp Groovy Pipeline hợp lệ; trên Jenkins + EKS thật sẽ tự động rollout và rollback nếu Pod không Ready trong 5 phút.",
+      "pitfallsMd": "Quên cài `awscli`, `kubectl`, `helm` trên Jenkins Agent (hoặc quên gắn IAM Role/Credentials có quyền ECR + EKS).",
+      "alternativeMd": "Thay vì Jenkins tự chạy `helm upgrade` (Push-based), Jenkins chỉ cập nhật `image.tag` vào Git repo cấu hình và để **ArgoCD** tự đồng bộ lên EKS (GitOps Pull-based).",
+      "extensionMd": "Thêm bước `helm lint ./helm/my-app` và `kubeconform` ở stage trước khi build Docker.",
+      "isSupplement": false,
+      "isVerified": false
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao trong Amazon EKS, ta không nên dùng chung 1 IAM Role thật mạnh của EC2 Worker Node cho tất cả các Pod, mà phải dùng **IRSA (IAM Roles for Service Accounts)**?",
+      "suggestedAnswerMd": "Nếu gắn quyền S3/DynamoDB/SecretsManager vào EC2 Worker Node Role, **mọi Pod** chạy trên Node đó (kể cả Pod bên thứ 3 hoặc Pod frontend bị hack) đều có thể gọi AWS API lấy dữ liệu nhạy cảm qua IMDS. IRSA tách quyền tới cấp **từng ServiceAccount của từng Pod** đúng chuẩn Least Privilege."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "So sánh Push-based CD (Jenkins chạy `kubectl apply` / `helm upgrade` trực tiếp lên EKS) và Pull-based GitOps (ArgoCD trong EKS tự kéo từ Git): ưu/nhược điểm là gì?",
+      "suggestedAnswerMd": "**Push-based (Jenkins):** dễ thiết lập, quen thuộc, nhưng phải cấp quyền/credentials của EKS Cluster cho Jenkins bên ngoài. **Pull-based (ArgoCD):** không cần mở API Server ra ngoài hay cấp kubeconfig cho CI; cluster tự đối chiếu trạng thái thực tế với Git (chống configuration drift tốt hơn)."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Vì sao nguyên tắc FinOps với Amazon EKS luôn nhấn mạnh quy trình dọn tài nguyên theo đúng thứ tự (`kubectl delete svc/ingress/pvc` trước `eksctl delete cluster`)?",
+      "suggestedAnswerMd": "Vì các tài nguyên AWS do Kubernetes Controller tạo động (ALB/NLB, EBS, ENI) không tự xóa nếu bạn xóa thẳng CloudFormation stack hoặc gây kẹt VPC deletion — dẫn đến chi phí ẩn tiếp tục chạy dù bạn tưởng đã xóa cluster."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Chi phí cố định cho **EKS Control Plane** của mỗi cụm Amazon EKS (chưa tính Worker Nodes) là khoảng bao nhiêu?",
+      "payload": {
+        "options": [
+          "Miễn phí trong AWS Free Tier",
+          "$0.10/giờ (~$73/tháng)",
+          "$1.00/giờ (~$730/tháng)",
+          "$0.01/giờ (~$7.3/tháng)"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "AWS tính $0.10/giờ cho mỗi EKS Control Plane (ECS Control Plane thì miễn phí).",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Dịch vụ AWS nào cho phép chạy container trên ECS hoặc EKS theo mô hình **Serverless** mà không cần bạn tự quản trị hay vá lỗi EC2 Worker Nodes?",
+      "payload": {
+        "options": ["AWS ECR", "AWS Fargate", "AWS Direct Connect", "AWS EBS"],
+        "correctIndex": 1
+      },
+      "explanationMd": "AWS Fargate cấp phát compute vừa đúng với yêu cầu CPU/RAM của từng Pod/Task.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Lệnh AWS CLI nào dùng để tự động cấu hình `~/.kube/config` giúp `kubectl` kết nối tới một cụm Amazon EKS?",
+      "payload": {
+        "options": [
+          "aws eks get-kubeconfig --name <cluster>",
+          "aws eks update-kubeconfig --region <region> --name <cluster>",
+          "kubectl eks connect <cluster>",
+          "aws ec2 configure-eks <cluster>"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`aws eks update-kubeconfig` ghi thông tin endpoint, CA và lệnh lấy token IAM vào `~/.kube/config`.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Mọi IAM User trong cùng tài khoản AWS mặc định đều có quyền `cluster-admin` trên mọi cụm Amazon EKS trong tài khoản đó.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Chỉ IAM User/Role đã tạo cluster mới có quyền admin mặc định; các IAM User/Role khác phải được cấp qua **EKS Access Entries** hoặc `aws-auth` ConfigMap.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Công nghệ nào trên Amazon EKS cho phép cấp quyền AWS IAM (vd: đọc 1 S3 bucket) cho **riêng một Kubernetes ServiceAccount** thay vì cấp cho toàn bộ EC2 Worker Node?",
+      "payload": {
+        "options": ["NodePort", "IRSA (IAM Roles for Service Accounts)", "ConfigMap", "Headless Service"],
+        "correctIndex": 1
+      },
+      "explanationMd": "IRSA dùng OIDC Provider + `AssumeRoleWithWebIdentity` để gán IAM Role tới cấp từng Pod/ServiceAccount.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Tại sao Worker Node trong EKS có thể pull image từ Private AWS ECR (cùng account) mà không cần `imagePullSecrets`?",
+      "payload": {
+        "options": [
+          "Vì ECR là public registry",
+          "Vì IAM Role của EC2 Worker Node có gắn policy `AmazonEC2ContainerRegistryReadOnly` và `kubelet` tự xác thực",
+          "Vì EKS bỏ qua bước xác thực Registry",
+          "Vì Kubernetes tự sao chép `~/.docker/config.json` của bạn"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Node IAM Role với `AmazonEC2ContainerRegistryReadOnly` cho phép `kubelet` lấy token ECR tự động.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Bạn chạy `eksctl delete cluster` nhưng CloudFormation báo lỗi không xóa được Subnet vì còn dependency. Nguyên nhân thường gặp nhất là gì?",
+      "payload": {
+        "options": [
+          "Chưa tắt `metrics-server`",
+          "Bên trong cluster vẫn còn Service `type: LoadBalancer` hoặc `Ingress` giữ AWS ELB/ALB và ENI trong Subnet",
+          "Chưa xóa `~/.kube/config` trên máy cá nhân",
+          "EKS không hỗ trợ xóa bằng CLI"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Luôn xóa toàn bộ `Service` (`LoadBalancer`) và `Ingress` trước khi chạy `eksctl delete cluster`.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Trên EKS dùng `t3.small`, CPU và RAM của Node mới dùng ~35% nhưng Pod mới vẫn bị `Pending` báo `Too many pods`. Nguyên nhân đặc thù của AWS EKS là gì?",
+      "payload": {
+        "options": [
+          "AWS giới hạn mỗi cụm chỉ chạy 10 Pods",
+          "AWS VPC CNI gán 1 IP VPC thật cho mỗi Pod, và `t3.small` bị giới hạn số lượng ENI/IP (tối đa ~11 Pods/node)",
+          "Kubernetes không hỗ trợ `t3.small`",
+          "Thiếu StorageClass"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Mỗi EC2 instance type có giới hạn ENI và IPv4/ENI; cần chọn instance lớn hơn hoặc bật VPC CNI Prefix Delegation.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Công cụ CLI chính thức được AWS và Weaveworks phát triển giúp tạo và quản lý cụm Amazon EKS nhanh chóng bằng 1 lệnh hoặc file `ClusterConfig` là `______`.",
+      "payload": {
+        "acceptedAnswers": ["eksctl"]
+      },
+      "explanationMd": "`eksctl` tự động dựng VPC, IAM Roles, EKS Control Plane và Managed Node Groups qua CloudFormation.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những thành phần nào phát sinh chi phí khi chạy cụm Amazon EKS tiêu chuẩn với Managed Node Group ở Private Subnet?",
+      "payload": {
+        "options": [
+          "EKS Control Plane ($0.10/giờ)",
+          "EC2 Worker Nodes + EBS Volumes",
+          "NAT Gateway (để Private Node kéo image/gọi API ra ngoài)",
+          "Kubernetes Namespace"
+        ],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "Namespace là đối tượng logic miễn phí trong K8s; 3 thành phần đầu đều là tài nguyên AWS tính phí.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi dùng `envsubst` trong Jenkins CD để chỉ thay thế biến `${IMAGE_TAG}` trong `deployment.yaml` mà giữ nguyên các biến `$` khác, lệnh nào đúng?",
+      "payload": {
+        "options": [
+          "envsubst \"$IMAGE_TAG\" < deployment.yaml",
+          "envsubst '$IMAGE_TAG' < deployment.yaml | kubectl apply -f -",
+          "envsubst --only=IMAGE_TAG deployment.yaml",
+          "sed -i IMAGE_TAG deployment.yaml"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Bọc `'$IMAGE_TAG'` trong dấu nháy đơn để Bash không mở rộng trước khi truyền tên biến cho `envsubst`.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "So với **Amazon ECS**, điểm mạnh lớn nhất khiến nhiều doanh nghiệp chọn **Amazon EKS** là gì?",
+      "payload": {
+        "options": [
+          "EKS miễn phí Control Plane",
+          "EKS dùng chuẩn Kubernetes API thuần, tránh Vendor Lock-in và tận dụng toàn bộ hệ sinh thái Helm/Operators",
+          "EKS không cần dùng VPC",
+          "EKS tự động viết code Java"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "EKS mang lại tính di động đa đám mây (multi-cloud/hybrid) và hệ sinh thái Kubernetes phong phú.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự các bước trong quy trình dọn dẹp cụm Amazon EKS sau khi thực hành xong:",
+      "payload": {
+        "items": [
+          "Chạy `eksctl delete cluster --name ... --wait`",
+          "Xóa các Service `type: LoadBalancer` và `Ingress` bằng `kubectl delete`",
+          "Kiểm tra lại AWS Console (EC2, ELB, NAT Gateway, EBS) đảm bảo không còn tài nguyên mồ côi",
+          "Xóa các PVC nếu StorageClass không dùng `Retain` hoặc cần giải phóng EBS"
+        ],
+        "correctOrder": [
+          "Xóa các Service `type: LoadBalancer` và `Ingress` bằng `kubectl delete`",
+          "Xóa các PVC nếu StorageClass không dùng `Retain` hoặc cần giải phóng EBS",
+          "Chạy `eksctl delete cluster --name ... --wait`",
+          "Kiểm tra lại AWS Console (EC2, ELB, NAT Gateway, EBS) đảm bảo không còn tài nguyên mồ côi"
+        ]
+      },
+      "explanationMd": "Xóa tài nguyên K8s tạo ra LB/EBS trước → Xóa EKS cluster → Kiểm tra lại Console tránh phí ẩn.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi dịch vụ/khái niệm AWS Container với mô tả đúng:",
+      "payload": {
+        "pairs": {
+          "Amazon ECS": "Container orchestrator riêng của AWS (không phải K8s)",
+          "AWS Fargate": "Chạy container serverless không cần quản trị EC2",
+          "Amazon EKS": "Dịch vụ Managed Kubernetes Control Plane trên AWS",
+          "IRSA": "Gán AWS IAM Role trực tiếp cho Kubernetes ServiceAccount"
+        }
+      },
+      "explanationMd": "4 khái niệm cốt lõi khi chạy container trên AWS.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Để bật khả năng sử dụng **IRSA** trên một cụm EKS tạo bằng `eksctl`, tham số nào cần thiết trong `ClusterConfig`?",
+      "payload": {
+        "options": [
+          "iam.withOIDC: true",
+          "vpc.nat.disable: true",
+          "fargate.enabled: true",
+          "rbac.disable: true"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`iam.withOIDC: true` liên kết IAM OIDC Identity Provider với cụm EKS để Pod có thể assume IAM Role.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Lệnh cập nhật `~/.kube/config` để `kubectl` trỏ tới Amazon EKS?",
+      "backMd": "`aws eks update-kubeconfig --region <region> --name <cluster-name>`"
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Chi phí cố định của EKS Control Plane là bao nhiêu?",
+      "backMd": "**$0.10/giờ (~$73/tháng)** (không nằm trong AWS Free Tier), chưa tính EC2 Worker Nodes, NAT Gateway, ELB."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "IRSA trên EKS là gì và giải quyết vấn đề gì?",
+      "backMd": "**IAM Roles for Service Accounts**: cấp quyền AWS IAM tới từng Pod/ServiceAccount (qua OIDC) thay vì cấp chung cho toàn bộ EC2 Worker Node."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Tại sao phải xóa Service `LoadBalancer` và `Ingress` trước `eksctl delete cluster`?",
+      "backMd": "Để K8s xóa AWS ELB/ALB và giải phóng ENI trước; nếu không CloudFormation sẽ bị lỗi kẹt khi xóa Subnet/VPC."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Policy IAM nào cho phép EKS Worker Node tự pull image từ ECR (cùng account)?",
+      "backMd": "`AmazonEC2ContainerRegistryReadOnly` (gắn trên Node Group IAM Role)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "So sánh Amazon ECS, AWS Fargate và Amazon EKS. Khi nào bạn chọn EKS?",
+      "answerMd": "**ECS** là orchestrator riêng của AWS (đơn giản, Control Plane miễn phí). **Fargate** là compute serverless chạy được với cả ECS/EKS để không phải quản trị EC2. **EKS** là Managed Kubernetes chuẩn upstream. Chọn **EKS** khi team cần chuẩn Kubernetes (tránh vendor lock-in), sử dụng hệ sinh thái Helm/Operators/Istio/ArgoCD phong phú, hoặc cần chuẩn hóa quy trình chạy nhiều microservices phức tạp."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Cách cấp quyền cho một Pod trên EKS truy cập vào S3 hoặc DynamoDB theo chuẩn bảo mật cao nhất?",
+      "answerMd": "Sử dụng **IRSA (IAM Roles for Service Accounts)** hoặc **EKS Pod Identity**: tạo IAM Role chỉ có quyền đọc/ghi đúng bucket S3 đó, liên kết với một Kubernetes `ServiceAccount` cụ thể (qua OIDC Provider), và khai báo `serviceAccountName` đó trong Pod/Deployment. Không gắn quyền S3 lên Node IAM Role và không lưu Access Key tĩnh vào Secret."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Mô tả luồng Jenkins CI/CD tự động triển khai phiên bản mới lên Amazon EKS.",
+      "answerMd": "1. Jenkins checkout code, chạy unit test, build Docker image với tag immutable (`$GIT_SHA-$BUILD_NUMBER`).\n2. Jenkins login ECR (`aws ecr get-login-password`) và push image lên ECR.\n3. Jenkins chạy `aws eks update-kubeconfig` (dùng IAM Role có EKS Access Entry chỉ trong namespace đích).\n4. Chạy `helm upgrade --install --atomic` (hoặc `envsubst` + `kubectl apply`) và kiểm tra `kubectl rollout status`."
+    }
+  ],
+  "resources": [
+    {
+      "title": "11 - K8s on AWS Handout (ECS, Fargate, ECR, EKS)",
+      "sourcePath": "NEW handouts + checklists/11 - K8s on AWS Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "11 - K8s on AWS Checklist",
+      "sourcePath": "NEW handouts + checklists/11 - K8s on AWS Checklist.pdf",
+      "resourceType": "checklist"
+    },
+    {
+      "title": "DevOps_Introduction_Gradle_Jenkins.pdf (Slides 54–55)",
+      "sourcePath": "Lesson 9. Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf",
+      "resourceType": "slides"
+    }
+  ]
+}

@@ -1,0 +1,580 @@
+{
+  "dayNumber": 29,
+  "moduleCode": "M08",
+  "title": "Dockerfile, Image Layers & Caching, CMD vs ENTRYPOINT & Multi-stage Builds",
+  "type": "learn",
+  "week": 5,
+  "durationMinutes": 270,
+  "objectives": [
+    "Viết được `Dockerfile` chuẩn với các chỉ thị cốt lõi: `FROM`, `WORKDIR`, `COPY` vs `ADD`, `RUN`, `ENV`, `ARG`, `EXPOSE`, `USER`, `CMD`, `ENTRYPOINT`, `HEALTHCHECK`.",
+    "Hiểu kiến trúc phân lớp (Layered Architecture), cơ chế Build Cache và cách sắp xếp thứ tự lệnh trong `Dockerfile` + file `.dockerignore` để build siêu nhanh.",
+    "Phân biệt chính xác `CMD` vs `ENTRYPOINT` (Exec form vs Shell form) và áp dụng **Multi-stage Builds** + Security Best Practices (`non-root user`, minimal `alpine`/`distroless` image, không lộ secret)."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 27-28: hiểu Image vs Container, Docker CLI và Namespaces/cgroups."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Kiến trúc Layered Image & Build Cache\nMỗi chỉ thị trong `Dockerfile` (`FROM`, `RUN`, `COPY`) tạo ra một **layer chỉ đọc (read-only)** xếp chồng lên nhau.\n\n```mermaid\nflowchart TB\n    L1[\"Layer 1: FROM python:3.11-alpine (Base OS + Python)\"] --> L2[\"Layer 2: COPY requirements.txt . + RUN pip install (Cache!)\"]\n    L2 --> L3[\"Layer 3: COPY . . (Chỉ rebuild từ đây khi code đổi)\"]\n    L3 --> L4[\"Layer 4 (Container R/W): Khi chạy docker run\"]\n```\n\n- **Quy tắc vàng Build Cache:** Đặt những thứ **ít thay đổi** lên trên (`FROM`, cài OS packages, `COPY package.json`/`requirements.txt` → `RUN install`), và đặt `COPY . .` (code thay đổi liên tục) xuống **dưới cùng**.\n- **`.dockerignore`:** Loại bỏ `.git/`, `node_modules/`, `.venv/`, `*.log`, `.env` khỏi **Build Context** gửi tới Docker Daemon để tăng tốc build và tránh lộ mật khẩu!\n\n---\n\n## 2. Các chỉ thị Dockerfile quan trọng\n| Chỉ thị | Chức năng | Lưu ý thực tế |\n| --- | --- | --- |\n| `FROM` | Chọn base image | Luôn ghim tag phiên bản (VD `node:20-alpine`, tránh `latest`) |\n| `WORKDIR /app` | Đặt thư mục làm việc | Tự tạo thư mục nếu chưa có, tránh dùng `RUN cd ...` |\n| `COPY` vs `ADD` | Copy file vào image | Luôn ưu tiên `COPY`; `ADD` chỉ dùng khi muốn tự giải nén `.tar` |\n| `RUN` | Chạy lệnh lúc **build image** | Gộp nhiều lệnh bằng `&&` và xóa cache `rm -rf /var/lib/apt/lists/*` |\n| `ARG` vs `ENV` | Biến lúc build vs lúc chạy | `ARG` chỉ tồn tại khi `docker build`; `ENV` tồn tại cả khi `docker run` |\n| `EXPOSE 8080` | Khai báo tài liệu cổng app dùng | Không tự map cổng ra host (vẫn cần `-p 8080:8080`) |\n| `USER appuser` | Chạy container bằng user không có quyền root | Bắt buộc cho Security Best Practices |\n| `HEALTHCHECK` | Kiểm tra sức khỏe container định kỳ | VD `HEALTHCHECK CMD curl -f http://localhost:8080/health \\|\\| exit 1` |\n\n---\n\n## 3. `CMD` vs `ENTRYPOINT` (Mumshad slides 55-68)\n- **Exec form (Khuyên dùng):** `CMD [\"nginx\", \"-g\", \"daemon off;\"]` — chạy trực tiếp tiến trình làm PID 1 (nhận được `SIGTERM` khi `docker stop`).\n- **Shell form:** `CMD nginx -g 'daemon off;'` — chạy qua `/bin/sh -c`, khiến `/bin/sh` thành PID 1 và có thể không truyền `SIGTERM` xuống app.\n- **`CMD` vs `ENTRYPOINT`:**\n  - `CMD` định nghĩa lệnh/tham số mặc định và **dễ dàng bị ghi đè** khi truyền tham số cuối `docker run myimg <cmd_moi>`.\n  - `ENTRYPOINT` cố định file thực thi chính; tham số truyền thêm ở `docker run` được **nối vào sau** `ENTRYPOINT`. Kết hợp phổ biến:\n    ```dockerfile\n    ENTRYPOINT [\"sleep\"]\n    CMD [\"5\"]\n    ```\n    (`docker run myimg` → chạy `sleep 5`; `docker run myimg 10` → chạy `sleep 10`).\n\n---\n\n## 4. Multi-stage Builds & Security Best Practices\nKhi build ứng dụng Java (Maven/JDK), Go hoặc React (Node + Webpack), công cụ build rất nặng (hàng trăm MB), nhưng lúc chạy chỉ cần file `.jar`, binary hoặc file tĩnh HTML/JS.\n**Multi-stage Build** dùng nhiều `FROM ... AS builder` rồi ở stage cuối cùng (`FROM nginx:alpine` hoặc `eclipse-temurin:17-jre-alpine`) chỉ `COPY --from=builder` đúng artifact đầu ra → giảm kích thước image từ **800MB xuống 20–150MB** và giảm bề mặt tấn công (giảm CVE).",
+  "walkthroughMd": "## Walkthrough: Tối ưu Dockerfile từ Image nặng 1GB xuống Multi-stage nhẹ & bảo mật\n\n### Bước 1: Tạo ứng dụng Python Flask/HTTP đơn giản và `.dockerignore`\n```bash\nmkdir -p ~/docker-day29 && cd ~/docker-day29\ncat <<'EOF' > .dockerignore\n.git\n.venv\n__pycache__\n*.log\n.env\nEOF\n\ncat <<'EOF' > app.py\nfrom http.server import HTTPServer, BaseHTTPRequestHandler\nimport os\n\nclass Handler(BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200)\n        self.end_headers()\n        msg = f\"Hello from {os.environ.get('APP_ENV', 'dev')}!\\n\"\n        self.wfile.write(msg.encode())\n\nHTTPServer((\"0.0.0.0\", 8000), Handler).serve_forever()\nEOF\n```\n\n### Bước 2: Viết Dockerfile có `USER` non-root và `HEALTHCHECK`\n```dockerfile\nFROM python:3.11-alpine\nWORKDIR /app\nRUN adduser -D -H appuser\nCOPY app.py .\nUSER appuser\nEXPOSE 8000\nENV APP_ENV=production\nCMD [\"python\", \"app.py\"]\n```\n\n### Bước 3: Build, kiểm tra kích thước & user đang chạy\n```bash\ndocker build -t py-demo:v1 .\ndocker images py-demo:v1\ndocker run -d --name py-test -p 8097:8000 py-demo:v1\ndocker exec py-test whoami\ncurl -s http://localhost:8097\ndocker rm -f py-test\n```",
+  "summaryMd": "## Tóm tắt Ngày 29\n- **Layers & Cache:** Sắp xếp `FROM` → cài dependencies → `COPY` code sau cùng; luôn tạo `.dockerignore`.\n- **Exec Form:** Viết `CMD [\"...\"]` và `ENTRYPOINT [\"...\"]` dạng mảng JSON để app là PID 1 nhận `SIGTERM`.\n- **Multi-stage Builds:** Tách stage `builder` (chứa SDK/compiler) và stage `runtime` (chỉ chứa artifact + JRE/Nginx/Alpine) để giảm dung lượng và lỗ hổng bảo mật.\n- **Security:** Ghim version tag, chạy bằng `USER` non-root, không lưu secret trong layer (`ARG`/`ENV` chứa secret vẫn bị lộ qua `docker history`), kiểm tra bằng `hadolint` / `docker scan`.",
+  "nextDayNoteMd": "Ngày mai (Ngày 30) chúng ta sẽ học **Docker Networking** (Bridge, Host, None, User-defined Embedded DNS), **Docker Volumes** lưu dữ liệu bền vững và **Docker Compose** cho hệ thống Multi-Container.",
+  "lab": {
+    "title": "Lab Chính: Multi-stage Build cho ứng dụng Go/Static & Tối ưu Image Cache",
+    "requirementsMd": "- Docker Engine đã cài đặt.",
+    "problemMd": "1. Tạo thư mục `lab29-multistage` và file `main.go` (một web server Go tối giản lắng nghe cổng `8080` trả về `\"Multi-stage Go App OK\"`).\n2. Tạo `Dockerfile.single` (chỉ 1 stage từ `golang:1.22-alpine`) và `Dockerfile` (2 stages: `builder` là `golang:1.22-alpine`, stage chạy là `alpine:3.20` với `USER appuser`).\n3. Build cả 2 image (`go-app:single` và `go-app:multi`), so sánh kích thước qua `docker images go-app`.\n4. Chạy `go-app:multi` và kiểm chứng `curl http://localhost:8098` + `docker exec ... whoami`.",
+    "solutionMd": "```bash\nmkdir -p lab29-multistage && cd lab29-multistage\ncat <<'EOF' > main.go\npackage main\nimport (\n    \"fmt\"\n    \"net/http\"\n)\nfunc main() {\n    http.HandleFunc(\"/\", func(w http.ResponseWriter, r *http.Request) {\n        fmt.Fprintln(w, \"Multi-stage Go App OK\")\n    })\n    http.ListenAndServe(\":8080\", nil)\n}\nEOF\n\ncat <<'EOF' > Dockerfile.single\nFROM golang:1.22-alpine\nWORKDIR /app\nCOPY main.go .\nRUN go build -o server main.go\nCMD [\"./server\"]\nEOF\n\ncat <<'EOF' > Dockerfile\nFROM golang:1.22-alpine AS builder\nWORKDIR /src\nCOPY main.go .\nRUN CGO_ENABLED=0 GOOS=linux go build -o /out/server main.go\n\nFROM alpine:3.20\nRUN adduser -D -H appuser\nWORKDIR /app\nCOPY --from=builder /out/server ./server\nUSER appuser\nEXPOSE 8080\nCMD [\"./server\"]\nEOF\n\ndocker build -f Dockerfile.single -t go-app:single .\ndocker build -t go-app:multi .\ndocker images go-app\ndocker run -d --name go-test -p 8098:8080 go-app:multi\ndocker exec go-test whoami\ncurl -s http://localhost:8098\ndocker rm -f go-test && docker rmi go-app:single go-app:multi\n```",
+    "isVerified": false,
+    "objectiveMd": "Xây dựng một `Dockerfile` Multi-stage hoàn chỉnh: Stage 1 (`golang:1.22-alpine` hoặc `node:20-alpine`) biên dịch ứng dụng, Stage 2 (`alpine:3.20`) chỉ copy file kết quả, chạy dưới user non-root và so sánh kích thước image trước/sau Multi-stage.",
+    "verifyMd": "- `go-app:multi` nhỏ hơn `go-app:single` nhiều lần (từ ~250MB+ xuống ~15-20MB).\n- `docker exec ... whoami` trả về `appuser` (không phải `root`).\n- `curl http://localhost:8098` trả về `Multi-stage Go App OK`."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Viết Dockerfile đóng gói trang Web tĩnh Nginx + .dockerignore",
+      "promptMd": "Tạo thư mục chứa `index.html`, file rác `secret.env`, thư mục `.git/` giả lập. Viết `.dockerignore` loại trừ `*.env` và `.git/`, rồi viết `Dockerfile` dùng `nginx:alpine` copy `index.html` vào `/usr/share/nginx/html/index.html`. Build và kiểm chứng `secret.env` không lọt vào image.",
+      "hint1": "Kiểm tra file trong container bằng `docker exec <name> ls -la /usr/share/nginx/html/`.",
+      "hint2": "Dọn image & container sau khi xong.",
+      "solutionMd": "```dockerfile\n# .dockerignore\n.git/\n*.env\n```\n```dockerfile\n# Dockerfile\nFROM nginx:1.27-alpine\nCOPY . /usr/share/nginx/html/\nEXPOSE 80\n```\n```bash\ndocker build -t web-ex1:v1 .\ndocker run -d --name ex1-c -p 8099:80 web-ex1:v1\ndocker exec ex1-c ls -la /usr/share/nginx/html/\ndocker rm -f ex1-c && docker rmi web-ex1:v1\n```",
+      "explanationMd": "`.dockerignore` chặn file nhạy cảm và thư mục nặng ngay từ lúc gửi Build Context lên Docker Daemon.",
+      "alternativeMd": "Chỉ định đích danh `COPY index.html /usr/share/nginx/html/index.html`.",
+      "extensionMd": "Thêm `rm -f Dockerfile .dockerignore` hoặc loại trừ cả `Dockerfile` trong `.dockerignore`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Có `.dockerignore`.",
+        "Dùng `COPY . /usr/share/nginx/html/` nhưng `secret.env` không có trong container."
+      ],
+      "verifyMd": "`ls -la /usr/share/nginx/html/` không có `secret.env` và `.git`.",
+      "pitfallsMd": "Quên `.dockerignore` khi viết `COPY . .` làm lộ file `.env` hoặc `.git/` chứa mật khẩu/lịch sử vào Image."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Kết hợp ENTRYPOINT và CMD linh hoạt (Sleep Example - Mumshad)",
+      "promptMd": "Dựa theo ví dụ kinh điển của Mumshad trong Lesson 6: viết `Dockerfile` từ `alpine:3.20` dùng `ENTRYPOINT [\"sleep\"]` và `CMD [\"2\"]`. Build image tên `sleeper:v1`, chạy thử không truyền tham số (ngủ 2 giây) và chạy thử truyền tham số `4` (`docker run --rm sleeper:v1 4`), rồi thử ghi đè hoàn toàn ENTRYPOINT bằng `--entrypoint`.",
+      "hint1": "Khi dùng Exec form cho cả `ENTRYPOINT` và `CMD`, `CMD` trở thành tham số mặc định cho `ENTRYPOINT`.",
+      "hint2": "Ghi đè `ENTRYPOINT` bằng `docker run --rm --entrypoint echo sleeper:v1 hello`.",
+      "solutionMd": "```dockerfile\nFROM alpine:3.20\nENTRYPOINT [\"sleep\"]\nCMD [\"2\"]\n```\n```bash\ndocker build -t sleeper:v1 .\ndocker run --rm sleeper:v1        # Ngủ 2 giây\ndocker run --rm sleeper:v1 4      # Ngủ 4 giây (ghi đè CMD)\ndocker run --rm --entrypoint echo sleeper:v1 \"Override ENTRYPOINT OK\"\ndocker rmi sleeper:v1\n```",
+      "explanationMd": "Mẫu `ENTRYPOINT` + `CMD` rất hữu ích khi biến Docker image thành một CLI tool: cố định lệnh thực thi nhưng cho phép người dùng truyền cờ mặc định hoặc cờ tùy chọn.",
+      "alternativeMd": "Dùng một script `docker-entrypoint.sh` làm `ENTRYPOINT` rồi gọi `exec \"$@\"` ở dòng cuối.",
+      "extensionMd": "Viết `docker-entrypoint.sh` chạy bước khởi tạo rồi nhường PID 1 cho `CMD` bằng `exec \"$@\"`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng đúng Exec form `ENTRYPOINT [\"sleep\"]` và `CMD [\"2\"]`.",
+        "Test cả 3 cách gọi `docker run`."
+      ],
+      "verifyMd": "Lần 1 mất ~2s, lần 2 mất ~4s, lần 3 in `Override ENTRYPOINT OK` ngay lập tức.",
+      "pitfallsMd": "Dùng Shell form (`ENTRYPOINT sleep`) thay vì Exec form (`ENTRYPOINT [\"sleep\"]`) khiến `CMD` không được nối thêm làm tham số!"
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Phân biệt ARG (Build-time) và ENV (Runtime)",
+      "promptMd": "Viết `Dockerfile` từ `alpine:3.20` khai báo `ARG APP_VERSION=1.0.0` và `ENV RUNNING_VERSION=$APP_VERSION`. Build thử với `--build-arg APP_VERSION=2.5.0` thành image `ver-demo:v1`, kiểm tra biến môi trường lúc chạy container và giải thích điều gì xảy ra nếu không gán `ARG` sang `ENV`.",
+      "hint1": "`ARG` biến mất sau khi build xong image; chỉ `ENV` tồn tại khi container chạy.",
+      "hint2": "Gán `ENV RUNNING_VERSION=$APP_VERSION` giúp truyền giá trị lúc build vào runtime.",
+      "solutionMd": "```dockerfile\nFROM alpine:3.20\nARG APP_VERSION=1.0.0\nENV RUNNING_VERSION=$APP_VERSION\nCMD [\"sh\", \"-c\", \"echo APP_VERSION=$APP_VERSION RUNNING_VERSION=$RUNNING_VERSION\"]\n```\n```bash\ndocker build --build-arg APP_VERSION=2.5.0 -t ver-demo:v1 .\ndocker run --rm ver-demo:v1\ndocker rmi ver-demo:v1\n```",
+      "explanationMd": "Khi chạy container, `$APP_VERSION` rỗng (chỉ dùng lúc build), còn `$RUNNING_VERSION` giữ được giá trị `2.5.0` nhờ `ENV`.",
+      "alternativeMd": "Dùng BuildKit secret mount (`RUN --mount=type=secret,...`) khi cần mật khẩu lúc build mà không lưu vào layer.",
+      "extensionMd": "Chạy `docker history --no-trunc ver-demo:v1` để thấy `ARG` vẫn hiện dấu vết trong lịch sử layer.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `ARG` và `ENV`.",
+        "Build với `--build-arg`.",
+        "Kiểm tra `printenv` khi `docker run`."
+      ],
+      "verifyMd": "Output in `APP_VERSION= RUNNING_VERSION=2.5.0`.",
+      "pitfallsMd": "Truyền mật khẩu nhạy cảm qua `--build-arg DB_PASS=...` (mọi `ARG` và `ENV` đều bị lưu rõ trong `docker history`!)."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Tối ưu thứ tự Layer để tận dụng Build Cache cho Python/Node.js",
+      "promptMd": "Cho một `Dockerfile` viết kém hiệu quả:\n```dockerfile\nFROM python:3.11-slim\nWORKDIR /app\nCOPY . .\nRUN pip install --no-cache-dir -r requirements.txt\nCMD [\"python\", \"app.py\"]\n```\nMỗi lần bạn sửa 1 dòng trong `app.py`, Docker lại chạy lại `pip install` từ đầu mất vài phút! Hãy viết lại `Dockerfile` tối ưu cache và giải thích cơ chế.",
+      "hint1": "Docker vô hiệu hóa cache từ layer bị thay đổi trở xuống dưới.",
+      "hint2": "File `requirements.txt` ít thay đổi hơn nhiều so với mã nguồn `app.py`.",
+      "solutionMd": "```dockerfile\nFROM python:3.11-slim\nWORKDIR /app\n\n# 1. Copy riêng file dependencies và cài đặt trước (tận dụng cache)\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\n\n# 2. Copy mã nguồn sau cùng\nCOPY . .\n\nCMD [\"python\", \"app.py\"]\n```\n**Giải thích:** Khi bạn chỉ sửa `app.py` (không sửa `requirements.txt`), 2 bước `COPY requirements.txt` và `RUN pip install` khớp 100% cache cũ (`CACHED`), Docker chỉ chạy lại bước `COPY . .` mất chưa tới 0.1 giây.",
+      "explanationMd": "Sắp xếp các bước từ ít thay đổi → hay thay đổi là kỹ thuật tối ưu CI/CD build time quan trọng nhất với Docker.",
+      "alternativeMd": "Với Node.js làm tương tự: `COPY package*.json ./` → `RUN npm ci --only=production` → `COPY . .`.",
+      "extensionMd": "Thêm `USER` non-root vào `Dockerfile` trên.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "`COPY requirements.txt .` và `RUN pip install` nằm TRƯỚC `COPY . .`.",
+        "Thêm `--no-cache-dir` để giảm dung lượng image."
+      ],
+      "verifyMd": "Build lần 1 cài `pip`; sửa `app.py` rồi build lại lần 2 thấy dòng `CACHED ... pip install`.",
+      "pitfallsMd": "Gộp `COPY . .` lên trước `RUN pip install` hoặc quên `--no-cache-dir` làm phình image."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Gộp lệnh RUN và dọn cache apt để giảm kích thước Layer",
+      "promptMd": "Xem đoạn `Dockerfile` sau trên `ubuntu:22.04`:\n```dockerfile\nFROM ubuntu:22.04\nRUN apt-get update\nRUN apt-get install -y curl\nRUN rm -rf /var/lib/apt/lists/*\n```\nVì sao lệnh `rm -rf /var/lib/apt/lists/*` ở dòng thứ 3 KHÔNG làm giảm dung lượng tổng của Image? Hãy viết lại đúng trong 1 lệnh `RUN` duy nhất.",
+      "hint1": "Docker image dùng UnionFS: xóa file ở layer N+1 chỉ tạo marker che file đó đi chứ không xóa byte thật ở layer N.",
+      "hint2": "Gộp `apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*`.",
+      "solutionMd": "**Giải thích:** Mỗi lệnh `RUN` tạo một layer bất biến. Layer 1 (`apt-get update`) đã lưu hàng chục MB cache vào image. Lệnh `rm -rf` ở Layer 3 chỉ che đi chứ **không** thu hồi dung lượng đã ghi ở Layer 1; ngoài ra tách `apt-get update` riêng dễ dính cache cũ khi thêm gói mới sau này.\n\n**Viết lại chuẩn:**\n```dockerfile\nFROM ubuntu:22.04\nRUN apt-get update && \\\n    apt-get install -y --no-install-recommends curl && \\\n    rm -rf /var/lib/apt/lists/*\n```",
+      "explanationMd": "Gộp `update` + `install` + `rm -rf` trong 1 `RUN` vừa tránh lỗi cache `apt` cũ, vừa giảm 30–50MB kích thước image.",
+      "alternativeMd": "Ưu tiên dùng base image `alpine` (`apk add --no-cache curl`) nếu ứng dụng tương thích musl libc.",
+      "extensionMd": "So sánh kích thước image `ubuntu:22.04` khi tách 3 `RUN` vs gộp 1 `RUN`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích tính chất bất biến của các layer trước (dữ liệu xóa ở layer sau vẫn nằm trong layer trước!).",
+        "Gộp thành 1 `RUN` duy nhất với `&&`."
+      ],
+      "verifyMd": "Image mới chỉ tạo 1 layer cài đặt và thư mục `/var/lib/apt/lists/` trống ngay trong chính layer đó.",
+      "pitfallsMd": "Tách `RUN apt-get update` ra 1 dòng riêng rồi vài tuần sau thêm gói mới vào `RUN apt-get install` phía dưới bị lỗi `404 Not Found` do cache danh sách gói đã cũ."
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Thêm HEALTHCHECK vào Dockerfile để giám sát ứng dụng",
+      "promptMd": "Viết `Dockerfile` cho `nginx:alpine` có bổ sung chỉ thị `HEALTHCHECK` kiểm tra `wget -q --spider http://127.0.0.1/` mỗi `10s` (`--interval=10s`), timeout `3s`, `--start-period=5s`, thử lại `3` lần (`--retries=3`). Build, chạy container và kiểm tra trạng thái `(healthy)` trong `docker ps`.",
+      "hint1": "Image `nginx:alpine` có sẵn `wget` (không có sẵn `curl`).",
+      "hint2": "Dùng `wget -q --spider http://127.0.0.1/ || exit 1`.",
+      "solutionMd": "```dockerfile\nFROM nginx:1.27-alpine\nHEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \\\n  CMD wget -q --spider http://127.0.0.1/ || exit 1\n```\n```bash\ndocker build -t nginx-hc:v1 .\ndocker run -d --name hc-demo nginx-hc:v1\nsleep 12\ndocker ps --filter name=hc-demo\ndocker rm -f hc-demo && docker rmi nginx-hc:v1\n```",
+      "explanationMd": "Docker chỉ biết tiến trình PID 1 còn sống hay đã chết; `HEALTHCHECK` giúp Docker (và Docker Compose `condition: service_healthy`) biết tiến trình bên trong có thực sự phản hồi HTTP bình thường hay đang bị treo.",
+      "alternativeMd": "Khai báo `healthcheck:` trực tiếp trong `docker-compose.yml`.",
+      "extensionMd": "Thử xóa file `nginx` config hoặc dừng worker để quan sát trạng thái chuyển sang `unhealthy`.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Đúng cú pháp `HEALTHCHECK --interval=... --timeout=... --start-period=... --retries=... CMD ...`.",
+        "Quan sát chữ `(healthy)` trong `docker ps`."
+      ],
+      "verifyMd": "`docker ps` hiển thị `Up ... (healthy)`.",
+      "pitfallsMd": "Gọi `curl` trong `HEALTHCHECK` trên image `alpine` tối giản vốn không cài sẵn `curl` khiến container luôn báo `unhealthy`!"
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Multi-stage Build cho React/Node.js Frontend phục vụ bằng Nginx non-root",
+      "promptMd": "Viết một `Dockerfile` Multi-stage cho ứng dụng React/Vite (mô phỏng): Stage 1 (`node:20-alpine AS builder`) cài dependencies (`npm ci`), copy code và chạy `npm run build` sinh thư mục `/app/dist`; Stage 2 (`nginxinc/nginx-unprivileged:1.27-alpine` hoặc `nginx:alpine`) copy `/app/dist` vào `/usr/share/nginx/html`, chạy bằng non-root user ở cổng `8080`.",
+      "hint1": "`nginxinc/nginx-unprivileged:1.27-alpine` được cấu hình sẵn lắng nghe cổng `8080` và chạy với UID `101` (`nginx`) non-root!",
+      "hint2": "Bất kỳ file nào dưới 1024 port đều không bind được bằng user thường trừ khi có capability hoặc dùng port >= 1024 như `8080`.",
+      "solutionMd": "```dockerfile\n# Stage 1: Build Frontend\nFROM node:20-alpine AS builder\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\n\n# Stage 2: Serve static assets with unprivileged Nginx\nFROM nginxinc/nginx-unprivileged:1.27-alpine\nCOPY --from=builder /app/dist /usr/share/nginx/html\nEXPOSE 8080\nCMD [\"nginx\", \"-g\", \"daemon off;\"]\n```",
+      "explanationMd": "Loại bỏ toàn bộ Node.js, `node_modules` (hàng trăm MB) và mã nguồn gốc khỏi image cuối cùng; kết hợp `nginx-unprivileged` đáp ứng tiêu chuẩn bảo mật Kubernetes/Production (không chạy root).",
+      "alternativeMd": "Dùng `COPY nginx.conf /etc/nginx/conf.d/default.conf` cấu hình `listen 8080` và `try_files $uri /index.html` cho React Router.",
+      "extensionMd": "Cài thêm công cụ `hadolint` kiểm tra Dockerfile theo best practices.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Stage 1 dùng `node:20-alpine AS builder` + tối ưu cache `package*.json`.",
+        "Stage 2 copy `--from=builder /app/dist ...`.",
+        "Chạy non-root user (không phải `root`)."
+      ],
+      "verifyMd": "Image cuối chỉ nặng ~45MB (thay vì ~1GB) và `whoami` bên trong container là `nginx` (UID 101).",
+      "pitfallsMd": "Cố chạy `nginx:alpine` thường với `USER nginx` nhưng vẫn giữ `listen 80` (user thường không có quyền mở port < 1024 nên Nginx crash `Permission denied`)."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Bảo mật Dockerfile: Không lộ Secret lúc build & Quét lỗ hổng Image",
+      "promptMd": "Một dự án cần tải gói từ Private Repository trong lúc `docker build` (cần token `NPM_TOKEN`). Nếu viết `ARG NPM_TOKEN` rồi `RUN echo $NPM_TOKEN > .npmrc && npm ci && rm -f .npmrc`, token vẫn bị lưu vĩnh viễn trong layer hoặc `docker history`. Hãy viết giải pháp chuẩn với **BuildKit Secret Mount** (`--mount=type=secret`), và nêu công cụ quét CVE image phổ biến (`trivy` / `docker scout`).",
+      "hint1": "Secret mount chỉ gắn file bí mật vào container tạm trong đúng 1 lệnh `RUN` đó rồi tự động gỡ ra, hoàn toàn không ghi vào layer hay `docker history`!",
+      "hint2": "Dùng `trivy image <img:tag>` để quét lỗ hổng bảo mật trước khi đẩy lên Production.",
+      "solutionMd": "```dockerfile\n# syntax=docker/dockerfile:1\nFROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci --only=production\nCOPY . .\nUSER node\nCMD [\"node\", \"server.js\"]\n```\n**Build với secret an toàn:**\n```bash\ndocker build --secret id=npmrc,src=$HOME/.npmrc -t secure-app:v1 .\n```\n**Quét lỗ hổng CVE trước khi phát hành:**\n```bash\ntrivy image --severity HIGH,CRITICAL secure-app:v1\n```",
+      "explanationMd": "BuildKit `--mount=type=secret` là cách duy nhất an toàn tuyệt đối để dùng private token trong `docker build` mà không để lại dấu vết trong bất kỳ layer nào.",
+      "alternativeMd": "Build trước artifact (JAR/dist) ở bước CI bên ngoài rồi chỉ `COPY` artifact sạch vào `Dockerfile`.",
+      "extensionMd": "Chạy thử `hadolint Dockerfile` để kiểm tra tuân thủ bảo mật.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Dùng cú pháp `# syntax=docker/dockerfile:1` và `RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci`.",
+        "Nêu lệnh `docker build --secret id=npmrc,src=.npmrc .`."
+      ],
+      "verifyMd": "`docker history --no-trunc secure-app:v1` không hề chứa nội dung của `.npmrc`.",
+      "pitfallsMd": "Truyền token qua `--build-arg` rồi chạy `rm -f` ở lệnh sau (vẫn lộ hoàn toàn trong `docker history`)."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi 'COPY failed: file not found in build context' và lệnh .dockerignore",
+      "promptMd": "Bạn có cấu trúc thư mục:\n```text\nproject/\n├── shared/config.yml\n└── app/\n    └── Dockerfile\n```\nTrong `app/Dockerfile`, bạn viết `COPY ../shared/config.yml /app/` và chạy `cd app && docker build -t myapp .`, nhưng Docker báo lỗi `COPY failed: forbidden path outside the build context: ../shared/config.yml`. Hãy giải thích nguyên nhân và 2 cách sửa đúng.",
+      "hint1": "Dấu `.` ở cuối lệnh `docker build` chính là thư mục gốc của Build Context.",
+      "hint2": "Không dùng `../` trong `COPY` của `Dockerfile`.",
+      "solutionMd": "**Nguyên nhân:** Docker Daemon chỉ nhận thư mục Build Context được truyền ở tham số cuối của `docker build` (ở đây là `project/app/`). Vì lý do bảo mật và kiến trúc client-server, `COPY` tuyệt đối không được phép trỏ ngược `../` ra ngoài Build Context.\n\n**Cách sửa chuẩn:**\nĐứng ở thư mục gốc `project/` để truyền cả `project/` làm Build Context, đồng thời dùng cờ `-f` chỉ định đường dẫn tới `Dockerfile`:\n```bash\ncd project/\ndocker build -f app/Dockerfile -t myapp .\n```\nVà trong `app/Dockerfile` sửa đường dẫn tương đối tính từ `project/`:\n```dockerfile\nCOPY shared/config.yml /app/config.yml\n```",
+      "explanationMd": "Luôn nhớ đường dẫn nguồn trong `COPY` tính từ gốc Build Context (tham số cuối của `docker build`), không phải tính từ vị trí file `Dockerfile`.",
+      "alternativeMd": "Chuyển `config.yml` vào trong `project/app/` hoặc mount lúc chạy qua Volume/ConfigMap.",
+      "extensionMd": "Dùng `build: { context: ., dockerfile: app/Dockerfile }` trong `docker-compose.yml`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Giải thích khái niệm **Build Context** (Docker từ chối truy cập mọi đường dẫn `../` nằm ngoài thư mục context).",
+        "Nêu cách sửa đúng (`docker build -f app/Dockerfile .` từ thư mục cha `project/`)."
+      ],
+      "verifyMd": "`docker build -f app/Dockerfile -t myapp .` chạy thành công không báo lỗi `forbidden path`.",
+      "pitfallsMd": "Copy cả `project/` làm context mà quên tạo `.dockerignore` khiến Docker gửi hàng GB file không liên quan."
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Container không dừng êm khi docker stop (mất 10s rồi bị SIGKILL) do Shell Form",
+      "promptMd": "Bạn đóng gói một ứng dụng Node.js/Python bằng:\n```dockerfile\nFROM python:3.11-alpine\nCOPY app.py .\nCMD python app.py\n```\nKhi chạy `docker stop my-app`, lệnh luôn bị treo đúng **10 giây** rồi mới dừng đột ngột, khiến ứng dụng không kịp chạy code dọn dẹp kết nối DB khi nhận `SIGTERM`. Hãy giải thích nguyên nhân và sửa lại đúng.",
+      "hint1": "Chạy `docker exec my-app ps` sẽ thấy PID 1 là `/bin/sh -c python app.py`, còn `python app.py` mang PID khác.",
+      "hint2": "Đổi sang Exec form `CMD [\"python\", \"app.py\"]`.",
+      "solutionMd": "**Nguyên nhân:** `CMD python app.py` là **Shell Form** — Docker ngầm bọc nó thành `/bin/sh -c \"python app.py\"`. Lúc này `/bin/sh` giữ vị trí **PID 1**, còn `python app.py` là tiến trình con. Khi `docker stop` gửi `SIGTERM` tới PID 1 (`/bin/sh`), shell không tự chuyển tiếp tín hiệu xuống tiến trình con `python`, nên `app.py` không hề biết phải dừng; sau 10 giây chờ đợi, Docker buộc phải gửi `SIGKILL` giết ngang.\n\n**Cách sửa đúng (Exec Form):**\n```dockerfile\nFROM python:3.11-alpine\nCOPY app.py .\nCMD [\"python\", \"app.py\"]\n```\n*(Lúc này `python app.py` trực tiếp giữ PID 1 và nhận `SIGTERM` ngay lập tức).* ",
+      "explanationMd": "Luôn dùng Exec Form (`[\"executable\", \"param\"]`) cho `CMD` và `ENTRYPOINT` trong `Dockerfile`.",
+      "alternativeMd": "Nếu bắt buộc chạy qua bash script entrypoint, luôn kết thúc bằng `exec python app.py` (hoặc `exec \"$@\"`).",
+      "extensionMd": "Tìm hiểu cờ `--init` (`tini`) khi ứng dụng có tạo tiến trình con dễ sinh Zombie process.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Giải thích sự khác biệt giữa Shell Form (`CMD python app.py`) và Exec Form (`CMD [\"python\", \"app.py\"]`).",
+        "Chỉ rõ `/bin/sh -c` trở thành PID 1 và không chuyển tiếp `SIGTERM`."
+      ],
+      "verifyMd": "`docker exec my-app ps` hiện `1 ... python app.py`, và `docker stop my-app` dừng ngay trong < 1 giây.",
+      "pitfallsMd": "Viết `CMD python app.py` (quen kiểu gõ terminal) hoặc dùng `sh` wrapper script mà quên `exec` ở dòng cuối."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Image Production nặng 1.4GB và bị cảnh báo 45 lỗ hổng CRITICAL",
+      "promptMd": "Đội bảo mật vừa chặn pipeline deploy vì Docker image của backend Java/Node.js nặng tới `1.4GB` (dùng base `ubuntu:latest` + cài full `maven` + `git` + `build-essential` + chạy bằng `root`) và chứa 45 lỗ hổng `CRITICAL`. Hãy đề xuất bản kế hoạch tối ưu `Dockerfile` 4 điểm để giảm kích thước xuống dưới `200MB` và vượt qua kiểm tra bảo mật.",
+      "hint1": "Giữ nguyên công cụ build (`maven`, `jdk`, `npm`) ở Stage 1; Stage 2 chỉ giữ runtime tối giản (`eclipse-temurin:17-jre-alpine` hoặc `distroless`).",
+      "hint2": "Chạy bằng `USER` không có quyền root và loại bỏ `curl`/`git`/`vim` không cần thiết lúc runtime.",
+      "solutionMd": "**Kế hoạch tối ưu 4 bước:**\n1. **Áp dụng Multi-stage Build:** Đưa toàn bộ JDK, Maven, `node_modules` devDependencies sang `AS builder`; Stage cuối chỉ dùng `eclipse-temurin:17-jre-alpine` (Java) hoặc `node:20-alpine` (Node) / `gcr.io/distroless/...` và chỉ `COPY --from=builder` file `.jar`/build output.\n2. **Ghim phiên bản & dùng Base Image tối giản:** Thay `ubuntu:latest` bằng phiên bản `alpine` hoặc `bookworm-slim` có tag cố định để vừa nhẹ vừa reproducible.\n3. **Chạy Non-root User:** Tạo user riêng (`adduser -D -H appuser`) và đặt `USER appuser` trước `CMD`/`ENTRYPOINT`.\n4. **Loại rác & kiểm tra tự động:** Thêm `.dockerignore`, không giữ package cache/secret trong layer, và tích hợp `hadolint` + `trivy image` vào CI trước khi `docker push`.",
+      "explanationMd": "Ít gói phần mềm hơn đồng nghĩa vừa nhẹ vừa ít lỗ hổng bảo mật (smaller attack surface) hơn, kéo/triển khai trên Kubernetes cũng nhanh hơn gấp 5-10 lần.",
+      "alternativeMd": "Trên Kubernetes, khi cần debug container tối giản (`distroless`), dùng `kubectl debug` (ephemeral containers) thay vì nhét tool vào image Production.",
+      "extensionMd": "Tìm hiểu khái niệm `Distroless` images của Google (thậm chí không có cả shell `/bin/sh`).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đề xuất đủ 4 biện pháp: Multi-stage build, Minimal base image (alpine/jre/distroless) + ghim tag, Non-root `USER`, `.dockerignore` + dọn cache."
+      ],
+      "verifyMd": "`docker images` giảm từ `1.4GB` xuống `< 200MB` và `trivy image` không còn lỗ hổng `CRITICAL` từ OS packages thừa.",
+      "pitfallsMd": "Cài đủ thứ tool debug (`vim`, `net-tools`, `gcc`) vào image Production."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Đóng gói Python API Service chuẩn Production (Multi-stage + Non-root + Healthcheck)",
+      "promptMd": "Xây dựng dự án `m08-day29-pyapi` gồm:\n1. `requirements.txt` (chứa `flask` hoặc không cần nếu dùng `http.server`, ở đây hãy dùng `flask==3.0.3` + `gunicorn==22.0.0` để sát thực tế!) và `app.py` có 2 endpoint: `/` và `/health`.\n2. `.dockerignore` loại trừ `.venv`, `.git`, `__pycache__`.\n3. `Dockerfile` Multi-stage dùng `python:3.11-alpine`: Stage 1 build wheel/cài gói vào `/install` (`pip install --prefix=/install`), Stage 2 copy `/install` vào `/usr/local`, tạo user `appuser` (non-root), đặt `HEALTHCHECK` và chạy bằng `gunicorn` (Exec Form) trên cổng `8000`.\n4. Build image, chạy container, kiểm chứng `(healthy)`, `whoami == appuser` và `curl http://localhost:8090/health`.",
+      "hint1": "Dùng `pip install --no-cache-dir --prefix=/install -r requirements.txt` ở Stage 1, rồi `COPY --from=builder /install /usr/local` ở Stage 2.",
+      "hint2": "Chạy Gunicorn bằng `CMD [\"gunicorn\", \"-b\", \"0.0.0.0:8000\", \"app:app\"]`.",
+      "solutionMd": "```bash\nmkdir -p m08-day29-pyapi && cd m08-day29-pyapi\ncat <<'EOF' > .dockerignore\n.git\n.venv\n__pycache__\n*.pyc\nEOF\n\ncat <<'EOF' > requirements.txt\nflask==3.0.3\ngunicorn==22.0.0\nEOF\n\ncat <<'EOF' > app.py\nfrom flask import Flask, jsonify\napp = Flask(__name__)\n\n@app.route(\"/\")\ndef index():\n    return jsonify(service=\"pyapi\", status=\"running\")\n\n@app.route(\"/health\")\ndef health():\n    return jsonify(status=\"ok\"), 200\nEOF\n\ncat <<'EOF' > Dockerfile\nFROM python:3.11-alpine AS builder\nWORKDIR /build\nCOPY requirements.txt .\nRUN pip install --no-cache-dir --prefix=/install -r requirements.txt\n\nFROM python:3.11-alpine\nRUN adduser -D -H appuser\nWORKDIR /app\nCOPY --from=builder /install /usr/local\nCOPY app.py .\nUSER appuser\nEXPOSE 8000\nHEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \\\n  CMD python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\" || exit 1\nCMD [\"gunicorn\", \"-w\", \"2\", \"-b\", \"0.0.0.0:8000\", \"app:app\"]\nEOF\n\ndocker build -t m08-pyapi:v1 .\ndocker run -d --name pyapi-test -p 8090:8000 m08-pyapi:v1\nsleep 6\ndocker exec pyapi-test whoami\ncurl -s http://localhost:8090/health\ndocker rm -f pyapi-test && docker rmi m08-pyapi:v1\n```",
+      "explanationMd": "Dùng Python built-in `urllib.request` trong `HEALTHCHECK` giúp không cần cài thêm `curl`/`wget` vào image Production; kết hợp Multi-stage + Gunicorn + non-root user đạt chuẩn Production.",
+      "alternativeMd": "Dùng `uv` hoặc Python `venv` copy sang stage 2.",
+      "extensionMd": "Kiểm tra kích thước image và quét thử bằng `trivy image m08-pyapi:v1`.",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Đủ Multi-stage, `.dockerignore`, cache `requirements.txt`, `USER appuser`, `HEALTHCHECK`, Exec Form `CMD`.",
+        "Build và chạy test thành công."
+      ],
+      "verifyMd": "`whoami` trả về `appuser` và `curl http://localhost:8090/health` trả về `{\"status\":\"ok\"}`.",
+      "pitfallsMd": "Quên đặt `-b 0.0.0.0:8000` cho Gunicorn (mặc định Gunicorn bind `127.0.0.1:8000` nên không truy cập được từ ngoài container!)."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Build Context nhỏ, Layer sạch, Cache thông minh",
+      "scenarioMd": "Mỗi lần sửa 1 dòng code, pipeline CI tốn 6 phút để build lại Docker image từ đầu.",
+      "reflectionMd": "Hai câu hỏi nào bạn cần tự hỏi đầu tiên để tăng tốc `docker build`?",
+      "suggestedAnswerMd": "(1) Đã có `.dockerignore` loại `.git`, `node_modules`, build artifacts chưa? (2) Đã đặt bước `COPY` file dependencies + `install` lên TRƯỚC bước `COPY . .` mã nguồn chưa?"
+    },
+    {
+      "orderIndex": 2,
+      "title": "Least Privilege ngay trong Container (USER non-root)",
+      "scenarioMd": "Mặc định nhiều Docker image chạy tiến trình bên trong bằng `root` (UID 0).",
+      "reflectionMd": "Nếu ứng dụng web trong container bị lỗ hổng cho phép thực thi lệnh (RCE), việc chạy bằng `root` trong container nguy hiểm thế nào?",
+      "suggestedAnswerMd": "Nếu có lỗ hổng thoát container (container escape) hoặc mount nhầm volume từ host, tiến trình `root` (UID 0) trong container cũng có UID 0 tương ứng trên host kernel, có thể ghi đè file hệ thống host. Chạy với `USER appuser` tạo thêm một lớp phòng thủ quan trọng (Defense in Depth)."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Không bao giờ tin tưởng dữ liệu xóa ở Layer sau",
+      "scenarioMd": "Bạn `COPY id_rsa .` để clone private repo ở bước `RUN 1` rồi chạy `RUN rm id_rsa` ở bước `RUN 2`.",
+      "reflectionMd": "Vì sao file `id_rsa` vẫn bị kẻ xấu khôi phục được từ Docker Image đó?",
+      "suggestedAnswerMd": "Do kiến trúc UnionFS phân lớp bất biến của Docker, file `id_rsa` vẫn tồn tại nguyên vẹn trong blob của Layer 1; lệnh `rm` ở Layer 2 chỉ ẩn nó khỏi góc nhìn cuối cùng. Luôn dùng `--mount=type=secret` hoặc Multi-stage build (copy chỉ artifact sang stage mới)."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Để tối ưu Docker Build Cache cho ứng dụng Python hoặc Node.js, thứ tự đặt lệnh nào trong `Dockerfile` là đúng nhất?",
+      "payload": {
+        "options": [
+          "COPY . . -> RUN pip install -r requirements.txt",
+          "COPY requirements.txt . -> RUN pip install -r requirements.txt -> COPY . .",
+          "RUN pip install -r requirements.txt -> COPY requirements.txt .",
+          "Thứ tự nào cũng cho tốc độ cache giống nhau"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Cài dependencies trước khi `COPY . .` giúp giữ nguyên cache thư viện khi chỉ có mã nguồn thay đổi.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Sự khác biệt giữa `CMD` và `ENTRYPOINT` trong `Dockerfile` khi bạn truyền thêm tham số ở cuối lệnh `docker run myimg arg1` là gì?",
+      "payload": {
+        "options": [
+          "`CMD` bị thay thế bởi `arg1`; còn với `ENTRYPOINT` (Exec form), `arg1` được nối thêm vào làm tham số cho `ENTRYPOINT`",
+          "`ENTRYPOINT` bị thay thế bởi `arg1`",
+          "Cả hai đều bị thay thế",
+          "Docker báo lỗi không cho truyền `arg1`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`CMD` là mặc định có thể bị ghi đè; `ENTRYPOINT` cố định executable (chỉ ghi đè khi dùng `--entrypoint`).",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Đúng hay Sai: Viết `CMD python app.py` (Shell form) giúp tiến trình `python app.py` giữ PID 1 và nhận trực tiếp tín hiệu `SIGTERM` từ `docker stop`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Shell form chạy qua `/bin/sh -c`, khiến `/bin/sh` giữ PID 1 và không chuyển tiếp `SIGTERM` xuống `python`. Phải dùng Exec form `CMD [\"python\", \"app.py\"]`.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "File nào dùng để loại trừ `.git/`, `node_modules/`, `.env` khỏi Build Context trước khi gửi lên Docker Daemon?",
+      "payload": {
+        "options": [
+          ".gitignore",
+          ".dockerignore",
+          "docker-exclude.yml",
+          ".buildignore"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`.dockerignore` đặt ở thư mục Build Context có cú pháp tương tự `.gitignore`.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Lợi ích chính của **Multi-stage Build** trong `Dockerfile` là gì?",
+      "payload": {
+        "options": [
+          "Tách riêng giai đoạn biên dịch (chứa SDK/compiler nặng) khỏi giai đoạn chạy (chỉ chứa artifact + runtime tối giản), giúp giảm mạnh kích thước image và lỗ hổng bảo mật",
+          "Cho phép chạy 2 container trong 1 file",
+          "Tự động đẩy image lên Docker Hub",
+          "Thay thế hoàn toàn Docker Compose"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Multi-stage Build loại bỏ compiler, source code thô và công cụ build khỏi image Production cuối cùng.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Trong Multi-stage `Dockerfile`, để copy file `/out/app` từ stage đầu tiên tên `builder` sang stage hiện tại, ta viết: `COPY ______ /out/app /app/app`.",
+      "payload": {
+        "acceptedAnswers": [
+          "--from=builder"
+        ]
+      },
+      "explanationMd": "Cờ `--from=<stage_name_or_index>` lấy file từ stage build trước đó.",
+      "type": "fill",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Chọn TẤT CẢ các Best Practices khi viết `Dockerfile` cho môi trường Production:",
+      "payload": {
+        "options": [
+          "Ghim phiên bản base image cụ thể (VD: `node:20-alpine`) thay vì dùng `:latest`",
+          "Chuyển sang user không có quyền root bằng chỉ thị `USER`",
+          "Truyền mật khẩu database cố định qua `ENV DB_PASS=123456` trong Dockerfile",
+          "Gộp `apt-get update && apt-get install ... && rm -rf /var/lib/apt/lists/*` vào cùng 1 lệnh `RUN`"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
+      },
+      "explanationMd": "Tuyệt đối không lưu mật khẩu vào `ENV` hay `ARG` trong `Dockerfile`.",
+      "type": "multi",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Ghép mỗi chỉ thị `Dockerfile` với đúng chức năng:",
+      "payload": {
+        "pairs": {
+          "ARG": "Biến chỉ tồn tại trong quá trình docker build",
+          "ENV": "Biến môi trường tồn tại cả trong image và lúc container chạy",
+          "WORKDIR": "Thiết lập thư mục làm việc hiện tại cho các lệnh sau",
+          "USER": "Chỉ định tài khoản chạy các lệnh RUN/CMD/ENTRYPOINT"
+        }
+      },
+      "explanationMd": "Nắm rõ 4 chỉ thị này giúp viết Dockerfile gọn và bảo mật.",
+      "type": "match",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Vì sao tách `RUN apt-get update` và `RUN rm -rf /var/lib/apt/lists/*` thành 2 dòng `RUN` riêng biệt lại KHÔNG thu hồi được dung lượng cache trong Docker Image?",
+      "payload": {
+        "options": [
+          "Vì các layer trước là bất biến (immutable); lệnh `rm` ở layer sau chỉ ẩn file đi chứ không xóa dữ liệu khỏi layer trước",
+          "Vì `rm -rf` không hoạt động trong Docker",
+          "Vì `apt-get` tự tải lại file khi `docker run`",
+          "Vì Docker tự động nén lại giống nhau"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Dữ liệu đã ghi vào một layer thì không thể bị xóa bởi một layer nằm trên nó — phải xóa ngay trong cùng 1 lệnh `RUN`.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Sự khác biệt giữa `COPY` và `ADD` trong `Dockerfile` là gì?",
+      "payload": {
+        "options": [
+          "`COPY` chỉ sao chép file/thư mục thông thường (khuyên dùng); `ADD` có thêm tính năng tự giải nén archive `.tar` và tải URL",
+          "`ADD` nhanh hơn `COPY`",
+          "`COPY` không copy được thư mục",
+          "Hai chỉ thị giống nhau 100%"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Best practice luôn dùng `COPY` cho rõ ràng; chỉ dùng `ADD` khi cần giải nén file tar cục bộ.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Sắp xếp đúng thứ tự các chỉ thị trong một `Dockerfile` Multi-stage chuẩn cho Go/Node/Java:",
+      "payload": {
+        "items": [
+          "Stage 2: FROM alpine:3.20 + tạo USER non-root",
+          "Stage 1: FROM ... AS builder + COPY dependency file + RUN install",
+          "Stage 2: COPY --from=builder artifact + CMD [\"...\"]",
+          "Stage 1: COPY source code + RUN build"
+        ],
+        "correctOrder": [
+          "Stage 1: FROM ... AS builder + COPY dependency file + RUN install",
+          "Stage 1: COPY source code + RUN build",
+          "Stage 2: FROM alpine:3.20 + tạo USER non-root",
+          "Stage 2: COPY --from=builder artifact + CMD [\"...\"]"
+        ]
+      },
+      "explanationMd": "Build Stage (dependencies → code → build) → Runtime Stage (base tối giản + non-root → copy artifact → CMD).",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Đúng hay Sai: Khai báo `EXPOSE 8080` trong `Dockerfile` sẽ tự động mở cổng `8080` trên máy Host ra ngoài khi bạn chạy `docker run -d myimg` không cần cờ `-p`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. `EXPOSE` chỉ mang tính khai báo tài liệu (metadata) cho biết container lắng nghe cổng nào; muốn map ra host vẫn phải dùng `-p` hoặc `-P`.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Khi dùng BuildKit để truyền secret (như `.npmrc` hay SSH token) chỉ dùng trong lúc `docker build` mà KHÔNG để lại dấu vết trong các layer của image, ta dùng cờ nào của `RUN`?",
+      "payload": {
+        "options": [
+          "RUN --secret=...",
+          "RUN --mount=type=secret,id=...,target=...",
+          "RUN --no-history ...",
+          "RUN --arg ..."
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`RUN --mount=type=secret,...` gắn secret tạm thời vào RAM/tmpfs trong đúng bước `RUN` đó.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Công cụ CLI phổ biến dùng để lint kiểm tra best practices cho file `Dockerfile` (được nhắc trong `07 - Docker Handout`) là gì?",
+      "payload": {
+        "options": [
+          "yamllint",
+          "hadolint",
+          "shellcheck",
+          "pylint"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`hadolint` (Haskell Dockerfile Linter) phân tích AST của `Dockerfile` và nhắc các lỗi best practices.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Chỉ thị `______` trong `Dockerfile` cho phép Docker định kỳ chạy một lệnh kiểm tra bên trong container để xác định container đang `healthy` hay `unhealthy`.",
+      "payload": {
+        "acceptedAnswers": [
+          "HEALTHCHECK",
+          "healthcheck"
+        ]
+      },
+      "explanationMd": "`HEALTHCHECK --interval=... CMD ...` giúp Docker biết ứng dụng thực sự khỏe hay đang bị treo.",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "Exec Form vs Shell Form (CMD/ENTRYPOINT)",
+      "back": "Exec form [\"app\", \"arg\"] chạy trực tiếp PID 1 nhận SIGTERM; Shell form chạy qua /bin/sh -c nên dễ bị delay 10s khi docker stop."
+    },
+    {
+      "front": "CMD vs ENTRYPOINT",
+      "back": "CMD dễ bị ghi đè bởi tham số cuối docker run; ENTRYPOINT cố định executable và nhận tham số sau docker run làm đối số."
+    },
+    {
+      "front": "Multi-stage Build",
+      "back": "Dùng nhiều FROM; stage cuối chỉ COPY --from=builder đúng artifact, bỏ hết compiler/SDK để giảm kích thước và CVE."
+    },
+    {
+      "front": "ARG vs ENV",
+      "back": "ARG chỉ tồn tại lúc docker build; ENV tồn tại cả lúc container chạy (không dùng cả hai để chứa secret!)."
+    },
+    {
+      "front": "Tối ưu Build Cache",
+      "back": "Đặt COPY file dependencies + RUN install lên trên, COPY mã nguồn xuống dưới, và dùng .dockerignore."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Sự khác biệt giữa `CMD` và `ENTRYPOINT` trong `Dockerfile`? Khi nào dùng kết hợp cả hai?",
+      "sampleAnswer": "`CMD` cung cấp lệnh và tham số mặc định, có thể bị ghi đè hoàn toàn nếu truyền lệnh khác ở cuối `docker run`. `ENTRYPOINT` cố định chương trình thực thi chính. Khi kết hợp cả hai (dạng Exec form), `ENTRYPOINT` định nghĩa binary chính (VD `[\"python\", \"cli.py\"]`) và `CMD` cung cấp tham số mặc định (VD `[\"--help\"]`) để người dùng dễ ghi đè tham số khi chạy."
+    },
+    {
+      "question": "Làm thế nào để bạn tối ưu một `Dockerfile` đang build chậm và tạo image quá nặng?",
+      "sampleAnswer": "Thêm `.dockerignore` loại bỏ `.git`, `node_modules`, build artifacts; sắp xếp lại layer từ ít đổi (copy `package.json`/`requirements.txt` và cài) trước khi `COPY` source code; gộp các lệnh `RUN` và xóa cache package manager trong cùng 1 layer; áp dụng **Multi-stage Build** với base image `alpine` hoặc `distroless`."
+    },
+    {
+      "question": "Nếu cần dùng API token để tải thư viện private lúc `docker build`, bạn làm thế nào để không bị lộ token trong Image?",
+      "sampleAnswer": "Không dùng `ARG`, `ENV`, hay `COPY` rồi `rm` (vì vẫn lộ trong `docker history` và layer cũ). Thay vào đó dùng BuildKit Secret Mount: `RUN --mount=type=secret,id=token,target=/tmp/token ...` kèm `docker build --secret`."
+    }
+  ],
+  "resources": [
+    {
+      "title": "Lesson 6: Docker for Beginners (Mumshad slides 50-68)",
+      "sourcePath": "Lesson 6. Docker/Docker+for+Beginners-Mumshad+Mannambeth.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "NEW Handouts: 07 - Docker Handout (s21-23, 31-32)",
+      "sourcePath": "NEW handouts + checklists/07 - Docker Handout.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "Lesson 6: Docker Image & Layer Diagrams (12..19)",
+      "sourcePath": "Lesson 6. Docker/diagrams",
+      "resourceType": "diagram"
+    }
+  ]
+}

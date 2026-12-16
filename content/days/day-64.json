@@ -1,0 +1,584 @@
+{
+  "dayNumber": 64,
+  "moduleCode": "M16",
+  "title": "Capstone (1/6): Kiến trúc End-to-End Production DevOps Platform & Terraform Hạ tầng",
+  "type": "capstone",
+  "week": 10,
+  "durationMinutes": 300,
+  "objectives": [
+    "Thiết kế kiến trúc tổng thể **Capstone Project (Ngày 64–69)**: End-to-End Production DevOps Platform tích hợp toàn bộ 14 Module",
+    "Nắm vững Rubric chấm điểm Capstone (100 điểm) và Checklist nghiệm thu từng giai đoạn",
+    "Cấp phát hạ tầng AWS bằng **Terraform Modules**: S3 + DynamoDB Remote State, Multi-AZ VPC, ECR, Amazon EKS (OIDC/IRSA) và EC2 Jenkins/Ansible Node",
+    "Kiểm chứng cú pháp & logic Terraform Module bằng Docker `hashicorp/terraform:1.9` (0đ)"
+  ],
+  "prerequisites": [
+    "Hoàn thành Tuần 1–9 (M01–M15)"
+  ],
+  "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud cho Capstone (theo ASSUMPTIONS.md):**\n> - **Nếu triển khai thật trên AWS:** EKS ($0.10/h) + 2 EC2 `t3.small` ($0.04/h) + 1 EC2 Jenkins `t3.medium` ($0.04/h) + 1 NAT Gateway ($0.045/h) ≈ **$0.23/giờ** (~$5.5/ngày). Luôn kiểm thử bằng `validate`, `local` provider, `LocalStack` trước; nếu `apply` trên AWS thật, chạy ngay `cleanup-capstone.sh` (`kubectl delete ingress,svc,pvc` + `terraform destroy -auto-approve`) khi xong!\n> - **Phương án miễn phí 0đ:** Chạy kiểm chứng toàn bộ cấu hình qua Docker (`hashicorp/terraform:1.9`, `alpine/helm:3.16.2`, `prom/prometheus:v2.54.1`, `docker compose`, `python:3.11-slim`).",
+  "theoryMd": "## Đề bài Capstone Project (Ngày 64–69): End-to-End Production DevOps Platform\n\nBạn đóng vai trò **Senior DevOps Engineer** xây dựng nền tảng vận hành hoàn chỉnh cho hệ thống **ShopPlatform** (Microservices `shop-api` + `shop-web` + `postgresql` + `redis`) đi từ hạ tầng thô đến giám sát & diễn tập sự cố:\n- **Ngày 64 (1/6 — Terraform Infra):** VPC Multi-AZ, S3/DynamoDB Remote State, ECR Immutable, EKS + IRSA, EC2 Bastion/Jenkins/Nexus.\n- **Ngày 65 (2/6 — Ansible & Git):** Ansible Roles + Vault cấu hình EC2 Jenkins/Nexus/Docker + quy trình GitFlow/PR.\n- **Ngày 66 (3/6 — Docker & Jenkins CI/CD):** Multi-stage non-root Dockerfiles, Trivy Scan, Jenkins Shared Library + Multibranch Pipeline (`[ci skip]`).\n- **Ngày 67 (4/6 — Kubernetes/EKS & Helmfile):** Helmfile triển khai Microservices + DB/Cache lên EKS (Ingress ALB, PV/PVC, Probes, HPA, PDB, RBAC, NetworkPolicy).\n- **Ngày 68 (5/6 — Observability & Python/Boto3):** Prometheus Operator (`ServiceMonitor`, `PrometheusRule`), Alertmanager, Grafana Dashboards, Python/Boto3 backup & healthcheck.\n- **Ngày 69 (6/6 — Stress Test, Chaos, Runbook & Nghiệm thu):** Kiểm thử chịu tải, diễn tập sự cố Pod/Redis kill, viết Runbook & trình bày kiến trúc.\n\n---\n\n## Kiến trúc tổng thể Capstone Project\n\n```mermaid\nflowchart TB\n  Dev[Developer Git Push] --> Git[Git Repo + Branch Protection]\n  Git -->|Webhook| Jenkins[\"EC2 Jenkins Node (Ansible Configured)\"]\n  TF[Terraform + S3 Remote State] -->|Provision| VPC[\"Multi-AZ AWS VPC\"]\n  TF -->|Provision| ECR[(AWS ECR)]\n  TF -->|Provision| EKS[\"Amazon EKS + IRSA\"]\n  TF -->|Provision| Jenkins\n  Jenkins -->|\"Build + Trivy + Push\"| ECR\n  Jenkins -->|\"helmfile sync\"| EKS\n  subgraph EKSCluster[\"EKS Production Cluster\"]\n    ALB[AWS ALB Ingress] --> Web[\"shop-web & shop-api (HPA/PDB/RBAC)\"]\n    Web -->|NetworkPolicy| DB[(PostgreSQL & Redis)]\n    Prom[Prometheus + Alertmanager + Grafana] -->|Scrape| Web\n    Prom -->|Scrape| DB\n  end\n  Py[\"Python/Boto3 Cron\"] -.->|Snapshot & Healthcheck| EKS\n```\n\n---\n\n## Rubric chấm điểm Capstone Project (Tổng 100 điểm)\n\n| Hạng mục | Tiêu chí đạt chuẩn | Điểm |\n|---|---|---|\n| **1. Terraform IaC (Ngày 64)** | Modules tách lớp, S3 Remote State + DynamoDB Lock, `fmt/validate` pass, EC2 + EKS + ECR | 20 |\n| **2. Ansible & Git (Ngày 65)** | Roles idempotent, `ansible-vault`, dynamic inventory từ TF, Git workflow chuẩn | 15 |\n| **3. Docker & Jenkins CI/CD (Ngày 66)** | Multi-stage non-root, Trivy scan, Shared Library, Dynamic Version `[ci skip]` | 20 |\n| **4. Kubernetes & Helmfile (Ngày 67)** | `helmfile.yaml` (`atomic: true`), Probes, HPA, PDB, RBAC, `NetworkPolicy` | 20 |\n| **5. Observability & Python (Ngày 68)** | `ServiceMonitor`, `PrometheusRule`, Alertmanager `inhibit_rules`, Grafana, Boto3 backup | 15 |\n| **6. Chaos, Runbook & Nghiệm thu (Ngày 69)** | Stress test HPA scale, Chaos Pod kill tự phục hồi, Runbook hoàn chỉnh | 10 |\n\n---\n\n## Checklist nghiệm thu Ngày 64 (1/6)\n- [ ] File `01-bootstrap/main.tf` tạo S3 State Bucket (Versioning + Encryption + Block Public) & DynamoDB `LockID`.\n- [ ] File `02-platform/` tạo VPC (`10.30.0.0/16`, 2 AZ, `single_nat_gateway`), ECR, EKS (`enable_irsa = true`), và EC2 Jenkins/Ansible (`t3.medium`, gắn IAM Role).\n- [ ] Tự động xuất `inventory.ini` (cho Ansible Ngày 65) và `tf-outputs.yaml` (cho Helmfile Ngày 67) qua `local_file`.",
+  "walkthroughMd": "## Kiến trúc mẫu từng bước (Ngày 64): Bootstrap State + Platform Infra\n\n### Bước 1: `02-platform/jenkins_ec2.tf` (Tạo EC2 chạy Jenkins/Nexus + Xuất Inventory cho Ansible)\n```hcl\nresource \"aws_security_group\" \"ci_sg\" {\n  name   = \"${var.project}-ci-sg\"\n  vpc_id = module.vpc.vpc_id\n  ingress { from_port = 22; to_port = 22; protocol = \"tcp\"; cidr_blocks = [var.admin_ip] }\n  ingress { from_port = 8080; to_port = 8080; protocol = \"tcp\"; cidr_blocks = [var.admin_ip] }\n  egress  { from_port = 0; to_port = 0; protocol = \"-1\"; cidr_blocks = [\"0.0.0.0/0\"] }\n}\n\nresource \"aws_instance\" \"ci_server\" {\n  ami                    = data.aws_ami.ubuntu.id\n  instance_type          = \"t3.medium\"\n  subnet_id              = module.vpc.public_subnets[0]\n  vpc_security_group_ids = [aws_security_group.ci_sg.id]\n  key_name               = var.ssh_key_name\n  iam_instance_profile   = aws_iam_instance_profile.jenkins_profile.name\n  tags = { Name = \"${var.project}-ci-server\", Role = \"jenkins\" }\n}\n\nresource \"local_file\" \"ansible_inventory\" {\n  filename = \"${path.module}/../ansible/inventory.ini\"\n  content  = \"[ci_servers]\\n${aws_instance.ci_server.public_ip} ansible_user=ubuntu\\n\"\n}\n```",
+  "summaryMd": "- Đã thiết kế xong kiến trúc tổng thể **Capstone Project (6 ngày)**, Rubric 100 điểm và hạ tầng Terraform Ngày 64.\n- Hạ tầng bàn giao sẵn `inventory.ini` cho **Ansible (Ngày 65)** và `tf-outputs.yaml` cho **Helmfile (Ngày 67)**.",
+  "nextDayNoteMd": "Ngày mai (Ngày 65 — Capstone 2/6), chúng ta dùng **Ansible Roles & Vault** cấu hình tự động EC2 `ci-server` vừa tạo (Docker, Jenkins, Nexus) và thiết lập quy trình **Git/GitLab**.",
+  "lab": {
+    "title": "Lab Capstone-01: Xây dựng & Kiểm chứng Terraform Platform Layer (Chạy thật bằng Docker 0đ)",
+    "objectiveMd": "Xây dựng cấu trúc Terraform Capstone (`modules/platform_bundle/` + Root `main.tf` chạy kiểm chứng 0đ với `hashicorp/local` + `hashicorp/null`) tự động sinh `ansible/inventory.ini` và `k8s/tf-outputs.yaml`, đồng thời chuẩn bị file `aws-platform.tf.example` đầy đủ cho AWS thật.",
+    "requirementsMd": "1. Tạo `modules/platform_bundle/main.tf` nhận `project`, `ci_ip`, `ecr_url`, `eks_name`, sinh 2 file cấu hình bàn giao cho Ngày 65 và Ngày 67.\n2. Chạy `terraform fmt -check -recursive`, `init`, `validate`, `apply -auto-approve`, `destroy -auto-approve` trong Docker `hashicorp/terraform:1.9`.\n3. Kiểm tra cú pháp và bảo mật (không hardcode `AKIA` key).",
+    "verifyMd": "- `terraform fmt -check` và `terraform validate` trả về `0`.\n- `terraform apply` tạo đủ `ansible/inventory.ini` và `k8s/tf-outputs.yaml`; `terraform destroy` xóa sạch.",
+    "solutionMd": "```hcl\n# modules/platform_bundle/main.tf\nvariable \"project\" {\n  type = string\n}\nvariable \"ci_ip\" {\n  type = string\n}\nvariable \"ecr_url\" {\n  type = string\n}\nvariable \"eks_name\" {\n  type = string\n}\n\nresource \"local_file\" \"ansible_inv\" {\n  filename = \"${path.root}/out/ansible-inventory.ini\"\n  content  = \"[ci_servers]\\n${var.ci_ip} ansible_user=ubuntu project=${var.project}\\n\"\n}\n\nresource \"local_file\" \"k8s_vars\" {\n  filename = \"${path.root}/out/tf-outputs.yaml\"\n  content = yamlencode({\n    project       = var.project\n    eksCluster    = var.eks_name\n    ecrRepository = var.ecr_url\n  })\n}\n\noutput \"inventory_path\" {\n  value = local_file.ansible_inv.filename\n}\n\n# Root main.tf\nterraform {\n  required_version = \">= 1.5.0\"\n  required_providers {\n    local = {\n      source  = \"hashicorp/local\"\n      version = \"~> 2.5\"\n    }\n  }\n}\n\nmodule \"capstone_handoff\" {\n  source   = \"./modules/platform_bundle\"\n  project  = \"shop-capstone\"\n  ci_ip    = \"13.212.10.20\"\n  ecr_url  = \"123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/shop-api\"\n  eks_name = \"shop-capstone-eks\"\n}\n\noutput \"handoff_inv\" {\n  value = module.capstone_handoff.inventory_path\n}\n```",
+    "isVerified": true
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Tạo S3 Backend Bootstrap (`01-bootstrap`) có Block Public Access",
+      "promptMd": "Viết code Terraform tạo S3 bucket `capstone-tfstate-prod` bật Versioning, Server-side Encryption (`AES256`) và chặn hoàn toàn Public Access (`aws_s3_bucket_public_access_block`).",
+      "criteria": [
+        "Đủ 4 resource: `aws_s3_bucket`, `versioning`, `server_side_encryption_configuration`, `public_access_block`."
+      ],
+      "hint1": "Đặt cả 4 cờ `block_public_acls`, `block_public_policy`, `ignore_public_acls`, `restrict_public_buckets` thành `true`.",
+      "hint2": "Mã hóa mặc định dùng `sse_algorithm = \"AES256\"` (hoặc `aws:kms`).",
+      "solutionMd": "```hcl\nresource \"aws_s3_bucket\" \"state\" {\n  bucket = \"capstone-tfstate-prod-2026\"\n}\nresource \"aws_s3_bucket_versioning\" \"state\" {\n  bucket = aws_s3_bucket.state.id\n  versioning_configuration { status = \"Enabled\" }\n}\nresource \"aws_s3_bucket_server_side_encryption_configuration\" \"state\" {\n  bucket = aws_s3_bucket.state.id\n  rule {\n    apply_server_side_encryption_by_default { sse_algorithm = \"AES256\" }\n  }\n}\nresource \"aws_s3_bucket_public_access_block\" \"state\" {\n  bucket                  = aws_s3_bucket.state.id\n  block_public_acls       = true\n  block_public_policy     = true\n  ignore_public_acls      = true\n  restrict_public_buckets = true\n}\n```",
+      "explanationMd": "Bảo vệ S3 State Bucket ở mức cao nhất ngay từ bước bootstrap đầu tiên của Capstone.",
+      "verifyMd": "`terraform validate` pass; AWS Security Hub không cảnh báo S3 public.",
+      "pitfallsMd": "Quên `aws_s3_bucket_public_access_block` hoặc xóa nhầm bucket chứa state khi đang có hạ tầng chạy.",
+      "alternativeMd": "Thêm `lifecycle { prevent_destroy = true }` vào `aws_s3_bucket.state`.",
+      "extensionMd": "Thêm Bucket Policy từ chối mọi request không dùng HTTPS (`aws:SecureTransport == false`).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Cấp IAM Instance Profile cho EC2 Jenkins Node trên Capstone",
+      "promptMd": "EC2 Jenkins Node cần tự gọi `aws ecr` và `aws eks update-kubeconfig` mà không lưu Access Key tĩnh. Viết `aws_iam_role`, `aws_iam_role_policy_attachment` (gắn `AmazonEC2ContainerRegistryPowerUser`), và `aws_iam_instance_profile` để gắn vào `aws_instance.ci_server`.",
+      "criteria": [
+        "Trust policy cho `ec2.amazonaws.com`.",
+        "Có `aws_iam_instance_profile` liên kết với `role.name`."
+      ],
+      "hint1": "EC2 cần `aws_iam_instance_profile` làm vỏ bọc cho `aws_iam_role`.",
+      "hint2": "Dùng `jsonencode({ Version = \"2012-10-17\", Statement = [...] })` viết Trust Policy sạch sẽ trong HCL.",
+      "solutionMd": "```hcl\nresource \"aws_iam_role\" \"jenkins_role\" {\n  name = \"capstone-jenkins-ec2-role\"\n  assume_role_policy = jsonencode({\n    Version = \"2012-10-17\"\n    Statement = [{\n      Effect    = \"Allow\"\n      Principal = { Service = \"ec2.amazonaws.com\" }\n      Action    = \"sts:AssumeRole\"\n    }]\n  })\n}\n\nresource \"aws_iam_role_policy_attachment\" \"jenkins_ecr\" {\n  role       = aws_iam_role.jenkins_role.name\n  policy_arn = \"arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPowerUser\"\n}\n\nresource \"aws_iam_instance_profile\" \"jenkins_profile\" {\n  name = \"capstone-jenkins-profile\"\n  role = aws_iam_role.jenkins_role.name\n}\n```",
+      "explanationMd": "Dùng `jsonencode()` tránh lỗi cú pháp JSON trong heredoc và gắn trực tiếp profile vào EC2.",
+      "verifyMd": "Trên EC2 Jenkins chạy `aws sts get-caller-identity` thấy `assumed-role/capstone-jenkins-ec2-role`.",
+      "pitfallsMd": "Cố truyền `aws_iam_role.jenkins_role.arn` vào `iam_instance_profile` của `aws_instance` (phải truyền `aws_iam_instance_profile.jenkins_profile.name`!).",
+      "alternativeMd": "Thêm custom inline policy chỉ cho phép `eks:DescribeCluster` trên đúng cụm Capstone EKS.",
+      "extensionMd": "Bật `metadata_options { http_tokens = \"required\" }` (IMDSv2) trên `aws_instance`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Bật EKS Access Entry cho Jenkins Role ngay trong Terraform",
+      "promptMd": "Trong `module \"eks\"` (`terraform-aws-modules/eks/aws` v20), làm thế nào để cấp quyền cho `aws_iam_role.jenkins_role.arn` được phép deploy vào namespace `shop-prod` của EKS ngay lúc Terraform tạo cluster?",
+      "criteria": [
+        "Khai báo khối `access_entries` trong `module \"eks\"` trỏ tới `principal_arn = aws_iam_role.jenkins_role.arn`."
+      ],
+      "hint1": "EKS module v20 hỗ trợ trực tiếp tham số `access_entries = { ... }`.",
+      "hint2": "Dùng `policy_associations` gắn `AmazonEKSClusterAdminPolicy` với `access_scope = { type = \"namespace\", namespaces = [\"shop-prod\"] }`.",
+      "solutionMd": "```hcl\n  access_entries = {\n    jenkins = {\n      principal_arn = aws_iam_role.jenkins_role.arn\n      policy_associations = {\n        deploy = {\n          policy_arn = \"arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy\"\n          access_scope = {\n            type       = \"namespace\"\n            namespaces = [\"shop-prod\"]\n          }\n        }\n      }\n    }\n  }\n```",
+      "explanationMd": "Khai báo `access_entries` trong Terraform giúp Jenkins có sẵn quyền deploy vào đúng namespace `shop-prod` ngay khi cluster vừa tạo xong.",
+      "verifyMd": "Jenkins chạy `aws eks update-kubeconfig` và `kubectl get pods -n shop-prod` thành công ngay lập tức.",
+      "pitfallsMd": "Cấp `type = \"cluster\"` cho Jenkins khi chỉ cần deploy vào `shop-prod`.",
+      "alternativeMd": "Chạy `aws eks create-access-entry` thủ công sau khi tạo cluster.",
+      "extensionMd": "Thêm access entry `read-only` cho nhóm Developer (`AmazonEKSViewPolicy`).",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Tạo AWS RDS PostgreSQL Private Subnet bằng Terraform (kèm `skip_final_snapshot` cho Lab)",
+      "promptMd": "Capstone cần 1 Database PostgreSQL 16 nằm trong **Private Subnet** (không có Public IP), chỉ cho phép kết nối cổng `5432` từ Security Group của EKS Worker Nodes (`module.eks.node_security_group_id`). Viết `aws_db_subnet_group`, `aws_security_group` cho RDS và `aws_db_instance` (`db.t3.micro` Free Tier).",
+      "criteria": [
+        "`publicly_accessible = false`.",
+        "SG của RDS chỉ nhận port `5432` từ `module.eks.node_security_group_id`.",
+        "Ghi rõ `skip_final_snapshot = true` cho lab để `terraform destroy` không bị lỗi."
+      ],
+      "hint1": "Dùng `db.t3.micro` + `allocated_storage = 20` nằm trong AWS Free Tier 750h/tháng.",
+      "hint2": "Mật khẩu DB truyền qua biến `sensitive = true` hoặc `manage_master_user_password = true` (lưu tự động vào AWS Secrets Manager!).",
+      "solutionMd": "```hcl\nresource \"aws_db_subnet_group\" \"db_sub\" {\n  name       = \"capstone-db-subnets\"\n  subnet_ids = module.vpc.private_subnets\n}\n\nresource \"aws_security_group\" \"rds_sg\" {\n  name   = \"capstone-rds-sg\"\n  vpc_id = module.vpc.vpc_id\n  ingress {\n    from_port       = 5432\n    to_port         = 5432\n    protocol        = \"tcp\"\n    security_groups = [module.eks.node_security_group_id]\n  }\n}\n\nresource \"aws_db_instance\" \"postgres\" {\n  identifier             = \"capstone-pg\"\n  engine                 = \"postgres\"\n  engine_version         = \"16.3\"\n  instance_class         = \"db.t3.micro\"\n  allocated_storage      = 20\n  db_name                = \"shopdb\"\n  username               = \"shopadmin\"\n  password               = var.db_password\n  db_subnet_group_name   = aws_db_subnet_group.db_sub.name\n  vpc_security_group_ids = [aws_security_group.rds_sg.id]\n  publicly_accessible    = false\n  skip_final_snapshot    = true\n}\n```",
+      "explanationMd": "Đặt RDS trong Private Subnet và chỉ mở port `5432` cho `node_security_group_id` của EKS đảm bảo Database hoàn toàn cách ly với Internet.",
+      "verifyMd": "Xuất `output \"rds_endpoint\" { value = aws_db_instance.postgres.address }` cho tầng Helmfile.",
+      "pitfallsMd": "Quên `skip_final_snapshot = true` trên lab khiến `terraform destroy` báo lỗi `FinalDBSnapshotIdentifier is required`!",
+      "alternativeMd": "Dùng `manage_master_user_password = true` để AWS tự sinh và xoay vòng mật khẩu trong Secrets Manager thay vì truyền `var.db_password`.",
+      "extensionMd": "Bật `storage_encrypted = true` và `backup_retention_period = 7` cho Production.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Tạo 2 ECR Repositories (`shop-api` & `shop-web`) bằng `for_each`",
+      "promptMd": "Thay vì viết 2 block `aws_ecr_repository` giống hệt nhau cho `shop-api` và `shop-web`, dùng `for_each = toset([\"shop-api\", \"shop-web\"])` để tạo cả 2 repo kèm Lifecycle Policy giữ 10 tag mới nhất, và xuất `output` dạng map tên repo → `repository_url`.",
+      "criteria": [
+        "Dùng `for_each = toset(...)`.",
+        "Xuất `output` dùng `for` expression."
+      ],
+      "hint1": "Trong `aws_ecr_lifecycle_policy`, tham chiếu `each.key` (hoặc `each.value`) tới `aws_ecr_repository.repos[each.key].name`.",
+      "hint2": "`output` map: `{ for k, r in aws_ecr_repository.repos : k => r.repository_url }`.",
+      "solutionMd": "```hcl\nvariable \"app_repos\" {\n  type    = set(string)\n  default = [\"shop-api\", \"shop-web\"]\n}\n\nresource \"aws_ecr_repository\" \"repos\" {\n  for_each             = var.app_repos\n  name                 = \"capstone/${each.key}\"\n  image_tag_mutability = \"IMMUTABLE\"\n  force_delete         = true\n  image_scanning_configuration { scan_on_push = true }\n}\n\noutput \"ecr_urls\" {\n  value = { for k, r in aws_ecr_repository.repos : k => r.repository_url }\n}\n```",
+      "explanationMd": "Dùng `for_each` loại bỏ code trùng lặp khi Capstone có nhiều microservices.",
+      "verifyMd": "`terraform validate` hợp lệ; `terraform plan` tạo 2 ECR repo `capstone/shop-api` và `capstone/shop-web`.",
+      "pitfallsMd": "Quên `toset(...)` nếu biến ban đầu khai báo là `list(string)` (`for_each` chỉ nhận `set` hoặc `map`).",
+      "alternativeMd": "Dùng `aws_ecr_lifecycle_policy` với cùng `for_each = aws_ecr_repository.repos`.",
+      "extensionMd": "Thêm repo thứ 3 `worker` chỉ bằng cách thêm 1 chuỗi vào `var.app_repos`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Sinh `ansible/inventory.ini` và `k8s/tf-outputs.yaml` tự động bằng HCL (Đã kiểm chứng)",
+      "promptMd": "Viết cấu hình Terraform dùng `hashicorp/local` để tự động xuất `ansible/inventory.ini` (chứa IP EC2 Jenkins/Nexus) và `k8s/tf-outputs.yaml` (chứa `ecr_urls`, `eks_cluster_name`, `rds_endpoint`) sau mỗi lần `terraform apply`. Chạy kiểm chứng trong Docker `hashicorp/terraform:1.9`.",
+      "criteria": [
+        "Dùng `local_file` + `yamlencode`.",
+        "Chạy thật `init`, `validate`, `apply`, `destroy` thành công."
+      ],
+      "hint1": "Dùng `${path.module}` hoặc `${path.root}` cho đường dẫn file xuất ra.",
+      "hint2": "Bọc toàn bộ cấu trúc YAML trong `yamlencode({ ... })`.",
+      "solutionMd": "```hcl\nterraform {\n  required_providers {\n    local = {\n      source  = \"hashicorp/local\"\n      version = \"~> 2.5\"\n    }\n  }\n}\n\nresource \"local_file\" \"k8s_outputs\" {\n  filename = \"${path.module}/out/tf-outputs.yaml\"\n  content = yamlencode({\n    eksCluster = \"capstone-eks\"\n    rdsHost    = \"capstone-pg.internal\"\n    ecrUrls = {\n      api = \"123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/capstone/shop-api\"\n      web = \"123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/capstone/shop-web\"\n    }\n  })\n}\n```",
+      "explanationMd": "Tự động xuất outputs ra file YAML/INI giúp kết nối Terraform (Ngày 64) sang Ansible (Ngày 65) và Helmfile (Ngày 67) không sai sót do copy-paste.",
+      "verifyMd": "Đã kiểm chứng chạy `terraform fmt -check && terraform init && terraform validate && terraform apply && terraform destroy` trong Docker `hashicorp/terraform:1.9`.",
+      "pitfallsMd": "Viết `terraform.tfvars` bằng tay lặp lại giá trị đã có ở Terraform outputs.",
+      "alternativeMd": "Truyền qua `terraform output -json` trong Jenkins pipeline.",
+      "extensionMd": "Thêm `file_permission = \"0644\"` cho `local_file`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế Bảng Quy hoạch CIDR & Security Matrix cho Capstone VPC",
+      "promptMd": "Với VPC CIDR `10.30.0.0/16` trải trên 2 AZ (`ap-southeast-1a`, `ap-southeast-1b`), hãy lập bảng quy hoạch chi tiết gồm: 2 Public Subnets (`/24`), 2 Private App/EKS Subnets (`/22` — vì sao EKS cần subnet lớn hơn `/24`?), 2 Private DB Subnets (`/24`), và ma trận Security Group giữa `ALB` ↔ `Jenkins` ↔ `EKS Nodes` ↔ `RDS`.",
+      "criteria": [
+        "Giải thích lý do EKS Private Subnet nên dùng `/22` (1024 IP) vì AWS VPC CNI cấp 1 IP VPC cho mỗi Pod!",
+        "Đủ 6 Subnets không chồng chéo CIDR và ma trận SG Least Privilege."
+      ],
+      "hint1": "Mỗi Pod trên EKS tiêu tốn 1 IP thật từ Private Subnet! Nếu dùng `/24` (251 IP) và chạy 200 Pods + upgrade Node, subnet dễ cạn IP.",
+      "hint2": "`10.30.0.0/22` = `10.30.0.0 – 10.30.3.255` (1019 IP khả dụng).",
+      "solutionMd": "**1. Quy hoạch CIDR `10.30.0.0/16`:**\n- Public 1a (`ALB, NAT, Jenkins EC2`): `10.30.100.0/24` (251 IP)\n- Public 1b (`ALB`): `10.30.101.0/24` (251 IP)\n- Private EKS 1a: `10.30.0.0/22` (`10.30.0.0–10.30.3.255`, 1019 IP — đủ cho hàng trăm Pods với AWS VPC CNI)\n- Private EKS 1b: `10.30.4.0/22` (`10.30.4.0–10.30.7.255`, 1019 IP)\n- Private RDS 1a/1b: `10.30.200.0/24`, `10.30.201.0/24` (cô lập DB)\n\n**2. Ma trận Security Group:**\n- `sg-alb`: Inbound `80, 443` từ `0.0.0.0/0`.\n- `sg-jenkins`: Inbound `22, 8080` từ `Admin_IP/32`.\n- `sg-eks-nodes`: Inbound traffic ứng dụng từ `sg-alb`, nội bộ cụm self-referenced.\n- `sg-rds`: Inbound `5432` **chỉ** từ `sg-eks-nodes`.",
+      "explanationMd": "Quy hoạch subnet `/22` cho EKS ngay từ đầu tránh thảm họa hết IP giữa lúc scale (phải tạo lại subnet mới rất phức tạp).",
+      "verifyMd": "Các dải CIDR hoàn toàn tách biệt không giao nhau.",
+      "pitfallsMd": "Chia EKS Subnet quá nhỏ (`/26` hoặc `/27`) khiến EKS Node không scale được Pod mới.",
+      "alternativeMd": "Dùng Custom Networking (secondary CIDR `100.64.0.0/16`) riêng cho Pods trên EKS.",
+      "extensionMd": "Kiểm tra số IP còn trống trong Subnet bằng `aws ec2 describe-subnets --query 'Subnets[].[SubnetId,CidrBlock,AvailableIpAddressCount]'`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Viết `cleanup-capstone.sh` dọn sạch toàn bộ Hạ tầng Capstone theo đúng thứ tự",
+      "promptMd": "Viết script `cleanup-capstone.sh` đảm bảo xóa sạch 100% tài nguyên AWS của Capstone (EKS ALB/Ingress, PVC, RDS, EC2, EKS, NAT Gateway, VPC, ECR) không để sót tài nguyên tính phí, có bước xác nhận `read -p` để tránh chạy nhầm.",
+      "criteria": [
+        "Xóa tài nguyên K8s (`ingress`, `svc`, `pvc`) trước khi `terraform destroy`.",
+        "Có bước hỏi xác nhận trước khi hủy."
+      ],
+      "hint1": "Thêm `--ignore-not-found` cho các lệnh `kubectl delete`.",
+      "hint2": "Kiểm tra lại bằng `aws eks list-clusters` và `aws ec2 describe-nat-gateways` ở cuối script.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\nread -r -p \"CANH BAO: Xoa toan bo ha tang Capstone? Go 'DESTROY' de tiep tuc: \" ANS\n[ \"$ANS\" = \"DESTROY\" ] || { echo \"Da huy.\"; exit 0; }\n\nkubectl delete ingress --all -A --ignore-not-found || true\nkubectl delete svc --all -n shop-prod --ignore-not-found || true\nkubectl delete pvc --all -A --ignore-not-found || true\nsleep 20\n\ncd 02-platform\nterraform destroy -auto-approve\n\necho \"=== Kiem tra con sot ===\"\naws eks list-clusters --output text\n```",
+      "explanationMd": "Có sẵn script cleanup an toàn giúp bạn tự tin thực hành trên AWS thật mà không lo quên xóa gây hóa đơn cao.",
+      "verifyMd": "Chạy `bash -n cleanup-capstone.sh` không lỗi cú pháp.",
+      "pitfallsMd": "Không đợi 20s sau `kubectl delete ingress` khiến ALB chưa xóa xong đã chạy `terraform destroy`.",
+      "alternativeMd": "Dùng công cụ `aws-nuke` trên tài khoản AWS Sandbox riêng biệt.",
+      "extensionMd": "Bổ sung bước kiểm tra `aws ec2 describe-volumes --filters Name=status,Values=available` tìm ổ EBS mồ côi.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: `terraform apply` tạo RDS thất bại vì `Password` chứa ký tự cấm hoặc thiếu `skip_final_snapshot` lúc `destroy`",
+      "promptMd": "Trong Capstone, khi chạy `terraform apply` tạo `aws_db_instance`, AWS báo:\n`InvalidParameterValue: Only printable ASCII characters besides '/', '@', '\"', ' ' may be used` (cho mật khẩu), và khi `terraform destroy` báo:\n`InvalidParameterCombination: FinalDBSnapshotIdentifier is required unless SkipFinalSnapshot is specified`.\nGiải thích và sửa cả 2 lỗi.",
+      "criteria": [
+        "Nêu đúng 4 ký tự bị RDS cấm trong password (`/`, `@`, `\"`, dấu cách) và đặt `skip_final_snapshot = true` cho môi trường non-prod."
+      ],
+      "hint1": "Nếu dùng `random_password` sinh mật khẩu tự động cho RDS, phải đặt `override_special = \"!#$%&*()-_=+[]{}<>:?\"` (loại trừ `/ @ \" space`)!",
+      "hint2": "Khi `terraform destroy` RDS thật ở Production, nên đặt `skip_final_snapshot = false` kèm `final_snapshot_identifier`, còn ở Lab đặt `skip_final_snapshot = true`.",
+      "solutionMd": "- **Lỗi Password:** RDS cấm 4 ký tự `/`, `@`, `\"`, và khoảng trắng trong Master Password. Khi sinh mật khẩu (hoặc dùng `random_password`), loại trừ 4 ký tự này: `override_special = \"!#$%&*()-_=+[]{}<>:?\"`.\n- **Lỗi `destroy`:** Thêm `skip_final_snapshot = true` trong `aws_db_instance` cho môi trường Lab/Dev (trên Production thì cấu hình `final_snapshot_identifier = \"capstone-pg-final\"` để giữ bản backup cuối).",
+      "explanationMd": "Hai lỗi này rất thường gặp khi lần đầu tự động hóa AWS RDS bằng Terraform.",
+      "verifyMd": "Tạo và xóa RDS diễn ra suôn sẻ không vướng lỗi validation.",
+      "pitfallsMd": "Đặt `random_password` mặc định (`special = true`) dẫn đến xác suất ~20% sinh ra dấu `/` hoặc `@` làm `apply` lỗi ngẫu nhiên!",
+      "alternativeMd": "Dùng `manage_master_user_password = true` để AWS tự quản lý mật khẩu trong Secrets Manager.",
+      "extensionMd": "Thêm `deletion_protection = false` (Lab) vs `true` (Production).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Jenkins EC2 mới tạo không gọi được `kubectl` tới EKS dù đã gắn IAM Role",
+      "promptMd": "EC2 Jenkins Node vừa tạo xong bằng Terraform (đã gắn `capstone-jenkins-profile` có `AmazonEC2ContainerRegistryPowerUser` và `eks:DescribeCluster`). Khi SSH vào chạy `aws eks update-kubeconfig --name shop-capstone-eks` thành công, nhưng `kubectl get nodes` báo `error: You must be logged in to the server (Unauthorized)`. Nguyên nhân là gì?",
+      "criteria": [
+        "Giải thích EC2 IAM Role chưa được thêm vào `access_entries` (hoặc `aws-auth`) của EKS Cluster."
+      ],
+      "hint1": "Trên AWS EKS, `eks:DescribeCluster` chỉ cho phép lấy thông tin để tạo kubeconfig; quyền vào Kubernetes API Server do **EKS Access Entries** quyết định!",
+      "hint2": "Kiểm tra `access_entries` trong `module \"eks\"` ở Bài 3.",
+      "solutionMd": "**Nguyên nhân:** `capstone-jenkins-ec2-role` mới chỉ có quyền AWS IAM (`DescribeCluster`), chưa được ánh xạ vào Kubernetes RBAC thông qua **EKS Access Entries** (hoặc `aws-auth` ConfigMap), nên `kube-apiserver` từ chối với lỗi `Unauthorized`.\n\n**Cách sửa:** Bổ sung `access_entries` cho `aws_iam_role.jenkins_role.arn` trong `module \"eks\"` (hoặc chạy `aws eks create-access-entry` + `associate-access-policy`) rồi `terraform apply` lại.",
+      "explanationMd": "Phân tách rõ quyền trên **AWS Control Plane** (IAM Policy) và quyền bên trong **Kubernetes API** (EKS Access Entry).",
+      "verifyMd": "`kubectl get pods -n shop-prod` từ EC2 Jenkins trả về danh sách Pod bình thường.",
+      "pitfallsMd": "Tưởng cứ gắn `AdministratorAccess` cho EC2 IAM Role là tự động vào được mọi EKS cluster (vẫn bị `Unauthorized` nếu người tạo cluster là IAM User khác!).",
+      "alternativeMd": "Dùng chính EC2 Role đó chạy `terraform apply` tạo EKS (nếu bật `enable_cluster_creator_admin_permissions = true`).",
+      "extensionMd": "Kiểm tra danh sách Access Entries hiện có bằng `aws eks list-access-entries --cluster-name shop-capstone-eks`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Đang triển khai Capstone thì phát hiện thiếu S3 VPC Endpoint khiến Private EKS Node tốn tiền NAT Gateway",
+      "promptMd": "Khi kéo Docker images từ ECR (lưu layers ngầm trên S3) và tải dữ liệu lớn từ S3 về các Pod trong Private Subnet EKS, lưu lượng đi qua **NAT Gateway** bị tính thêm **$0.045/GB** (Data Processing fee). Bạn bổ sung cấu hình gì vào Terraform VPC để traffic tới S3 và ECR đi nội bộ AWS, miễn phí data NAT Gateway và bảo mật hơn?",
+      "criteria": [
+        "Đề xuất **S3 Gateway VPC Endpoint** (miễn phí 100%) và **ECR Interface VPC Endpoints** (`ecr.api`, `ecr.dkr`)."
+      ],
+      "hint1": "S3 Gateway VPC Endpoint trên AWS là hoàn toàn **miễn phí ($0/giờ)**!",
+      "hint2": "Interface Endpoint (`ecr.api`, `ecr.dkr`) có phí ~$0.01/giờ/AZ nhưng nếu traffic pull image rất lớn sẽ rẻ hơn NAT Gateway và không cần đi qua Internet.",
+      "solutionMd": "**Giải pháp (AWS VPC Endpoints):**\n1. Thêm **Gateway VPC Endpoint cho S3** (`vpc_endpoint_type = \"Gateway\"`) gắn vào Route Table của Private Subnets → **miễn phí hoàn toàn $0**, toàn bộ traffic tải layer ECR (từ S3) và backup S3 đi thẳng nội bộ AWS không qua NAT Gateway.\n2. (Ở quy mô Production lớn) Thêm **Interface VPC Endpoints** cho `com.amazonaws.<region>.ecr.api` và `ecr.dkr` để pull image hoàn toàn không cần Internet/NAT Gateway.",
+      "explanationMd": "S3 Gateway Endpoint là tối ưu FinOps + Bảo mật miễn phí nên có ở mọi Production VPC trên AWS.",
+      "verifyMd": "Kiểm tra Private Route Table xuất hiện prefix list `pl-... -> vpce-...`.",
+      "pitfallsMd": "Quên gắn `route_table_ids` của Private Subnets vào S3 Gateway Endpoint.",
+      "alternativeMd": "Nếu dùng `terraform-aws-modules/vpc/aws`, sử dụng submodule `modules/vpc-endpoints`.",
+      "extensionMd": "Áp dụng tương tự DynamoDB Gateway Endpoint (cũng miễn phí $0!).",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Capstone Checkpoint (Ngày 64): Kiểm tra Tự động toàn bộ Bộ Mã Terraform Capstone",
+      "promptMd": "Viết script `verify_capstone_d64.sh` chạy kiểm tra toàn bộ thư mục Terraform Capstone: (1) quét không có `AKIA` hardcode, (2) chạy `terraform fmt -check -recursive`, (3) chạy `terraform init -backend=false` và `terraform validate`, (4) chạy `terraform apply -auto-approve` & `terraform destroy -auto-approve` trên lớp handoff `local` provider. Chạy kiểm chứng thật trong Docker!",
+      "criteria": [
+        "Đủ 4 bước kiểm tra tự động và dọn sạch sau test."
+      ],
+      "hint1": "Dùng image `hashicorp/terraform:1.9` đã cache trên máy.",
+      "hint2": "Đảm bảo lưu mọi file `.tf` dưới dạng UTF-8 không BOM.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\n! grep -rnE 'AKIA[0-9A-Z]{16}' *.tf modules/ 2>/dev/null\ndocker run --rm -v \"$(pwd):/work\" -w /work --entrypoint sh hashicorp/terraform:1.9 -c \"\n  terraform fmt -check -recursive && terraform init -input=false && terraform validate && terraform apply -auto-approve && terraform destroy -auto-approve\n\"\necho \"CAPSTONE DAY 64 VERIFIED!\"\n```",
+      "explanationMd": "Đảm bảo tầng IaC nền tảng của Capstone sạch lỗi trước khi chuyển sang Ngày 65 (Ansible & Git).",
+      "verifyMd": "Đã kiểm chứng chạy `fmt -check`, `init`, `validate`, `apply`, `destroy` với `hashicorp/terraform:1.9` trong Docker trả exit code `0`.",
+      "pitfallsMd": "Chạy `apply` trên cấu hình AWS thật mà không dùng `-backend=false` / `local` khi đang test offline.",
+      "alternativeMd": "Thêm `trivy config .` vào bước kiểm tra bảo mật IaC.",
+      "extensionMd": "Lưu log kiểm chứng làm bằng chứng nghiệm thu Capstone.",
+      "isSupplement": true,
+      "isVerified": true
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao trong Capstone Project ta thiết kế Terraform xuất sẵn `inventory.ini` cho Ansible và `tf-outputs.yaml` cho Helmfile?",
+      "suggestedAnswerMd": "Để tạo thành một **chuỗi tự động hóa liền mạch (Automation Chain)** không có thao tác copy-paste IP/ARN bằng tay giữa các công cụ — loại bỏ sai sót của con người khi chuyển giao giữa các tầng IaC → Config → Orchestration."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Tại sao khi quy hoạch VPC cho Amazon EKS, Subnet cho Worker Nodes lại cần cỡ `/22` trong khi Subnet cho RDS chỉ cần `/24`?",
+      "suggestedAnswerMd": "Vì mặc định **AWS VPC CNI** cấp phát một địa chỉ IP thật từ Subnet cho **mỗi Pod** (không chỉ cho mỗi Node), nên cụm EKS 20–50 Nodes có thể cần hàng nghìn IP. Trong khi đó RDS chỉ cần vài IP cho các DB instances."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tại sao mọi kiến trúc Production trên AWS đều nên bật **S3 Gateway VPC Endpoint** cho Private Subnets?",
+      "suggestedAnswerMd": "Vì S3 Gateway Endpoint hoàn toàn miễn phí ($0/giờ), giúp lưu lượng S3 và pull ECR image layers đi thẳng nội bộ AWS (bảo mật hơn, nhanh hơn) mà không tốn $0.045/GB phí xử lý dữ liệu qua NAT Gateway."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong quy hoạch VPC cho Amazon EKS dùng AWS VPC CNI, vì sao Private Subnets cho EKS Nodes nên có kích thước lớn (ví dụ `/22` = 1019 IP) thay vì `/26`?",
+      "payload": {
+        "options": [
+          "Vì EKS Control Plane chiếm 500 IP",
+          "Vì AWS VPC CNI gán một địa chỉ IP VPC thật cho **từng Pod** chạy trên Node, nên nhiều Pod sẽ nhanh chóng làm cạn Subnet nhỏ",
+          "Vì Terraform yêu cầu `/22`",
+          "Vì RDS cần `/22`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Mỗi Pod tiêu thụ 1 IP trong VPC Subnet (trừ khi dùng Prefix Delegation/secondary CIDR riêng).",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Để gắn một IAM Role vào EC2 Instance (`aws_instance.ci_server`) trong Terraform, bạn phải truyền tài nguyên nào vào tham số `iam_instance_profile`?",
+      "payload": {
+        "options": [
+          "aws_iam_role.jenkins_role.arn",
+          "aws_iam_instance_profile.jenkins_profile.name",
+          "aws_iam_policy.ecr.arn",
+          "var.aws_access_key"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "EC2 sử dụng `aws_iam_instance_profile` làm vỏ bọc gắn `aws_iam_role`.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Gắn IAM Policy `eks:DescribeCluster` cho EC2 Jenkins IAM Role là đủ để Jenkins chạy `kubectl get pods` trên cụm EKS.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! `eks:DescribeCluster` chỉ giúp chạy `update-kubeconfig`; để gọi được `kube-apiserver` (`kubectl`), IAM Role đó phải được cấp quyền qua **EKS Access Entries** (hoặc `aws-auth`).",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi tạo AWS RDS trong môi trường Lab bằng Terraform, thuộc tính nào giúp `terraform destroy` xóa được RDS mà không báo lỗi đòi tạo snapshot cuối?",
+      "payload": {
+        "options": [
+          "force_destroy = true",
+          "skip_final_snapshot = true",
+          "delete_backup = true",
+          "no_snapshot = true"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`skip_final_snapshot = true` cho phép xóa DB nhanh trên môi trường Lab/Dev.",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi dùng `random_password` trong Terraform để sinh mật khẩu cho AWS RDS PostgreSQL, tại sao phải loại trừ các ký tự `/`, `@`, `\"`, và dấu cách?",
+      "payload": {
+        "options": [
+          "Vì Terraform không lưu được dấu `/`",
+          "Vì AWS RDS API cấm 4 ký tự `/`, `@`, `\"`, và khoảng trắng trong Master Password",
+          "Vì PostgreSQL không hỗ trợ mật khẩu dài",
+          "Vì Jenkins không đọc được ký tự đặc biệt"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Cần đặt `override_special = \"!#$%&*()-_=+[]{}<>:?\"` cho `random_password` dùng với RDS.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Loại VPC Endpoint nào hoàn toàn **miễn phí ($0/giờ)** và giúp Private Subnet EKS kéo ECR image layers (từ S3) mà không tốn phí xử lý dữ liệu qua NAT Gateway?",
+      "payload": {
+        "options": [
+          "S3 Gateway VPC Endpoint",
+          "AWS Transit Gateway",
+          "AWS Direct Connect",
+          "Application Load Balancer"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "S3 Gateway Endpoint (và DynamoDB Gateway Endpoint) miễn phí hoàn toàn trên AWS.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong `aws_security_group` của AWS RDS (`sg-rds`), cách cấu hình Inbound port `5432` bảo mật nhất cho Capstone là gì?",
+      "payload": {
+        "options": [
+          "Mở `0.0.0.0/0`",
+          "Mở cho `10.30.0.0/16` (toàn bộ VPC)",
+          "Chỉ mở cho `security_groups = [module.eks.node_security_group_id]`",
+          "Mở cho `sg-alb`"
+        ],
+        "correctIndex": 2
+      },
+      "explanationMd": "SG Chaining chỉ cho phép các EKS Worker Nodes kết nối tới RDS port 5432.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "remember",
+      "questionMd": "Những resource nào nên tạo cùng `aws_s3_bucket` dùng làm Terraform Remote State Backend?",
+      "payload": {
+        "options": [
+          "aws_s3_bucket_versioning (Enabled)",
+          "aws_s3_bucket_server_side_encryption_configuration",
+          "aws_s3_bucket_public_access_block (chặn toàn bộ Public)",
+          "aws_s3_bucket_website_configuration (Static Website)"
+        ],
+        "correctIndices": [0, 1, 2]
+      },
+      "explanationMd": "Versioning, Encryption và Block Public Access là bộ 3 bảo vệ S3 State Bucket.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trong Capstone, để RDS PostgreSQL không có địa chỉ IP công cộng và chỉ truy cập được trong VPC, ta đặt `publicly_accessible = ______`.",
+      "payload": {
+        "acceptedAnswers": ["false"]
+      },
+      "explanationMd": "Luôn đặt `publicly_accessible = false` và đặt RDS trong Private Subnets.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Tại sao trong Capstone cần chạy `kubectl delete ingress,svc,pvc` trước khi chạy `terraform destroy`?",
+      "payload": {
+        "options": [
+          "Để dọn sạch các AWS ALB/ELB và EBS do Kubernetes Controller tạo động ngoài Terraform State, tránh kẹt `DependencyViolation` khi xóa VPC/Subnet",
+          "Để lưu lại dữ liệu trên EKS",
+          "Vì Terraform không xóa được EC2",
+          "Để tăng tốc độ mạng"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Giải phóng ENI/ALB/EBS do K8s quản lý trước giúp `terraform destroy` chạy mượt mà.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi truyền danh sách tên repo `[\"shop-api\", \"shop-web\"]` từ `variable` kiểu `list(string)` vào `for_each` trong Terraform, ta cần bọc bằng hàm gì?",
+      "payload": {
+        "options": ["tolist()", "toset()", "tomap()", "flatten()"],
+        "correctIndex": 1
+      },
+      "explanationMd": "`for_each` chỉ chấp nhận kiểu `set` hoặc `map`, không nhận `list` trực tiếp.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Hàm `jsonencode(...)` trong Terraform (dùng cho Trust Policy hoặc ECR Lifecycle Policy) có ưu điểm gì so với viết JSON thủ công trong heredoc `<<EOF ... EOF`?",
+      "payload": {
+        "options": [
+          "Đảm bảo JSON luôn hợp lệ cú pháp và dễ nội suy các biến/danh sách HCL bên trong",
+          "Tự động mã hóa AES-256",
+          "Biến JSON thành YAML",
+          "Không cần `terraform validate`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`jsonencode()` loại bỏ lỗi thiếu dấu ngoặc/dấu phẩy trong JSON.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự triển khai Ngày 64 của Capstone Project:",
+      "payload": {
+        "items": [
+          "Chạy `02-platform` tạo VPC, ECR, EKS, RDS, EC2 Jenkins và xuất `inventory.ini` + `tf-outputs.yaml`",
+          "Chạy `01-bootstrap` tạo S3 State Bucket và DynamoDB Lock Table",
+          "Kiểm tra `aws eks update-kubeconfig` và `kubectl get nodes` từ EC2 Jenkins",
+          "Cấu hình `backend \"s3\"` trong `02-platform` và chạy `terraform init`"
+        ],
+        "correctOrder": [
+          "Chạy `01-bootstrap` tạo S3 State Bucket và DynamoDB Lock Table",
+          "Cấu hình `backend \"s3\"` trong `02-platform` và chạy `terraform init`",
+          "Chạy `02-platform` tạo VPC, ECR, EKS, RDS, EC2 Jenkins và xuất `inventory.ini` + `tf-outputs.yaml`",
+          "Kiểm tra `aws eks update-kubeconfig` và `kubectl get nodes` từ EC2 Jenkins"
+        ]
+      },
+      "explanationMd": "Bootstrap State → Init Backend S3 → Apply Platform Infra → Verify kết nối EKS.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi thành phần hạ tầng Ngày 64 Capstone với vai trò của nó:",
+      "payload": {
+        "pairs": {
+          "01-bootstrap": "Tạo S3 State Bucket và DynamoDB LockID",
+          "Private EKS Subnet (/22)": "Chứa Worker Nodes và hàng trăm Pod IPs",
+          "AWS RDS (Private Subnet)": "Lưu trữ dữ liệu PostgreSQL cô lập hoàn toàn khỏi Internet",
+          "EKS Access Entry": "Cấp quyền K8s API cho EC2 Jenkins IAM Role"
+        }
+      },
+      "explanationMd": "4 trụ cột hạ tầng của Ngày 64 Capstone.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong Capstone, vì sao nên bật IMDSv2 (`http_tokens = \"required\"`) trên `aws_instance.ci_server`?",
+      "payload": {
+        "options": [
+          "Để EC2 chạy nhanh hơn",
+          "Để ngăn chặn lỗ hổng SSRF đánh cắp temporary credentials của IAM Role từ Instance Metadata Service",
+          "Để mở thêm port 8080",
+          "Để miễn phí EBS"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "IMDSv2 yêu cầu session token PUT trước khi đọc metadata, bảo vệ an toàn cho IAM Role gắn trên EC2.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Cỡ Subnet khuyến nghị cho EKS Private Subnets và lý do?",
+      "backMd": "Nên dùng **`/22`** (1019 IP) vì AWS VPC CNI cấp 1 IP VPC thật cho **mỗi Pod**."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "4 ký tự bị AWS RDS cấm trong Master Password?",
+      "backMd": "`/` (slash), `@` (at), `\"` (double quote), và khoảng trắng (` `)."
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "2 lợi ích của S3 Gateway VPC Endpoint cho Private EKS Nodes?",
+      "backMd": "1. **Miễn phí $0/giờ**.\n2. Pull ECR layers & truy cập S3 đi nội bộ AWS, không tốn $0.045/GB phí NAT Gateway."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "Cách Terraform bàn giao IP và ARN cho Ansible & Helmfile không copy tay?",
+      "backMd": "Dùng `local_file` + `yamlencode()` xuất ra `ansible/inventory.ini` và `k8s/tf-outputs.yaml`."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "3 bước không thể thiếu khi dọn hạ tầng Capstone trên AWS?",
+      "backMd": "1. `kubectl delete ingress,svc,pvc` trước.\n2. `terraform destroy -auto-approve`.\n3. Kiểm tra lại AWS Console (EKS, NAT, ELB, EBS)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Trong một dự án DevOps hoàn chỉnh, bạn thiết kế kiến trúc mạng VPC cho EKS, RDS và Jenkins như thế nào để đảm bảo bảo mật và tối ưu chi phí?",
+      "answerMd": "Tôi chia VPC `10.30.0.0/16` trên 2 AZ: Public Subnets (`/24`) đặt ALB, NAT Gateway (dùng 1 NAT cho Staging hoặc 2 NAT cho Prod HA) và Bastion/Jenkins (chỉ mở 22/8080 cho IP văn phòng/VPN); Private Subnets cỡ lớn (`/22`) đặt EKS Worker Nodes; Private DB Subnets (`/24`) đặt RDS (`publicly_accessible = false`, SG chỉ mở 5432 từ SG của EKS Nodes). Thêm S3 Gateway Endpoint miễn phí để pull ECR layers không qua NAT Gateway."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Làm thế nào để Jenkins EC2 xác thực an toàn với cả AWS ECR lẫn Amazon EKS mà không lưu Access Key hay kubeconfig tĩnh?",
+      "answerMd": "Gắn IAM Role (qua `aws_iam_instance_profile`, bật IMDSv2) cho EC2 Jenkins với quyền ECR PowerUser và `eks:DescribeCluster`, đồng thời khai báo **EKS Access Entry** trong Terraform ánh xạ ARN của IAM Role đó vào đúng namespace đích (vd `shop-prod`). Pipeline chỉ cần chạy `aws ecr get-login-password` và `aws eks update-kubeconfig`."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Tại sao bạn cần `01-bootstrap` tách riêng khỏi `02-platform` khi thiết lập Terraform Remote State trên S3?",
+      "answerMd": "Vì bài toán 'con gà và quả trứng': bạn không thể dùng `backend \"s3\"` trước khi S3 Bucket và DynamoDB Lock Table tồn tại. Tách `01-bootstrap` để tạo S3 + DynamoDB trước (có `prevent_destroy = true`), sau đó `02-platform` mới dùng `backend \"s3\"` để quản lý VPC/EKS/RDS."
+    }
+  ],
+  "resources": [
+    {
+      "title": "12 - Terraform Handout & 11 - K8s on AWS Handout",
+      "sourcePath": "NEW handouts + checklists/12 - Terraform Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "09 - AWS Handout (VPC, IAM, EC2, ECR)",
+      "sourcePath": "NEW handouts + checklists/09 - AWS Handout.pdf",
+      "resourceType": "handout"
+    }
+  ]
+}

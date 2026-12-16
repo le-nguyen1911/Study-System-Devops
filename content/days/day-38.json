@@ -1,0 +1,572 @@
+{
+  "dayNumber": 38,
+  "moduleCode": "M10",
+  "title": "Multibranch Pipelines, Credentials, Shared Libraries & Git Webhooks",
+  "type": "learn",
+  "week": 6,
+  "durationMinutes": 270,
+  "objectives": [
+    "Cấu hình **Multibranch Pipeline** để Jenkins tự động quét mọi nhánh và Pull/Merge Request có chứa `Jenkinsfile`.",
+    "Quản lý **Jenkins Credentials** an toàn (System vs Global; Secret text, Username/Password, Secret file, SSH key) và sử dụng trong Pipeline bằng `credentials()` / `withCredentials`.",
+    "Xây dựng **Jenkins Shared Library** (cấu trúc `vars/`, `src/`, `resources/`) lưu ở Git repo riêng và gọi từ nhiều `Jenkinsfile` qua `@Library('my-shared-lib') _`.",
+    "Thiết lập **GitHub / GitLab Webhooks** để tự động kích hoạt Jenkins ngay khi có `git push` hoặc mở PR/MR thay vì Polling lãng phí."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 36-37: Jenkins setup, Docker-in-Jenkins và Declarative Jenkinsfile."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## 1. Multibranch Pipeline\nThay vì tạo 1 Pipeline job riêng cho `main`, 1 job cho `develop` và không test được nhánh `feat/*`, **Multibranch Pipeline** tự động:\n1. Quét toàn bộ nhánh (và PR/MR) trong Git repository.\n2. Tự tạo sub-job cho mỗi nhánh có file `Jenkinsfile` và tự xóa khi nhánh bị xóa trên Git.\n3. Cung cấp biến `env.BRANCH_NAME` và `env.CHANGE_ID` để dùng với `when { branch 'main' }`.\n\n---\n\n## 2. Jenkins Credentials (Bảo mật Secret)\nKhông bao giờ viết mật khẩu/token vào `Jenkinsfile`! Lưu trong *Manage Jenkins → Credentials*:\n- **Phạm vi (Scope):** *Global* (dùng cho Jobs/Pipelines) vs *System* (chỉ dùng cho tác vụ nội bộ của Jenkins, như kết nối email/LDAP).\n- **Các loại phổ biến:** *Username with password*, *Secret text* (API token), *Secret file* (kubeconfig, `.env`), *SSH Username with private key*.\n\n### Cách dùng trong Declarative `Jenkinsfile`\n```groovy\n// Cách 1: Khai báo trong environment {}\nenvironment {\n    DOCKER_CREDS = credentials('docker-hub-creds')\n    // Tự sinh 2 biến: DOCKER_CREDS_USR và DOCKER_CREDS_PSW\n}\nsteps {\n    sh 'echo \"$DOCKER_CREDS_PSW\" | docker login -u \"$DOCKER_CREDS_USR\" --password-stdin'\n}\n```\n*(Hoặc dùng `withCredentials([usernamePassword(credentialsId: '...', usernameVariable: 'U', passwordVariable: 'P')]) { ... }` trong từng `stage` để thu hẹp phạm vi sống của secret).* \n\n---\n\n## 3. Jenkins Shared Libraries (`08 - Jenkins Handout` s26-34)\nKhi 20 microservice đều dùng chung logic Build Docker, Trivy Scan, Push Registry, ta tách code Groovy dùng chung sang một Git repository riêng:\n\n```text\njenkins-shared-library/\n├── vars/\n│   ├── buildDockerImage.groovy   # Hàm gọi trực tiếp trong Jenkinsfile: buildDockerImage('my-app')\n│   └── deployToEnv.groovy\n├── src/com/devops/Docker.groovy  # Class Groovy chuẩn OOP\n└── resources/                    # File script/template tĩnh\n```\n\n### Ví dụ `vars/buildDockerImage.groovy`\n```groovy\ndef call(String imageName, String tag) {\n    echo \"Building Docker image ${imageName}:${tag}...\"\n    sh \"docker build -t ${imageName}:${tag} .\"\n}\n```\n### Gọi trong `Jenkinsfile`\n```groovy\n@Library('my-shared-lib') _\npipeline {\n    agent any\n    stages {\n        stage('Docker Build') {\n            steps {\n                script {\n                    buildDockerImage('my-api', \"1.0.${env.BUILD_NUMBER}\")\n                }\n            }\n        }\n    }\n}\n```\n- Có thể cấu hình Shared Library ở cấp Global (*Manage Jenkins → System → Global Pipeline Libraries*) hoặc ngay trong từng Multibranch Pipeline.\n\n---\n\n## 4. Build Triggers: Poll SCM vs Git Webhooks\n```mermaid\nflowchart LR\n    Dev[\"Developer git push\"] --> Git[\"GitHub / GitLab\"]\n    Git -->|\"HTTP POST Webhook\\n(/github-webhook/ hoặc /multibranch-webhook-trigger/invoke)\"| JK[\"Jenkins Controller\"]\n    JK -->|\"Kích hoạt build tức thì (< 1s)\"| Agent[\"Build Agent\"]\n```\n- **Poll SCM (`H/5 * * * *`):** Jenkins chủ động hỏi Git mỗi 5 phút → tốn tài nguyên và chậm trễ 0–5 phút.\n- **Webhook (Chuẩn Production):** GitHub/GitLab chủ động gửi HTTP POST sang Jenkins ngay giây thứ nhất sau `git push` (trên job bật *GitHub hook trigger for GITScm polling* hoặc plugin *Multibranch Scan Webhook Trigger*).",
+  "walkthroughMd": "## Walkthrough: Tạo Shared Library đơn giản & Dùng `withCredentials` an toàn\n\n### Bước 1: Tạo cấu trúc Git repo cho Shared Library (`vars/notifyStatus.groovy`)\n```groovy\n// vars/notifyStatus.groovy\ndef call(String status, String appName) {\n    echo \"[${status}] Application: ${appName} | Build #${env.BUILD_NUMBER}\"\n}\n```\n\n### Bước 2: Dùng `withCredentials` (Username + Password) không làm lộ mật khẩu trong log\n```groovy\npipeline {\n    agent any\n    stages {\n        stage('Login Registry') {\n            steps {\n                withCredentials([usernamePassword(\n                    credentialsId: 'nexus-docker-creds',\n                    usernameVariable: 'REG_USER',\n                    passwordVariable: 'REG_PASS'\n                )]) {\n                    sh 'echo \"$REG_PASS\" | docker login localhost:5050 -u \"$REG_USER\" --password-stdin'\n                }\n            }\n        }\n    }\n}\n```\nJenkins sẽ tự động che giá trị của `$REG_PASS` thành `****` trong Console Output.",
+  "summaryMd": "## Tóm tắt Ngày 38\n- **Multibranch Pipeline:** Tự động phát hiện mọi nhánh và PR có `Jenkinsfile`, cung cấp `BRANCH_NAME` cho điều kiện `when`.\n- **Credentials:** Lưu tập trung tại Jenkins Credentials (Global vs System); dùng `credentials()` hoặc `withCredentials` kết hợp nháy đơn `sh '...'` để Jenkins tự mask secret thành `****`.\n- **Shared Libraries:** Gom logic CI/CD lặp lại vào repo Git riêng (`vars/`, `src/`), gọi bằng `@Library('name') _`.\n- **Webhooks:** Kích hoạt build tức thì khi `git push` thay thế cho Poll SCM.",
+  "nextDayNoteMd": "Ngày mai (Ngày 39) chúng ta sẽ hoàn thành Module 10 với **Dynamic Versioning** (Maven/npm), **Git Commit-back** (tránh vòng lặp trigger vô tận), **Complete Docker CI/CD Pipeline** và **Mini-Project Module 10**.",
+  "lab": {
+    "title": "Lab Chính: Xây dựng Shared Library OOP (`src/` + `vars/`) và Tích hợp Credentials",
+    "requirementsMd": "- Jenkins (từ Ngày 36) + Git repo cục bộ hoặc GitHub/GitLab.",
+    "problemMd": "1. Tạo repo `jenkins-shared-lib` gồm:\n   - `src/com/example/Docker.groovy`: class `Docker` nhận `script` context, có các method `buildDockerImage(String imageName)`, `dockerLogin()`, `dockerPush(String imageName)` dùng `withCredentials`.\n   - `vars/buildImage.groovy`: gọi `new Docker(this).buildDockerImage(imageName)`.\n   - `vars/dockerPush.groovy`: gọi `new Docker(this).dockerPush(imageName)`.\n2. Viết `Jenkinsfile` của dự án ứng dụng chỉ gọi `@Library('jenkins-shared-lib') _` và các hàm ngắn gọn từ Shared Library.",
+    "solutionMd": "```groovy\n// src/com/example/Docker.groovy\npackage com.example\n\nclass Docker implements Serializable {\n    def script\n\n    Docker(script) {\n        this.script = script\n    }\n\n    def buildDockerImage(String imageName) {\n        script.echo \"Building Docker image ${imageName}...\"\n        script.sh \"docker build -t ${imageName} .\"\n    }\n\n    def dockerLogin(String credsId, String registryUrl) {\n        script.withCredentials([script.usernamePassword(\n            credentialsId: credsId,\n            usernameVariable: 'USER',\n            passwordVariable: 'PASS'\n        )]) {\n            script.sh \"echo \\\"\\$PASS\\\" | docker login ${registryUrl} -u \\\"\\$USER\\\" --password-stdin\"\n        }\n    }\n\n    def dockerPush(String imageName) {\n        script.sh \"docker push ${imageName}\"\n    }\n}\n```\n```groovy\n// vars/buildImage.groovy\nimport com.example.Docker\n\ndef call(String imageName) {\n    return new Docker(this).buildDockerImage(imageName)\n}\n```\n```groovy\n// vars/dockerLoginAndPush.groovy\nimport com.example.Docker\n\ndef call(String credsId, String registryUrl, String imageName) {\n    def d = new Docker(this)\n    d.dockerLogin(credsId, registryUrl)\n    d.dockerPush(imageName)\n}\n```\n```groovy\n// Jenkinsfile ở repo ứng dụng\n@Library('jenkins-shared-lib') _\n\npipeline {\n    agent any\n    environment {\n        IMG = \"localhost:5050/my-app:1.0.${env.BUILD_NUMBER}\"\n    }\n    stages {\n        stage('Build Image') {\n            steps {\n                script { buildImage(env.IMG) }\n            }\n        }\n        stage('Push Image') {\n            steps {\n                script { dockerLoginAndPush('registry-creds', 'localhost:5050', env.IMG) }\n            }\n        }\n    }\n}\n```",
+    "isVerified": false,
+    "objectiveMd": "Tạo cấu trúc đầy đủ của một Jenkins Shared Library chuẩn theo `08 - Jenkins Handout` (gồm class `src/com/example/Docker.groovy` và entrypoint `vars/buildJar.groovy`, `vars/buildImage.groovy`), kết hợp `withCredentials` và gọi từ `Jenkinsfile` gọn chỉ ~25 dòng.",
+    "verifyMd": "- `Jenkinsfile` không chứa logic docker bash dài dòng.\n- Khi chạy trên Jenkins, class `Docker` kế thừa được `sh`, `withCredentials`, `echo` thông qua tham chiếu `script` (`this`), và mật khẩu được che `****` trong log."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Sử dụng credentials() trong khối environment cho Username/Password",
+      "promptMd": "Viết đoạn `Jenkinsfile` khai báo `REGISTRY_AUTH = credentials('nexus-creds')` trong khối `environment {}`, và dùng `sh` (nháy đơn) chạy `docker login` với 2 biến tự sinh `_USR` và `_PSW`.",
+      "hint1": "Khi gán `FOO = credentials('id')`, Jenkins tự tạo `FOO_USR` và `FOO_PSW`.",
+      "hint2": "Dùng `--password-stdin` thay cho `-p`.",
+      "solutionMd": "```groovy\npipeline {\n    agent any\n    environment {\n        REGISTRY_AUTH = credentials('nexus-creds')\n    }\n    stages {\n        stage('Docker Login') {\n            steps {\n                sh 'echo \"$REGISTRY_AUTH_PSW\" | docker login 10.0.0.10:8083 -u \"$REGISTRY_AUTH_USR\" --password-stdin'\n            }\n        }\n    }\n}\n```",
+      "explanationMd": "Cú pháp `credentials('id')` trong `environment` rất gọn gàng; Jenkins tự động che giá trị `_PSW` thành `****` trong log và cảnh báo nếu bị lạm dụng nháy kép.",
+      "alternativeMd": "Dùng `withCredentials` để chỉ giải mã secret trong đúng `stage` cần dùng.",
+      "extensionMd": "Dùng `SECRET_TOKEN = credentials('gitlab-api-token')` cho loại Secret Text.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đúng tên hậu tố `_USR` và `_PSW`.",
+        "Dùng nháy đơn `'...'` để tránh lộ password."
+      ],
+      "verifyMd": "Console log hiển thị `****` thay cho mật khẩu thật.",
+      "pitfallsMd": "Ghi nhầm `_USER` hoặc `_PASS` thay vì `_USR` và `_PSW`."
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Dùng withCredentials cho Secret File (kubeconfig / .env)",
+      "promptMd": "Bạn đã tải một file `kubeconfig` lên Jenkins Credentials với ID `k8s-prod-kubeconfig` (loại *Secret file*). Hãy viết `stage('Check K8s')` sử dụng `withCredentials([file(credentialsId: 'k8s-prod-kubeconfig', variable: 'KUBECONFIG')])` để chạy `kubectl get nodes` an toàn rồi tự động xóa file tạm khi thoát khối.",
+      "hint1": "Jenkins tự tạo file tạm trên agent, gán đường dẫn vào `$KUBECONFIG`, và tự động xóa file đó ngay khi thoát khỏi ngoặc `{ ... }` của `withCredentials`!",
+      "hint2": "Không cần viết `rm -f` thủ công cho file tạm của `withCredentials`.",
+      "solutionMd": "```groovy\n        stage('Check K8s') {\n            steps {\n                withCredentials([file(credentialsId: 'k8s-prod-kubeconfig', variable: 'KUBECONFIG')]) {\n                    sh 'kubectl get nodes'\n                }\n            }\n        }\n```",
+      "explanationMd": "`withCredentials([file(...)])` là cách chuẩn để dùng chứng chỉ `.pem`, `kubeconfig` hoặc `service-account.json` mà không bao giờ để file bí mật nằm lại trên ổ đĩa Agent.",
+      "alternativeMd": "Đặt `KUBECONFIG = credentials('k8s-prod-kubeconfig')` ở khối `environment`.",
+      "extensionMd": "Thử kết hợp `sshUserPrivateKey` cho Ansible/SSH deploy.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `file(credentialsId: ..., variable: 'KUBECONFIG')`.",
+        "Chạy `sh 'kubectl get nodes'` bên trong khối."
+      ],
+      "verifyMd": "`kubectl` đọc đúng biến môi trường `KUBECONFIG` và file tạm biến mất sau khi step kết thúc.",
+      "pitfallsMd": "Copy file tạm ra chỗ khác trong workspace rồi quên xóa."
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Viết hàm đơn giản trong vars/ của Shared Library",
+      "promptMd": "Tạo file `vars/runUnitTests.groovy` trong Shared Library nhận tham số `String tool = 'maven'` (`maven` hoặc `npm`), chạy `mvn test -B` hoặc `npm ci && npm test` tương ứng, và viết `Jenkinsfile` gọi `runUnitTests('npm')`.",
+      "hint1": "Tên file trong `vars/` chính là tên step bạn gọi trong `Jenkinsfile`.",
+      "hint2": "Nếu gọi trực tiếp trong `steps { runUnitTests('npm') }` với hàm ở `vars/`, thậm chí không cần bọc `script { ... }`!",
+      "solutionMd": "```groovy\n// vars/runUnitTests.groovy\ndef call(String tool = 'maven') {\n    echo \"Running unit tests with ${tool}...\"\n    if (tool == 'maven') {\n        sh 'mvn test -B'\n    } else if (tool == 'npm') {\n        sh 'npm ci && npm test'\n    } else {\n        error(\"Unsupported test tool: ${tool}\")\n    }\n}\n```\n```groovy\n// Jenkinsfile\n@Library('my-shared-lib') _\npipeline {\n    agent any\n    stages {\n        stage('Test') {\n            steps {\n                runUnitTests('npm')\n            }\n        }\n    }\n}\n```",
+      "explanationMd": "Hàm `call(...)` trong `vars/*.groovy` trở thành một Custom Step dùng được thẳng trong Declarative `steps { ... }` cực kỳ gọn đẹp.",
+      "alternativeMd": "Chỉ định phiên bản cụ thể: `@Library('my-shared-lib@v1.2.0') _` (rất nên làm cho Production!).",
+      "extensionMd": "Thêm hỗ trợ `'gradle'` chạy `./gradlew test`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đặt đúng tên hàm `def call(...)` trong `vars/runUnitTests.groovy`.",
+        "Khai báo `@Library('...') _` ở dòng đầu `Jenkinsfile`."
+      ],
+      "verifyMd": "Jenkins gọi `runUnitTests('npm')` thực thi `npm ci && npm test` thành công.",
+      "pitfallsMd": "Quên dấu gạch dưới `_` ở cuối `@Library('my-shared-lib') _` khi không có lệnh `import` ngay phía dưới."
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Cấu hình Multibranch Pipeline với nhánh main, develop và Pull Request",
+      "promptMd": "Viết một `Jenkinsfile` dành cho **Multibranch Pipeline** đáp ứng yêu cầu phân luồng:\n- Mọi nhánh (kể cả `feat/*` và PR): chạy `Build & Unit Test`.\n- Chỉ nhánh `develop`: chạy thêm `Deploy Staging`.\n- Chỉ nhánh `main`: chạy `Manual Approval` + `Deploy Production`.\n- Biến `env.BRANCH_NAME` được in ra ở đầu pipeline.",
+      "hint1": "Thêm `beforeAgent true` vào `when` để tối ưu agent.",
+      "hint2": "Dùng `not { changeRequest() }` nếu muốn chắc chắn không deploy khi đang là PR nhắm vào `main`.",
+      "solutionMd": "```groovy\npipeline {\n    agent any\n    stages {\n        stage('Build & Unit Test') {\n            steps {\n                echo \"Building branch: ${env.BRANCH_NAME}\"\n                sh 'echo \"Unit tests OK\"'\n            }\n        }\n        stage('Deploy Staging') {\n            when {\n                beforeAgent true\n                branch 'develop'\n            }\n            steps {\n                sh 'echo \"Deploying to Staging...\"'\n            }\n        }\n        stage('Prod Approval') {\n            agent none\n            when { branch 'main' }\n            steps {\n                timeout(time: 15, unit: 'MINUTES') {\n                    input message: 'Deploy main to Production?', ok: 'Deploy'\n                }\n            }\n        }\n        stage('Deploy Production') {\n            when {\n                beforeAgent true\n                branch 'main'\n            }\n            steps {\n                sh 'echo \"Deploying to Production...\"'\n            }\n        }\n    }\n}\n```",
+      "explanationMd": "Một `Jenkinsfile` duy nhất phục vụ toàn bộ chiến lược branching của team mà không cần tạo nhiều Job rời rạc trên Jenkins.",
+      "alternativeMd": "Cấu hình `Suppress automatic SCM triggering` trong Multibranch nếu chỉ muốn build bằng tay cho một số nhánh nhất định.",
+      "extensionMd": "Thêm điều kiện `when { buildingTag() }` để tự động phát hành khi đẩy Git Tag `v*`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Sử dụng `when { branch 'develop' }` và `when { branch 'main' }`.",
+        "Có bước duyệt cho `main`."
+      ],
+      "verifyMd": "Push lên `feat/login` chỉ chạy `Build & Unit Test`; merge vào `develop` chạy thêm `Deploy Staging`; merge vào `main` hiện gate duyệt Production.",
+      "pitfallsMd": "Tạo job kiểu *Pipeline* thường thay vì *Multibranch Pipeline* nên `env.BRANCH_NAME` bị `null`."
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Dùng sshagent Credential để Jenkins deploy qua SSH/Ansible sang Server khác",
+      "promptMd": "Jenkins cần SSH vào server Staging (`192.168.56.20`, user `deploy`) để chạy `docker compose pull && docker compose up -d`. Bạn đã lưu SSH Private Key vào Jenkins Credentials với ID `staging-ssh-key` (loại *SSH Username with private key*). Hãy viết stage `Deploy via SSH` sử dụng plugin `SSH Agent` (`sshagent(['staging-ssh-key'])`).",
+      "hint1": "`sshagent` tự động nạp private key vào `ssh-agent` tạm thời trong bộ nhớ và dọn sạch khi thoát khối.",
+      "hint2": "Có thể truyền lệnh từ xa ngay sau `ssh deploy@192.168.56.20 \"...\"`.",
+      "solutionMd": "```groovy\n        stage('Deploy Staging via SSH') {\n            steps {\n                sshagent(credentials: ['staging-ssh-key']) {\n                    sh '''\n                        ssh -o StrictHostKeyChecking=accept-new deploy@192.168.56.20 \"\n                            cd /opt/myapp && docker compose pull && docker compose up -d\n                        \"\n                    '''\n                }\n            }\n        }\n```",
+      "explanationMd": "`sshagent` không ghi private key thô ra workspace và tự động gỡ key khỏi agent sau khi chạy xong stage.",
+      "alternativeMd": "Dùng `ansible-playbook` kết hợp `sshagent` để triển khai lên nhiều server cùng lúc.",
+      "extensionMd": "Thay `StrictHostKeyChecking=accept-new` bằng `known_hosts` cố định trên Production để chống Man-in-the-Middle.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Dùng `sshagent(credentials: ['staging-ssh-key'])`.",
+        "Có `-o StrictHostKeyChecking=accept-new` (hoặc `known_hosts` cấu hình sẵn) để không bị treo hỏi `yes/no`."
+      ],
+      "verifyMd": "Jenkins SSH thành công sang `192.168.56.20` không hỏi mật khẩu và không bị treo ở prompt `Are you sure you want to continue connecting?`.",
+      "pitfallsMd": "Quên `-o StrictHostKeyChecking=accept-new` (hoặc chưa thêm host key vào `known_hosts` của Jenkins) khiến lệnh `ssh` treo vĩnh viễn chờ gõ `yes`!"
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Thiết lập GitLab / GitHub Webhook kích hoạt Jenkins tự động",
+      "promptMd": "Trình bày các bước cấu hình **Webhook** từ GitHub (hoặc GitLab CE) tới Jenkins Controller đang chạy ở `https://ci.company.com`: (1) trên Jenkins cần cài plugin và bật trigger nào? (2) trên GitHub/GitLab cấu hình Payload URL, Secret Token và Events gì? (3) Nếu Jenkins chạy ở máy local (`localhost:8080`) thì làm sao GitHub trên Internet gọi Webhook về được?",
+      "hint1": "GitHub/GitLab trên Internet không gọi được vào `http://localhost:8080` trên laptop của bạn.",
+      "hint2": "Với GitHub Pipeline job đơn, tick chọn *GitHub hook trigger for GITScm polling*.",
+      "solutionMd": "1. **Trên Jenkins:**\n   - Cài plugin *GitHub* (hoặc *GitLab* / *Multibranch Scan Webhook Trigger*).\n   - Trong cấu hình Job → *Build Triggers*: tick **GitHub hook trigger for GITScm polling** (với Multibranch dùng *Scan by webhook* kèm token).\n2. **Trên GitHub / GitLab:**\n   - Vào *Repo Settings → Webhooks → Add webhook*.\n   - Payload URL: `https://ci.company.com/github-webhook/` (GitHub) hoặc `https://ci.company.com/multibranch-webhook-trigger/invoke?token=MY_TOKEN`.\n   - Content type: `application/json`, Events: *Just the push event* + *Pull requests*.\n3. **Khi Jenkins chạy ở máy local:** GitHub trên Internet không thấy `localhost:8080`; cần dựng **GitLab CE / Gitea** trong cùng mạng Docker/LAN với Jenkins, hoặc dùng công cụ tunnel (`ngrok http 8080` / `cloudflared`) để mở URL tạm thời.",
+      "explanationMd": "Webhook loại bỏ hoàn toàn độ trễ của Poll SCM và giảm tải cho Git server.",
+      "alternativeMd": "Nếu mạng công ty chặn chiều vào từ GitHub Cloud, đặt Jenkins Runner sau reverse proxy chỉ whitelist dải IP Webhook của GitHub, hoặc fallback về Poll SCM.",
+      "extensionMd": "Kiểm tra *GitHub Hook Log* ngay trên menu bên trái của Job Jenkins để debug lý do webhook không trigger.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Nêu đúng endpoint `/github-webhook/` (GitHub) hoặc `/project/<job-name>` / `/multibranch-webhook-trigger/invoke`.",
+        "Nêu cách test local bằng tunnel (`ngrok` / `cloudflared`) hoặc dùng **GitLab CE** nội bộ chung mạng Docker/LAN."
+      ],
+      "verifyMd": "Bấm *Test Webhook* trên GitHub/GitLab trả về HTTP `200 OK` và Jenkins lập tức khởi chạy build mới.",
+      "pitfallsMd": "Quên dấu `/` ở cuối `/github-webhook/` khiến GitHub nhận HTTP 302/404, hoặc dùng `localhost` trong URL webhook của GitHub."
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Ghim phiên bản Shared Library (@Library) & Tổ chức cấu trúc src/ + resources/",
+      "promptMd": "Trong doanh nghiệp, 30 dự án đang cùng dùng `@Library('company-ci-lib') _`. Một ngày, kỹ sư DevOps sửa hàm `buildDockerImage` trên nhánh `main` của Shared Library vô tình làm gãy build của 20 dự án cũ! Hãy trình bày 2 biện pháp quản trị Shared Library an toàn: (1) Ghim phiên bản theo Git Tag (`@Library('company-ci-lib@v2.1.0') _`); (2) Tách template cấu hình vào `resources/` và đọc bằng `libraryResource`.",
+      "hint1": "Không bao giờ để mọi dự án Production bám theo `@main` không ghim phiên bản!",
+      "hint2": "Hàm `libraryResource` đọc nội dung file tĩnh nằm trong thư mục `resources/` của Shared Library.",
+      "solutionMd": "1. **Ghim phiên bản theo SemVer Tag:**\n   - Tạo Git tag (`v1.0.0`, `v2.0.0`) trên repo Shared Library.\n   - Trong `Jenkinsfile` các dự án: `@Library('company-ci-lib@v1.0.0') _` (hoặc nâng dần từng dự án sang `@v2.0.0` sau khi đã test).\n2. **Đóng gói file cấu hình mẫu trong `resources/`:**\n```groovy\n// vars/writeDefaultDockerfile.groovy\ndef call() {\n    def content = libraryResource 'com/company/Dockerfile.java'\n    writeFile file: 'Dockerfile', text: content\n}\n```",
+      "explanationMd": "Quản lý phiên bản Shared Library bằng Git Tags giúp nâng cấp hạ tầng CI/CD có kiểm soát mà không gây đứt gãy hàng loạt dự án đang chạy ổn định.",
+      "alternativeMd": "Dùng nhánh `v1` (major tag) nếu muốn tự động nhận bản vá lỗi tương thích ngược nhưng vẫn chặn breaking changes `v2`.",
+      "extensionMd": "Viết Unit Test cho Shared Library bằng framework `JenkinsPipelineUnit`.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Nêu cách ghim tag `@Library('lib@v2.1.0')`.",
+        "Minh họa hàm `libraryResource('com/company/nginx.conf')` trong `vars/`."
+      ],
+      "verifyMd": "Dự án dùng `@v1.0.0` không bị ảnh hưởng khi commit mới được đẩy lên `main` của Shared Library.",
+      "pitfallsMd": "Bật tùy chọn *Load implicitly* với nhánh `main` cho toàn bộ 30 dự án Production."
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Xử lý an toàn Credentials trong Shared Library & Không vi phạm Serializable (CPS)",
+      "promptMd": "Khi viết class Groovy trong `src/com/example/Docker.groovy` của Jenkins Shared Library, nếu quên `implements Serializable` hoặc dùng các cấu trúc không tương thích với **CPS (Continuation-Passing Style)** của Jenkins (như gọi `for` hoặc lambda trong một số method không gắn `@NonCPS`), Jenkins sẽ báo lỗi `java.io.NotSerializableException`. Hãy giải thích ngắn gọn quy tắc `implements Serializable` và `@NonCPS` trong Jenkins Groovy.",
+      "hint1": "Jenkins dùng engine CPS để tạm dừng và khôi phục Pipeline (kể cả khi Controller khởi động lại giữa chừng!).",
+      "hint2": "Hàm đánh dấu `@NonCPS` không được gọi các Jenkins step (`sh`, `echo`, `withCredentials`), chỉ dùng để xử lý logic thuần nhanh gọn.",
+      "solutionMd": "- **`implements Serializable`:** Mọi class trong `src/` của Shared Library (như `class Docker implements Serializable`) bắt buộc phải implement `Serializable` để Jenkins có thể lưu trạng thái biến xuống đĩa tại mỗi bước checkpoint của Pipeline.\n- **`@NonCPS`:** Dùng cho các hàm xử lý thuần Groovy (parse JSON/Map, sort list phức tạp) không gọi bất kỳ Jenkins step nào (`sh`, `echo`, `sleep`), giúp tránh lỗi `NotSerializableException` với các đối tượng Java/Groovy không serializable (như `JsonSlurper` iterator).",
+      "explanationMd": "Đây là kiến thức chuyên sâu giúp bạn không bị bế tắc khi phát triển các Shared Library phức tạp cho doanh nghiệp.",
+      "alternativeMd": "Đưa các bước xử lý JSON/logic phức tạp sang script Python/Bash ngắn gọi qua `sh` để tránh hoàn toàn rắc rối CPS Groovy.",
+      "extensionMd": "Thử parse JSON bằng `readJSON` (plugin Pipeline Utility Steps) thay cho `JsonSlurper`.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích `Serializable` (Jenkins lưu trạng thái pipeline xuống đĩa để có thể resume khi Controller restart).",
+        "Nêu công dụng của `@NonCPS` cho các hàm xử lý dữ liệu/JSON thuần."
+      ],
+      "verifyMd": "Class trong `src/` có `implements Serializable` và nhận `script` qua constructor chạy mượt không lỗi CPS.",
+      "pitfallsMd": "Đặt `@NonCPS` lên một hàm có gọi `sh '...'` bên trong (làm pipeline dừng sai hoặc chỉ chạy lệnh đầu tiên!)."
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Lỗi 'Jenkinsfile not found' hoặc Pull Request không trigger trong Multibranch Pipeline",
+      "promptMd": "Bạn tạo Multibranch Pipeline trỏ tới repo Git, nhưng khi bấm *Scan Repository Now* lại thấy log báo `Jenkinsfile not found` trên tất cả các nhánh (dù trong repo có file `jenkinsfile` viết thường), hoặc nhánh chính chạy được nhưng khi mở Pull Request lại không thấy mục PR. Hãy chỉ ra 2 nguyên nhân và cách sửa.",
+      "hint1": "Mặc định Jenkins tìm chính xác tên `Jenkinsfile` (J viết hoa).",
+      "hint2": "Để quét PR trên GitHub/GitLab, kiểm tra mục *Behaviors* trong cấu hình Multibranch.",
+      "solutionMd": "**2 nguyên nhân và cách sửa:**\n1. **Lỗi `Jenkinsfile not found`:** Hệ điều hành Linux phân biệt chữ hoa/thường; file trong repo đặt tên `jenkinsfile` (chữ thường) hoặc nằm trong thư mục con `ci/Jenkinsfile`. **Sửa:** Đổi tên thành `Jenkinsfile` (hoặc chỉnh *Build Configuration → Script Path* trong Multibranch thành `ci/Jenkinsfile`).\n2. **Không thấy Pull Request:** Trong phần *Branch Sources → Behaviors* của Multibranch Pipeline, phải bật **Discover pull requests from origin** (với GitHub/GitLab plugin) để Jenkins tạo tab *Pull Requests* riêng.",
+      "explanationMd": "Kiểm tra chính tả `Jenkinsfile` và *Behaviors* của Branch Source giải quyết hầu hết lỗi cấu hình Multibranch.",
+      "alternativeMd": "Nếu dùng monorepo có nhiều dịch vụ, đặt `ci/service-a/Jenkinsfile` và trỏ `Script Path` tương ứng cho mỗi Multibranch job.",
+      "extensionMd": "Tìm hiểu tùy chọn *Filter by name (with regular expression)* trong Behaviors của Multibranch.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Nguyên nhân 1: Linux phân biệt hoa/thường (`Jenkinsfile` chữ J hoa vs `jenkinsfile` chữ thường), hoặc *Script Path* cấu hình sai.",
+        "Nguyên nhân 2: Trong *Branch Sources → Behaviors*, chưa thêm *Discover pull requests from origin*."
+      ],
+      "verifyMd": "*Scan Repository Log* hiện `Found Jenkinsfile` và liệt kê cả nhánh thường lẫn PR.",
+      "pitfallsMd": "Để *Discover pull requests from forks* chạy tự động code của người lạ trên Internet với quyền truy cập Credentials nội bộ!"
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Lỗi 'Scripts not permitted to use method...' (In-Process Script Approval) hoặc lộ Credential",
+      "promptMd": "Khi chạy một `Jenkinsfile` hoặc Shared Library mới, bạn gặp lỗi:\n```text\norg.jenkinsci.plugins.scriptsecurity.sandbox.RejectedAccessException: Scripts not permitted to use method groovy.json.JsonSlurper parseText java.lang.String\n```\nHãy giải thích cơ chế **Groovy Sandbox** của Jenkins, cách xử lý an toàn (dùng step chuẩn thay thế hoặc duyệt tại *In-process Script Approval*), và nhắc lại vì sao không được tắt Sandbox.",
+      "hint1": "Jenkins chặn các API Java/Groovy nguy hiểm trong `Jenkinsfile` thông qua Groovy Sandbox.",
+      "hint2": "Shared Library khai báo ở mức Global Admin mặc định được tin cậy (không bị Sandbox chặn nhiều như `Jenkinsfile` của từng repo).",
+      "solutionMd": "**Nguyên nhân:** Để bảo vệ Jenkins Controller khỏi việc bất kỳ developer nào viết code Groovy đọc file hệ thống hoặc tắt Jenkins, mọi `Jenkinsfile` trong repo chạy bên trong **Groovy Sandbox**. Các hàm chưa được whitelist (như `JsonSlurper`) sẽ bị `RejectedAccessException`.\n\n**Cách xử lý chuẩn:**\n1. **Ưu tiên dùng Pipeline Steps có sẵn:** Thay `JsonSlurper` bằng step `readJSON` (của plugin *Pipeline Utility Steps*) vốn an toàn và tương thích CPS.\n2. **Hoặc Admin kiểm tra & duyệt:** Vào *Manage Jenkins → In-process Script Approval* để duyệt riêng chữ ký hàm an toàn đó.\n3. **Đưa vào Global Shared Library:** Các hàm trong Global Shared Library do Admin quản lý được chạy ở chế độ tin cậy (Trusted).",
+      "explanationMd": "Không bao giờ bỏ tick *Use Groovy Sandbox* cho các repo có nhiều người đóng góp.",
+      "alternativeMd": "Xử lý JSON bằng `jq` hoặc `python3` bên trong lệnh `sh` trên Agent.",
+      "extensionMd": "Kiểm tra danh sách các hàm đang chờ duyệt trong *In-process Script Approval*.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích cơ chế Sandbox bảo vệ Controller khỏi mã độc.",
+        "Nêu 2 cách xử lý: dùng step có sẵn (`readJSON`) hoặc Admin duyệt trong *Manage Jenkins → In-process Script Approval* (hoặc đặt trong Shared Library vốn chạy ngoài sandbox nếu đánh dấu Trusted)."
+      ],
+      "verifyMd": "Pipeline chạy qua bước xử lý JSON không còn `RejectedAccessException`.",
+      "pitfallsMd": "Bấm *Approve* bừa bãi các phương thức nguy hiểm như `java.lang.Runtime exec` hoặc tắt Sandbox."
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống thực tế: Tổ chức lại 25 Microservice dùng chung một quy trình CI/CD nhất quán",
+      "promptMd": "Công ty có 25 microservice (15 Java Maven, 10 Node.js) đều cần: Checkout → Unit Test → Build Docker → Push ECR/Nexus → Deploy Staging. Hiện tại 25 repo đang copy-paste 25 file `Jenkinsfile` dài 150 dòng giống hệt nhau. Mỗi lần đổi URL Nexus hay thêm bước Trivy Scan, team DevOps phải mở 25 Pull Request! Hãy thiết kế giải pháp Shared Library để rút mỗi `Jenkinsfile` xuống dưới 15 dòng.",
+      "hint1": "Trong Jenkins Shared Library, bạn hoàn toàn có thể đặt CẢ khối `pipeline { ... }` vào trong hàm `call(Map config)` của `vars/standardPipeline.groovy`!",
+      "hint2": "Đây là mẫu thiết kế cao cấp nhất của Jenkins Shared Library.",
+      "solutionMd": "**Giải pháp Pipeline Template trong Shared Library (`vars/standardPipeline.groovy`):**\n```groovy\n// vars/standardPipeline.groovy (trong repo Shared Library)\ndef call(Map cfg) {\n    pipeline {\n        agent any\n        stages {\n            stage('Test') {\n                steps {\n                    script {\n                        if (cfg.type == 'java') { sh 'mvn test -B' }\n                        else { sh 'npm ci && npm test' }\n                    }\n                }\n            }\n            stage('Docker Build & Scan') {\n                steps {\n                    sh \"docker build -t ${cfg.registry}/${cfg.appName}:1.0.${env.BUILD_NUMBER} .\"\n                    sh \"trivy image --exit-code 1 --severity CRITICAL ${cfg.registry}/${cfg.appName}:1.0.${env.BUILD_NUMBER}\"\n                }\n            }\n        }\n    }\n}\n```\n**Khi đó `Jenkinsfile` ở cả 25 repo chỉ còn đúng 6 dòng:**\n```groovy\n@Library('company-ci-lib@v1.0.0') _\nstandardPipeline(\n    appName: 'orders-api',\n    type: 'java',\n    registry: 'nexus.company.local:8083'\n)\n```",
+      "explanationMd": "Đóng gói toàn bộ Declarative Pipeline vào `vars/standardPipeline.groovy` biến quy trình CI/CD của cả công ty thành một nền tảng thống nhất (Internal Developer Platform): thêm Trivy Scan chỉ cần sửa đúng 1 chỗ trong Shared Library!",
+      "alternativeMd": "Tách thành từng step nhỏ (`buildApp()`, `scanImage()`, `pushImage()`) nếu các repo có cấu trúc stage khác nhau nhiều.",
+      "extensionMd": "Thêm tham số tùy chọn `skipScan: false` với giá trị mặc định trong `Map cfg`.",
+      "isSupplement": true,
+      "isVerified": false,
+      "criteria": [
+        "Thiết kế Declarative Pipeline Template ngay trong Shared Library (`vars/standardJavaPipeline.groovy` hoặc `vars/standardPipeline.groovy`).",
+        "Mỗi repo chỉ còn ~5–10 dòng gọi hàm truyền tham số riêng (`appName`, `type`, `port`)."
+      ],
+      "verifyMd": "25 repo dùng chung một chuẩn CI/CD, nâng cấp quy trình tập trung qua Git Tag của Shared Library.",
+      "pitfallsMd": "Không ghim phiên bản `@v1.0.0` khiến khi thử nghiệm tính năng mới trên Shared Library làm hỏng cả 25 repo."
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Bộ khung Shared Library + Multibranch Jenkinsfile hoàn chỉnh",
+      "promptMd": "Xây dựng bộ khung 2 thành phần sẵn sàng đưa lên Jenkins:\n1. Thư mục `shared-lib/` chứa `src/com/devops/CiHelper.groovy` (class `Serializable` có method `buildAndTag(image, tag)`) và `vars/ciBuildDocker.groovy`.\n2. Thư mục `sample-app/` chứa `Jenkinsfile` Multibranch sử dụng `@Library('shared-lib') _`, đọc credentials qua `withCredentials`, chạy `parallel` test, chỉ build & push Docker trên nhánh `main` hoặc `develop`, và dọn workspace trong `post { always { cleanWs() } }`.",
+      "hint1": "Dùng `anyOf { branch 'main'; branch 'develop' }` trong `when`.",
+      "hint2": "Kiểm tra lại toàn bộ cú pháp dấu nháy đơn trong `sh` khi dùng credentials.",
+      "solutionMd": "```groovy\n// shared-lib/src/com/devops/CiHelper.groovy\npackage com.devops\n\nclass CiHelper implements Serializable {\n    def script\n    CiHelper(script) { this.script = script }\n\n    def buildAndPush(String fullImage, String credsId, String registry) {\n        script.sh \"docker build -t ${fullImage} .\"\n        script.withCredentials([script.usernamePassword(\n            credentialsId: credsId, usernameVariable: 'U', passwordVariable: 'P'\n        )]) {\n            script.sh \"echo \\\"\\$P\\\" | docker login ${registry} -u \\\"\\$U\\\" --password-stdin\"\n            script.sh \"docker push ${fullImage}\"\n        }\n    }\n}\n```\n```groovy\n// shared-lib/vars/ciBuildAndPush.groovy\nimport com.devops.CiHelper\ndef call(String fullImage, String credsId, String registry) {\n    new CiHelper(this).buildAndPush(fullImage, credsId, registry)\n}\n```\n```groovy\n// sample-app/Jenkinsfile\n@Library('shared-lib') _\npipeline {\n    agent any\n    environment {\n        REG = 'localhost:5050'\n        IMG = \"${REG}/sample-app:1.0.${env.BUILD_NUMBER}\"\n    }\n    stages {\n        stage('Test') {\n            parallel {\n                stage('Unit') { steps { sh 'echo \"Unit OK\"' } }\n                stage('Lint') { steps { sh 'echo \"Lint OK\"' } }\n            }\n        }\n        stage('Docker Build & Push') {\n            when {\n                beforeAgent true\n                anyOf { branch 'main'; branch 'develop' }\n            }\n            steps {\n                script { ciBuildAndPush(env.IMG, 'registry-creds', env.REG) }\n            }\n        }\n    }\n    post {\n        always { cleanWs() }\n    }\n}\n```",
+      "explanationMd": "Kết hợp toàn bộ kiến thức Ngày 38 thành bộ mẫu chuẩn có thể áp dụng ngay cho dự án thật.",
+      "alternativeMd": "Đơn giản hóa bằng cách chỉ dùng `vars/` nếu không cần class OOP trong `src/`.",
+      "extensionMd": "Thêm bước `docker rmi ${fullImage}` vào cuối `buildAndPush` để không làm đầy ổ đĩa Agent.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Đủ `shared-lib/src/...`, `shared-lib/vars/...`, `sample-app/Jenkinsfile`.",
+        "Có `Serializable`, `withCredentials`, `parallel`, `when { anyOf { branch 'main'; branch 'develop' } }`, `post`."
+      ],
+      "verifyMd": "Cấu trúc thư mục và cú pháp Groovy khớp chuẩn Jenkins Shared Library.",
+      "pitfallsMd": "Quên `package com.devops` ở dòng đầu file `.groovy` trong `src/com/devops/`."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "DRY (Don't Repeat Yourself) trong CI/CD với Shared Libraries",
+      "scenarioMd": "Mỗi dự án mới lại copy-paste một `Jenkinsfile` 150 dòng từ dự án cũ, dần dần tạo ra hàng chục bản sao khác nhau khó bảo trì.",
+      "reflectionMd": "Shared Library biến đội ngũ DevOps từ 'người sửa từng pipeline lẻ' thành 'người xây dựng nền tảng' như thế nào?",
+      "suggestedAnswerMd": "Khi đóng gói các bước chuẩn (build, scan, push, notify) vào Shared Library có phiên bản (Git Tag), đội ngũ phát triển chỉ cần khai báo vài dòng cấu hình. Đội DevOps có thể cập nhật chuẩn bảo mật hay công cụ mới cho toàn công ty tại một nơi duy nhất."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Principle of Least Privilege cho Webhooks & Pull Requests",
+      "scenarioMd": "Bạn bật Multibranch Pipeline tự động build cả các Pull Request từ fork bên ngoài (open source) và cấp quyền truy cập `AWS_PROD_KEY` cho mọi nhánh.",
+      "reflectionMd": "Rủi ro bảo mật nghiêm trọng của việc mở Credentials Production cho nhánh feature/PR là gì?",
+      "suggestedAnswerMd": "Bất kỳ ai mở PR đều có thể sửa `Jenkinsfile` trong PR để in hoặc gửi trộm Credentials ra ngoài! Giải pháp: không cấp quyền chạy tự động PR từ fork lạ, và dùng cơ chế phân quyền Credential theo nhánh/folder hoặc khóa nhánh `main` qua Protected Branch trước khi dùng Secret Production."
+    },
+    {
+      "orderIndex": 3,
+      "title": "Event-Driven CI với Webhooks thay vì Polling",
+      "scenarioMd": "100 dự án cùng đặt Poll SCM mỗi phút 1 lần tạo ra 100 request/phút vô ích lên GitLab/GitHub ngay cả lúc nửa đêm không ai code.",
+      "reflectionMd": "Vì sao Webhook là chuẩn mực cho hệ thống CI/CD hiện đại?",
+      "suggestedAnswerMd": "Webhook chỉ kích hoạt khi thực sự có sự kiện (`push`, `merge_request`), vừa phản hồi tức thì (< 1 giây) cho developer vừa giảm tải hoàn toàn cho cả Git server lẫn Jenkins Controller."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Ưu điểm chính của **Multibranch Pipeline** so với Pipeline job đơn lẻ thông thường là gì?",
+      "payload": {
+        "options": [
+          "Tự động quét và tạo/xóa pipeline con cho từng nhánh và Pull/Merge Request có chứa `Jenkinsfile`, cung cấp sẵn `BRANCH_NAME`",
+          "Tự động chạy không cần `Jenkinsfile`",
+          "Tự động merge Pull Request không cần review",
+          "Chỉ chạy trên nhánh `main`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Multibranch Pipeline tự động hóa việc quản lý build theo vòng đời các nhánh trong Git.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Trong Jenkins Credentials, sự khác nhau giữa scope **Global** và **System** là gì?",
+      "payload": {
+        "options": [
+          "**Global** có thể sử dụng bởi các Jobs/Pipelines; **System** chỉ dành cho cấu hình nội bộ của chính hệ thống Jenkins (không cho Job dùng)",
+          "**System** dùng cho tất cả mọi Job",
+          "**Global** chỉ dùng cho GitHub",
+          "Hai scope hoàn toàn giống nhau"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Credentials lưu cho Pipeline build/deploy phải chọn scope **Global** (hoặc giới hạn trong một Folder).",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Khi khai báo `DOCKER_AUTH = credentials('docker-creds')` (loại Username with password) trong khối `environment {}`, Jenkins tự động sinh thêm 2 biến môi trường nào?",
+      "payload": {
+        "options": [
+          "DOCKER_AUTH_USER và DOCKER_AUTH_PASS",
+          "DOCKER_AUTH_USR và DOCKER_AUTH_PSW",
+          "DOCKER_AUTH_NAME và DOCKER_AUTH_SECRET",
+          "DOCKER_USER và DOCKER_PASSWORD"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Quy ước hậu tố của `credentials()` trong `environment {}` là `_USR` và `_PSW`.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Đúng hay Sai: Khi dùng `withCredentials([file(credentialsId: 'kube-cfg', variable: 'KUBECONFIG')])`, file bí mật tạm thời sẽ tự động bị xóa khỏi Build Agent ngay sau khi kết thúc khối `{ ... }`.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. `withCredentials` luôn dọn dẹp secret file tạm ngay khi thoát khỏi scope của nó.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Ghép mỗi thư mục trong **Jenkins Shared Library** với đúng vai trò của nó:",
+      "payload": {
+        "pairs": {
+          "vars/": "Chứa các custom step Groovy (hàm call) gọi trực tiếp từ Jenkinsfile",
+          "src/": "Chứa các class Groovy chuẩn OOP (package com.example...)",
+          "resources/": "Chứa các file tĩnh/template đọc bằng libraryResource()"
+        }
+      },
+      "explanationMd": "Cấu trúc 3 thư mục tiêu chuẩn của Jenkins Shared Library.",
+      "type": "match",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Dòng đầu tiên trong `Jenkinsfile` để nạp một Shared Library tên `my-lib` (ghim phiên bản `v1.0.0`) là: `@Library('my-lib@v1.0.0') ______`.",
+      "payload": {
+        "acceptedAnswers": [
+          "_"
+        ]
+      },
+      "explanationMd": "Ký tự `_` là placeholder khi không có câu lệnh `import` đi kèm ngay dưới `@Library(...)`.",
+      "type": "fill",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Mọi class Groovy đặt trong thư mục `src/` của Jenkins Shared Library bắt buộc phải `implements` interface nào để không bị lỗi khi Jenkins lưu trạng thái Pipeline?",
+      "payload": {
+        "options": [
+          "Cloneable",
+          "Serializable",
+          "Runnable",
+          "Comparable"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Jenkins CPS engine yêu cầu các đối tượng giữ trạng thái qua các step phải `implements Serializable`.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Chọn TẤT CẢ các lưu ý đúng khi cấu hình **GitHub/GitLab Webhook** kích hoạt Jenkins:",
+      "payload": {
+        "options": [
+          "Webhook gửi HTTP POST từ Git server sang Jenkins ngay khi có push (nhanh hơn Poll SCM)",
+          "Job cần bật tùy chọn trigger tương ứng (như GitHub hook trigger for GITScm polling)",
+          "GitHub Cloud trên Internet có thể gọi trực tiếp vào http://localhost:8080 trên máy cá nhân không cần tunnel",
+          "Endpoint webhook GitHub mặc định của Jenkins là /github-webhook/"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
+      },
+      "explanationMd": "GitHub Cloud trên Internet không gọi được `localhost:8080` trừ khi dùng tunnel (`ngrok`) hoặc chạy GitLab CE/Gitea trong cùng mạng nội bộ.",
+      "type": "multi",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Khi dùng `sshagent(credentials: ['ssh-key'])` trong `Jenkinsfile` để chạy lệnh `ssh` sang server mới, tùy chọn nào giúp lệnh `ssh` không bị treo hỏi xác nhận `Are you sure you want to continue connecting (yes/no)?`?",
+      "payload": {
+        "options": [
+          "-o StrictHostKeyChecking=accept-new (hoặc thêm sẵn vào known_hosts)",
+          "-o PasswordAuthentication=yes",
+          "-o Compression=no",
+          "-o Port=80"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`StrictHostKeyChecking=accept-new` tự chấp nhận host key lần đầu tiên (hoặc cấu hình `known_hosts` trước cho Production).",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Sắp xếp đúng thứ tự tạo và sử dụng một **Jenkins Shared Library**:",
+      "payload": {
+        "items": [
+          "Khai báo Shared Library trong Manage Jenkins -> System (hoặc cấp Folder)",
+          "Tạo Git repo chứa thư mục vars/ và src/ rồi đẩy lên Git",
+          "Thêm @Library('ten-lib@v1.0.0') _ vào đầu Jenkinsfile và gọi hàm"
+        ],
+        "correctOrder": [
+          "Tạo Git repo chứa thư mục vars/ và src/ rồi đẩy lên Git",
+          "Khai báo Shared Library trong Manage Jenkins -> System (hoặc cấp Folder)",
+          "Thêm @Library('ten-lib@v1.0.0') _ vào đầu Jenkinsfile và gọi hàm"
+        ]
+      },
+      "explanationMd": "Tạo repo Shared Library → đăng ký tên trong Jenkins → tham chiếu qua `@Library` trong `Jenkinsfile`.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Đúng hay Sai: Để nhanh chóng hết lỗi `RejectedAccessException` trong `Jenkinsfile`, bạn nên tắt hoàn toàn tính năng **Groovy Sandbox** cho tất cả các dự án.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai nghiêm trọng! Tắt Groovy Sandbox cho phép bất kỳ ai sửa `Jenkinsfile` trong repo chạy mã Java tùy ý trực tiếp trên Jenkins Controller.",
+      "type": "truefalse",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Tại sao nên ghim phiên bản tag (`@Library('ci-lib@v1.2.0') _`) thay vì luôn dùng `@main` cho các dự án Production?",
+      "payload": {
+        "options": [
+          "Để tránh việc một thay đổi chưa tương thích trên nhánh `main` của Shared Library làm gãy đồng loạt hàng chục pipeline Production đang chạy ổn định",
+          "Vì Jenkins không hỗ trợ nhánh `main`",
+          "Để tăng tốc độ clone lên 10 lần",
+          "Để ẩn log console"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ghim phiên bản Shared Library giúp nâng cấp từng dự án có kiểm soát.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Khi sử dụng `Jenkinsfile` lưu trong một đường dẫn khác (ví dụ `ci/Jenkinsfile` thay vì `Jenkinsfile` ở gốc repo) cho Multibranch Pipeline, bạn chỉnh trường nào trong cấu hình Job?",
+      "payload": {
+        "options": [
+          "Build Configuration -> Script Path",
+          "Branch Sources -> Credentials",
+          "Build Triggers -> Poll SCM",
+          "Global Tool Configuration"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`Script Path` mặc định là `Jenkinsfile`; có thể đổi thành `ci/Jenkinsfile`.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Để đọc nội dung một file cấu hình mẫu nằm trong thư mục `resources/com/company/nginx.conf` của Shared Library, ta dùng step nào?",
+      "payload": {
+        "options": [
+          "readFile 'resources/...'",
+          "libraryResource 'com/company/nginx.conf'",
+          "load 'nginx.conf'",
+          "stash 'nginx.conf'"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`libraryResource` đọc file từ thư mục `resources/` của Shared Library.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Annotation `______` trong Groovy Shared Library đánh dấu một hàm xử lý thuần túy (không chứa Jenkins step như `sh`/`echo`) để tránh lỗi `NotSerializableException` của CPS.",
+      "payload": {
+        "acceptedAnswers": [
+          "@NonCPS",
+          "NonCPS"
+        ]
+      },
+      "explanationMd": "`@NonCPS` chạy hàm ngoài bộ biến đổi CPS của Jenkins.",
+      "type": "fill",
+      "level": "remember"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "Multibranch Pipeline",
+      "back": "Tự động tạo/xóa pipeline con cho từng nhánh & PR có Jenkinsfile, cung cấp biến env.BRANCH_NAME."
+    },
+    {
+      "front": "Jenkins Credentials Scopes",
+      "back": "Global (cho Jobs/Pipelines dùng) vs System (chỉ cho hệ thống Jenkins nội bộ)."
+    },
+    {
+      "front": "Shared Library 3 thư mục",
+      "back": "vars/ (custom steps), src/ (Groovy classes implements Serializable), resources/ (đọc bằng libraryResource)."
+    },
+    {
+      "front": "Ghim phiên bản Shared Library",
+      "back": "@Library('my-lib@v1.0.0') _ giúp thay đổi trên nhánh main của thư viện không làm gãy các repo cũ."
+    },
+    {
+      "front": "Poll SCM vs Webhook",
+      "back": "Poll SCM định kỳ hỏi Git (trễ, tốn tài nguyên); Webhook gửi HTTP POST từ Git ngay khi push (tức thì)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Làm thế nào để chia sẻ logic CI/CD dùng chung cho 20 microservice khác nhau trong Jenkins?",
+      "sampleAnswer": "Tạo một **Jenkins Shared Library** lưu trên Git repo riêng gồm `vars/` (custom steps hoặc cả `standardPipeline` template), `src/` (Groovy classes `implements Serializable`) và `resources/`. Đăng ký trên Jenkins, ghim phiên bản bằng Git Tag (`@Library('company-lib@v1.0.0') _`) để các repo gọi lại chỉ với vài dòng cấu hình."
+    },
+    {
+      "question": "Bạn quản lý mật khẩu, SSH key và kubeconfig trong Jenkins Pipeline như thế nào để không bao giờ bị lộ?",
+      "sampleAnswer": "Lưu toàn bộ vào **Jenkins Credentials** (scope Global/Folder), tuyệt đối không lưu trong Git. Trong `Jenkinsfile`, nạp bằng `credentials()` hoặc `withCredentials` / `sshagent`, và luôn viết lệnh `sh '...'` bằng nháy đơn để Shell tự đọc biến môi trường, giúp Jenkins tự động che giá trị thành `****` trong log."
+    },
+    {
+      "question": "Khi nào dùng Multibranch Pipeline và làm sao tránh việc PR từ fork lạ lạm dụng Credentials?",
+      "sampleAnswer": "Dùng Multibranch Pipeline cho mọi dự án Git có nhiều nhánh (`main`, `develop`, `feat/*`, PR) để tự động chạy test theo nhánh. Để an toàn, tắt *Discover pull requests from forks* (hoặc yêu cầu duyệt trước khi build PR ngoài) và tách Credentials nhạy cảm chỉ dùng cho nhánh `main`."
+    }
+  ],
+  "resources": [
+    {
+      "title": "NEW Handouts: 08 - CI/CD with Jenkins (s23, 26-34)",
+      "sourcePath": "NEW handouts + checklists/08 - Jenkins Handout.pdf",
+      "resourceType": "pdf"
+    },
+    {
+      "title": "Lesson 9: DevOps Introduction - Gradle & Jenkins (s25-27)",
+      "sourcePath": "Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf",
+      "resourceType": "pdf"
+    }
+  ]
+}

@@ -1,0 +1,509 @@
+{
+  "dayNumber": 28,
+  "moduleCode": "M08",
+  "title": "Ôn tập & Kiểm tra tổng hợp Tuần 4 (Python/Boto3, Databases & Docker Core)",
+  "type": "review",
+  "week": 4,
+  "durationMinutes": 270,
+  "objectives": [
+    "Hệ thống hóa toàn bộ kiến thức Tuần 4: Python & Boto3 Automation (Ngày 22-24), Databases Dev/Test/Prod & 6 loại DB (Ngày 25-26), và Docker Architecture & Core CLI (Ngày 27).",
+    "Giải quyết các bài tập tổng hợp kết hợp Python + PostgreSQL/Redis + Docker CLI để kiểm chứng tư duy liên kết giữa các module.",
+    "Hoàn thành bài kiểm tra tổng hợp Tuần 4 gồm 18 câu hỏi nhiều dạng."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 22 đến Ngày 27."
+  ],
+  "costWarningMd": null,
+  "theoryMd": "## Tổng hợp kiến thức Tuần 4\n\n```mermaid\nflowchart LR\n    M06[\"M06 (N22-24): Python, requests, boto3, paramiko\"] --> M07[\"M07 (N25-26): Databases (6 loại DB, ACID, Backup/PITR, Cache)\"]\n    M07 --> M08[\"M08 (N27): Docker Core (Namespaces, cgroups, CLI, Debug)\"]\n```\n\n### Bảng rà soát nhanh Tuần 4\n| Chủ đề | Khái niệm & Lệnh trọng tâm |\n| --- | --- |\n| **Python Core & APIs (N22-23)** | PEP 8, `try/except`, `list/set/dict`, OOP, `venv`, `pip freeze`, `requests` (`timeout`, `raise_for_status`, `Retry`), `boto3.client` vs `resource` |\n| **Boto3 & Auto-Heal (N24)** | `describe_instance_status`, `Paginator`, EBS Snapshot backup/rotate (`OwnerIds=['self']`), restore cùng AZ + waiter, `smtplib`, `paramiko` (`recv_exit_status`) |\n| **Databases (N25-26)** | Externalize DB Configs, Replication (Primary/Replica), `pg_dump`/PITR, Index (`EXPLAIN`), Connection Pooling, 6 loại DB (SQL, Key-Value, Document, Wide-Column, Graph, Search-Engine), Polyglot Persistence, `SCAN` vs `KEYS` |\n| **Docker Core (N27)** | Container vs VM (Host Kernel), Namespaces & cgroups (`--memory`, `--cpus`), `run/ps/logs/exec/inspect/stop/rm`, ExitCode 137 (OOMKilled), PID 1 foreground |",
+  "walkthroughMd": "## Walkthrough Ôn tập: Kết hợp Python + Docker + PostgreSQL trong 1 kịch bản tự động\n1. Bật PostgreSQL container bằng `docker run -d` có giới hạn RAM `--memory=256m`.\n2. Dùng Python `subprocess` (hoặc `docker exec`) kiểm tra trạng thái `pg_isready`.\n3. Kiểm tra tài nguyên và log container bằng `docker stats --no-stream` và `docker logs`.\n4. Dọn sạch bằng `docker rm -f`.",
+  "summaryMd": "## Tóm tắt Ôn tập Tuần 4\n- Bạn đã hoàn thành hai module bổ trợ cực kỳ quan trọng là **Python Automation** và **Databases**, đồng thời đặt chân vững chắc vào **Docker**.\n- Tuần 5 (từ Ngày 29) chúng ta sẽ đi sâu vào viết `Dockerfile`, Networking, Volumes, Docker Compose, Private Registry, Build Tools (Maven/Gradle/npm) và Sonatype Nexus.",
+  "nextDayNoteMd": "Ngày mai (Ngày 29) chúng ta học chuyên sâu về **`Dockerfile`**, cơ chế **Image Layers & Caching**, **`CMD` vs `ENTRYPOINT`**, **Multi-stage Builds** và bảo mật Image.",
+  "lab": {
+    "title": "Lab Tổng hợp Tuần 4: Python Health Monitor kiểm tra Container PostgreSQL & Redis trong Docker",
+    "requirementsMd": "- Docker Engine (`postgres:16-alpine`, `redis:7-alpine`, `python:3.11-slim`).",
+    "problemMd": "1. Khởi chạy `pg-w4` (port `5440:5432`, `--memory=256m`) và `redis-w4` (port `6389:6379`, `--memory=128m`).\n2. Viết script Python dùng `socket` + `try/except` kiểm tra kết nối TCP tới `127.0.0.1:5440` và `127.0.0.1:6389` (hàm `check_tcp(host, port, timeout=3)`).\n3. Kiểm tra thông số cgroups và trạng thái qua `docker inspect`.\n4. Dọn sạch cả 2 container.",
+    "solutionMd": "```bash\ndocker run -d --name pg-w4 -p 5440:5432 --memory=256m -e POSTGRES_PASSWORD=pass postgres:16-alpine\ndocker run -d --name redis-w4 -p 6389:6379 --memory=128m redis:7-alpine\nsleep 4\n\ndocker run --rm -i --network host python:3.11-slim python - <<'PY'\nimport socket\n\ndef check_tcp(host: str, port: int, timeout: int = 3) -> bool:\n    try:\n        with socket.create_connection((host, port), timeout=timeout):\n            return True\n    except OSError:\n        return False\n\nfor name, port in [(\"postgres\", 5440), (\"redis\", 6389)]:\n    status = \"UP\" if check_tcp(\"127.0.0.1\", port) else \"DOWN\"\n    print(f\"{name} (:{port}) -> {status}\")\nPY\n\ndocker stats --no-stream pg-w4 redis-w4\ndocker rm -f pg-w4 redis-w4\n```",
+    "isVerified": true,
+    "objectiveMd": "Dựng 2 container (`pg-w4` và `redis-w4`) với giới hạn tài nguyên cgroups, sau đó viết script Python kiểm tra cả 2 container đang chạy (`docker inspect`) và kiểm tra cổng TCP kết nối được từ bên ngoài.",
+    "verifyMd": "- Script Python trả về `OK` cho cả port `5440` và `6389`.\n- `docker stats --no-stream` hiện đúng giới hạn `256MiB` và `128MiB`."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "weekly",
+      "title": "[Tổng hợp N22] Phân tích Log JSON bằng Python an toàn",
+      "promptMd": "Cho file chuỗi các dòng JSON log (có 1 dòng bị hỏng cú pháp JSON). Viết script Python duyệt từng dòng, dùng `json.loads()` trong `try/except json.JSONDecodeError`, thống kê số lượng từng mức `level` (`INFO`, `ERROR`, `WARN`) vào dictionary và đếm số dòng lỗi định dạng.",
+      "hint1": "Dùng `counts[lvl] = counts.get(lvl, 0) + 1`.",
+      "hint2": "Bỏ qua dòng trống bằng `if not line.strip(): continue`.",
+      "solutionMd": "```python\nimport json\n\nraw_logs = [\n    '{\"level\": \"INFO\", \"msg\": \"started\"}',\n    '{\"level\": \"ERROR\", \"msg\": \"db fail\"}',\n    'BROKEN_JSON_LINE',\n    '{\"level\": \"ERROR\", \"msg\": \"timeout\"}',\n    '{\"level\": \"WARN\", \"msg\": \"slow\"}',\n]\n\nstats: dict[str, int] = {}\nbad_lines = 0\nfor line in raw_logs:\n    try:\n        obj = json.loads(line)\n        lvl = obj.get(\"level\", \"UNKNOWN\")\n        stats[lvl] = stats.get(lvl, 0) + 1\n    except json.JSONDecodeError:\n        bad_lines += 1\n\nprint(\"Stats:\", stats, \"| Bad lines:\", bad_lines)\n```",
+      "explanationMd": "Xử lý từng dòng kèm `try/except JSONDecodeError` giúp pipeline phân tích log không bị dừng đột ngột chỉ vì 1 dòng log rác.",
+      "alternativeMd": "Ghi các dòng lỗi ra file `dead_letter.log` để kiểm tra lại sau.",
+      "extensionMd": "Đọc dữ liệu từ file thật bằng `for line in f:`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Bắt đúng `json.JSONDecodeError`.",
+        "Đếm đúng từng `level` và số dòng hỏng."
+      ],
+      "verifyMd": "Output: `Stats: {'INFO': 1, 'ERROR': 2, 'WARN': 1} | Bad lines: 1`.",
+      "pitfallsMd": "Dùng `except:` chung chung thay vì `json.JSONDecodeError`."
+    },
+    {
+      "orderIndex": 2,
+      "level": "weekly",
+      "title": "[Tổng hợp N23-24] Viết Script Boto3 lọc & xoay vòng Snapshot có kiểm tra Unit Test",
+      "promptMd": "Viết hàm `select_snapshots_to_delete(snapshots: list[dict], keep: int = 2) -> list[str]` nhận danh sách dict snapshot (mỗi dict có `SnapshotId` và `StartTime`), trả về danh sách `SnapshotId` cần xóa theo thứ tự giữ lại `keep` bản mới nhất, kèm 1 test case `unittest` kiểm chứng kết quả.",
+      "hint1": "Dùng `sorted(snapshots, key=itemgetter('StartTime'), reverse=True)`.",
+      "hint2": "Trả về `[s['SnapshotId'] for s in sorted_snaps[keep:]]`.",
+      "solutionMd": "```python\nimport unittest\nfrom datetime import datetime\nfrom operator import itemgetter\n\ndef select_snapshots_to_delete(snapshots: list[dict], keep: int = 2) -> list[str]:\n    sorted_snaps = sorted(snapshots, key=itemgetter(\"StartTime\"), reverse=True)\n    return [s[\"SnapshotId\"] for s in sorted_snaps[keep:]]\n\nclass TestSnapRotation(unittest.TestCase):\n    def test_keep_latest_two(self) -> None:\n        snaps = [\n            {\"SnapshotId\": \"s1\", \"StartTime\": datetime(2026, 1, 1)},\n            {\"SnapshotId\": \"s3\", \"StartTime\": datetime(2026, 1, 3)},\n            {\"SnapshotId\": \"s2\", \"StartTime\": datetime(2026, 1, 2)},\n        ]\n        self.assertEqual(select_snapshots_to_delete(snaps, keep=2), [\"s1\"])\n\nif __name__ == \"__main__\":\n    unittest.main()\n```",
+      "explanationMd": "Tách logic chọn/lọc (pure function) ra khỏi hàm gọi `boto3` giúp viết Unit Test siêu nhanh và chắc chắn không xóa nhầm snapshot mới nhất.",
+      "alternativeMd": "Dùng `moto` giả lập toàn bộ `ec2.create_snapshot` và `delete_snapshot`.",
+      "extensionMd": "Thêm test case khi số lượng snapshot `<= keep` (phải trả về `[]`).",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Tách phần logic thuần khỏi API AWS để dễ viết Unit Test.",
+        "Sắp xếp theo `StartTime` giảm dần và trả về `[keep:]`."
+      ],
+      "verifyMd": "Chạy script pass `Ran 1 test ... OK`.",
+      "pitfallsMd": "Quên `reverse=True` khiến hàm xóa nhầm 2 bản mới nhất thay vì bản cũ nhất!"
+    },
+    {
+      "orderIndex": 3,
+      "level": "weekly",
+      "title": "[Tổng hợp N25] Sao lưu, tạo Index và kiểm chứng Restore trên PostgreSQL",
+      "promptMd": "Viết chuỗi lệnh Docker + PostgreSQL tạo bảng `orders(id SERIAL, code TEXT, amount INT)`, thêm 1000 dòng, tạo index trên `code`, kiểm tra `EXPLAIN`, backup bằng `pg_dump -Fc` và restore sang database mới `orders_copy`.",
+      "hint1": "Dùng `generate_series(1, 1000)` để sinh dữ liệu nhanh.",
+      "hint2": "Chạy `ANALYZE orders;` sau khi tạo index.",
+      "solutionMd": "```bash\ndocker run -d --name pg-w4-ex3 -e POSTGRES_PASSWORD=pass postgres:16-alpine\nsleep 4\ndocker exec -i pg-w4-ex3 psql -U postgres <<'SQL'\nCREATE TABLE orders (id SERIAL PRIMARY KEY, code TEXT, amount INT);\nINSERT INTO orders (code, amount) SELECT 'ORD-' || i, i * 10 FROM generate_series(1, 1000) AS s(i);\nCREATE INDEX idx_orders_code ON orders(code);\nANALYZE orders;\nEXPLAIN SELECT * FROM orders WHERE code = 'ORD-500';\nSQL\ndocker exec pg-w4-ex3 pg_dump -U postgres -d postgres -Fc > w4.dump\ndocker exec pg-w4-ex3 psql -U postgres -c \"CREATE DATABASE orders_copy;\"\ndocker exec -i pg-w4-ex3 pg_restore -U postgres -d orders_copy < w4.dump\ndocker exec pg-w4-ex3 psql -U postgres -d orders_copy -c \"SELECT COUNT(*) FROM orders;\"\ndocker rm -f pg-w4-ex3 && rm -f w4.dump\n```",
+      "explanationMd": "Ôn tập trọn vẹn quy trình tối ưu truy vấn (`EXPLAIN` + Index) và sao lưu/khôi phục (`pg_dump`/`pg_restore`).",
+      "alternativeMd": "Thêm cờ `-C` vào `pg_restore` để tự tạo database.",
+      "extensionMd": "Dùng `CREATE INDEX CONCURRENTLY` để nhớ cú pháp không khóa ghi bảng.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Đủ `CREATE TABLE`, `INSERT`, `CREATE INDEX`, `EXPLAIN`, `pg_dump`, `pg_restore`."
+      ],
+      "verifyMd": "`orders_copy` trả về `count = 1000` và `EXPLAIN` dùng `Index Scan`.",
+      "pitfallsMd": "Quên tạo database đích `orders_copy` trước khi chạy `pg_restore -d orders_copy`."
+    },
+    {
+      "orderIndex": 4,
+      "level": "weekly",
+      "title": "[Tổng hợp N26] Thực hành Cache-Aside & Rate Limit trên Redis",
+      "promptMd": "Viết chuỗi lệnh trên container `redis:7-alpine` thực hiện: (1) đặt cache `cfg:version` = `\"2.1.0\"` với TTL 60s; (2) mô phỏng tăng bộ đếm API `INCR api:hits`; (3) quét các key bắt đầu bằng `cfg:` bằng lệnh an toàn `SCAN` (không dùng `KEYS`).",
+      "hint1": "Trên CLI dùng `redis-cli --scan --pattern \"cfg:*\"`.",
+      "hint2": "Dọn container sau khi chạy.",
+      "solutionMd": "```bash\ndocker run -d --name r-w4-ex4 redis:7-alpine\ndocker exec r-w4-ex4 redis-cli SET cfg:version \"2.1.0\" EX 60\ndocker exec r-w4-ex4 redis-cli INCR api:hits\ndocker exec r-w4-ex4 redis-cli INCR api:hits\ndocker exec r-w4-ex4 redis-cli --scan --pattern \"cfg:*\"\ndocker rm -f r-w4-ex4\n```",
+      "explanationMd": "Ôn lại 3 thao tác Redis phổ biến nhất trong hệ thống backend Production: Cache có TTL, bộ đếm nguyên tử và duyệt key an toàn bằng `SCAN`.",
+      "alternativeMd": "Dùng `UNLINK` thay `DEL` khi xóa key lớn.",
+      "extensionMd": "Kiểm tra `TTL cfg:version`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `SET ... EX 60`, `INCR`, và `SCAN`."
+      ],
+      "verifyMd": "`INCR` trả về `1`, `2`; `--scan` in `cfg:version`.",
+      "pitfallsMd": "Dùng `KEYS *` trên Production gây nghẽn Redis đơn luồng."
+    },
+    {
+      "orderIndex": 5,
+      "level": "weekly",
+      "title": "[Tổng hợp N27] Chạy và kiểm tra Docker Container với cgroups & Restart Policy",
+      "promptMd": "Chạy container `nginx:alpine` tên `w4-web` map cổng `8096:80`, truyền biến `-e MODE=review`, giới hạn `--memory=128m --cpus=0.5`, đặt `--restart=unless-stopped`. Sau đó chạy `docker inspect` lấy `State.Running`, `HostConfig.Memory`, `HostConfig.RestartPolicy.Name` và `curl` kiểm tra.",
+      "hint1": "Dùng `docker inspect -f '{{.State.Running}} | {{.HostConfig.Memory}} | {{.HostConfig.RestartPolicy.Name}}' w4-web`.",
+      "hint2": "Nhớ `docker rm -f w4-web` sau khi xong.",
+      "solutionMd": "```bash\ndocker run -d --name w4-web -p 8096:80 -e MODE=review --memory=128m --cpus=0.5 --restart=unless-stopped nginx:alpine\ndocker inspect -f 'Running={{.State.Running}} Mem={{.HostConfig.Memory}} Policy={{.HostConfig.RestartPolicy.Name}}' w4-web\ndocker exec w4-web printenv MODE\ncurl -I http://localhost:8096\ndocker rm -f w4-web\n```",
+      "explanationMd": "Củng cố kỹ năng chạy container an toàn với giới hạn tài nguyên và chính sách tự phục hồi.",
+      "alternativeMd": "Dùng `docker stats --no-stream w4-web`.",
+      "extensionMd": "Thử `docker logs --tail 5 w4-web`.",
+      "isSupplement": false,
+      "isVerified": true,
+      "criteria": [
+        "Đúng tất cả các cờ `docker run`.",
+        "`docker inspect -f` trích xuất đúng 3 thông số."
+      ],
+      "verifyMd": "`Running=true Mem=134217728 Policy=unless-stopped` và HTTP `200 OK`.",
+      "pitfallsMd": "Quên xóa container có `unless-stopped` sau khi làm lab."
+    },
+    {
+      "orderIndex": 6,
+      "level": "weekly",
+      "title": "[Tổng hợp N26] Chọn kiến trúc Database cho bài toán thực tế",
+      "promptMd": "Một ứng dụng giao đồ ăn có 4 tính năng: (1) Xử lý thanh toán & lưu lịch sử đơn hàng; (2) Theo dõi vị trí tài xế cập nhật mỗi 3 giây và tìm tài xế gần nhất; (3) Lưu session & giỏ hàng nóng; (4) Tìm kiếm tên món ăn hỗ trợ gõ thiếu dấu tiếng Việt. Hãy chọn loại Database phù hợp nhất cho từng tính năng và nêu lý do.",
+      "hint1": "Vị trí cập nhật mỗi 3 giây có thể dùng Redis Geospatial (`GEOADD`) hoặc Wide-Column/Time-series cho lịch sử tọa độ.",
+      "hint2": "Thanh toán → Relational; Tìm kiếm mờ → Search-Engine.",
+      "solutionMd": "1. **Thanh toán & Đơn hàng:** **Relational (PostgreSQL)** — cần ACID và quan hệ bảng chặt chẽ.\n2. **Vị trí tài xế hiện tại / Lịch sử di chuyển:** **Redis (Key-Value / Geo)** cho tọa độ nóng hiện tại (`GEOADD`/`GEORADIUS`) kết hợp **Wide-Column (Cassandra)** nếu cần lưu lịch sử lộ trình hàng tỷ điểm tọa độ.\n3. **Session & Giỏ hàng:** **Redis (Key-Value)** — tốc độ < 1ms và có TTL tự dọn giỏ hàng hết hạn.\n4. **Tìm kiếm món ăn:** **Elasticsearch (Search-Engine)** — hỗ trợ phân tích ngôn ngữ, gõ sai chính tả và xếp hạng kết quả.",
+      "explanationMd": "Áp dụng Polyglot Persistence vào bài toán thực tế cân bằng giữa tốc độ, độ chính xác tài chính và khả năng tìm kiếm.",
+      "alternativeMd": "Dùng PostGIS trên PostgreSQL cho bài toán địa lý quy mô vừa.",
+      "extensionMd": "Nêu cách đồng bộ dữ liệu món ăn từ PostgreSQL sang Elasticsearch bằng CDC (Debezium).",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Chọn đúng loại DB cho 4 tính năng từ 6 loại đã học."
+      ],
+      "verifyMd": "Mỗi thành phần sử dụng đúng thế mạnh của từng loại DB.",
+      "pitfallsMd": "Đẩy tọa độ cập nhật 3 giây/lần của 50.000 tài xế ghi thẳng vào PostgreSQL gây nghẽn I/O."
+    },
+    {
+      "orderIndex": 7,
+      "level": "weekly",
+      "title": "[Tổng hợp Debug] Chẩn đoán 3 lỗi kinh điển Tuần 4 (Python + DB + Docker)",
+      "promptMd": "Nêu nguyên nhân gốc và cách sửa cho 3 lỗi sau:\n(A) `ModuleNotFoundError: No module named 'boto3'` dù vừa chạy `pip install boto3`.\n(B) Sửa `POSTGRES_PASSWORD` trong `docker-compose.yml` nhưng DB container vẫn từ chối mật khẩu mới.\n(C) Chạy `docker run -d ubuntu:22.04` xong gõ `docker ps` không thấy container.",
+      "hint1": "A: lệch `pip`/`python3` hoặc chưa active `venv`; B: volume data đã init trước đó; C: PID 1 `bash` thoát ngay khi chạy `-d`.",
+      "hint2": "Xem lại Ngày 23, 25, 27.",
+      "solutionMd": "**Lỗi A:** Lệch trình thông dịch `pip` và `python3` (hoặc chưa kích hoạt `.venv`). Sửa: `source .venv/bin/activate && python3 -m pip install boto3`.\n**Lỗi B:** Image `postgres` chỉ đọc `POSTGRES_*` ở lần init đầu tiên khi volume dữ liệu trống. Sửa: đổi pass bằng `ALTER USER ...` qua `psql` hoặc `docker compose down -v` (nếu là dev).\n**Lỗi C:** Container sống theo tiến trình PID 1 ở foreground; `ubuntu` chạy `bash` nên khi `-d` không có TTY sẽ thoát ngay (`Exited 0`). Sửa: chạy với `-it` hoặc truyền tiến trình đứng chờ như `sleep infinity`.",
+      "explanationMd": "Ghi nhớ 3 cơ chế ngầm này giúp tiết kiệm hàng giờ debug khi làm việc hàng ngày với Python, PostgreSQL và Docker.",
+      "alternativeMd": "Dùng `which python3` và `python3 -m pip -V` để kiểm tra môi trường Python.",
+      "extensionMd": "Kiểm tra container `Exited` bằng `docker ps -a` và `docker logs`.",
+      "isSupplement": false,
+      "isVerified": false,
+      "criteria": [
+        "Giải thích và nêu cách sửa chuẩn cho cả A, B, C."
+      ],
+      "verifyMd": "Áp dụng cách sửa sẽ giải quyết dứt điểm cả 3 tình huống.",
+      "pitfallsMd": "Cố chạy `sudo pip install` lên Python hệ thống."
+    },
+    {
+      "orderIndex": 8,
+      "level": "weekly",
+      "title": "[Tổng hợp Tư duy] Thiết kế công cụ Python tự động dọn rác & kiểm tra Container",
+      "promptMd": "Viết một script Python nhỏ chạy trên host (gọi `docker` qua `subprocess.run` với `shell=False`) để: (1) liệt kê các container đang có `OOMKilled=true` hoặc trạng thái `exited`; (2) in cảnh báo rõ ràng cho những container chết bất thường (`ExitCode != 0`).",
+      "hint1": "Dùng `docker ps -a --format '{{json .}}'` hoặc `docker inspect` để Python parse bằng `json.loads()` cực sạch!",
+      "hint2": "Bọc trong `try/except subprocess.CalledProcessError`.",
+      "solutionMd": "```python\nimport json\nimport subprocess\n\ndef audit_containers() -> None:\n    res = subprocess.run(\n        [\"docker\", \"ps\", \"-a\", \"--format\", \"{{.ID}}\"],\n        capture_output=True, text=True, check=True,\n    )\n    ids = [cid.strip() for cid in res.stdout.splitlines() if cid.strip()]\n    if not ids:\n        print(\"No containers found.\")\n        return\n\n    insp = subprocess.run([\"docker\", \"inspect\", *ids], capture_output=True, text=True, check=True)\n    for c in json.loads(insp.stdout):\n        state = c[\"State\"]\n        name = c[\"Name\"].lstrip(\"/\")\n        if state[\"Status\"] == \"exited\" and state[\"ExitCode\"] != 0:\n            print(f\"[ALERT] {name}: ExitCode={state['ExitCode']} OOMKilled={state['OOMKilled']}\")\n        else:\n            print(f\"[OK] {name}: {state['Status']}\")\n\nif __name__ == \"__main__\":\n    audit_containers()\n```",
+      "explanationMd": "Kết hợp sức mạnh của `docker inspect` (JSON) và Python `json.loads` + `subprocess.run` (`shell=False`) tạo ra công cụ giám sát cục bộ gọn nhẹ, an toàn.",
+      "alternativeMd": "Dùng thư viện chính thức `docker` SDK cho Python (`pip install docker`).",
+      "extensionMd": "Thêm cờ `--prune-zero` tự động xóa các container thoát bình thường (`ExitCode == 0`).",
+      "isSupplement": true,
+      "isVerified": true,
+      "criteria": [
+        "Dùng `subprocess.run([\"docker\", ...], capture_output=True, text=True, check=True)`.",
+        "Phân tích output JSON/format để lọc `ExitCode != 0`."
+      ],
+      "verifyMd": "Chạy trên máy có Docker sẽ liệt kê chính xác trạng thái và cảnh báo các container crash.",
+      "pitfallsMd": "Truyền chuỗi lệnh thô vào `subprocess.run(..., shell=True)` hoặc parse bảng text của `docker ps` bằng `.split()` dễ vỡ khi cột trống."
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "title": "Kết hợp Python + Database + Docker trong hệ sinh thái DevOps",
+      "scenarioMd": "Bạn vừa đi qua 3 module: Python (tự động hóa), Databases (lưu trữ) và Docker (đóng gói/chạy cô lập).",
+      "reflectionMd": "Ba mảnh ghép này hỗ trợ nhau thế nào trước khi bước vào CI/CD và Kubernetes?",
+      "suggestedAnswerMd": "Docker giúp dựng nhanh mọi loại Database và đóng gói chính các script/ứng dụng Python chạy đồng nhất mọi nơi. Python giúp tự động hóa kiểm tra, backup, gọi API và giám sát cả Database lẫn Container/Cloud."
+    },
+    {
+      "orderIndex": 2,
+      "title": "Tư duy Immutable & Externalized Config",
+      "scenarioMd": "Khi đóng gói ứng dụng Python kết nối PostgreSQL/Redis vào Docker, bạn vẫn giữ thói quen sửa tay file `.env` bên trong container.",
+      "reflectionMd": "Cách làm đúng chuẩn Cloud-Native khi cấu hình ứng dụng trong Container là gì?",
+      "suggestedAnswerMd": "Image phải bất biến và không chứa mật khẩu/config môi trường. Toàn bộ thông số DB/Redis/API key được truyền từ bên ngoài lúc chạy container qua `-e` / `--env-file` (và sau này là Kubernetes ConfigMap/Secret)."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Trong Python, từ khóa nào dùng với `open()` để đảm bảo file luôn tự động được đóng ngay cả khi xảy ra ngoại lệ?",
+      "payload": {
+        "options": [
+          "using",
+          "with",
+          "auto",
+          "defer"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`with open(...) as f:` là context manager chuẩn của Python.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Khi gọi REST API bằng `requests.get(url, timeout=10)`, phương thức nào giúp kiểm tra và ném lỗi ngay nếu HTTP status là `4xx` hoặc `5xx`?",
+      "payload": {
+        "options": [
+          "resp.raise_for_status()",
+          "resp.json()",
+          "resp.is_ok()",
+          "resp.validate()"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`raise_for_status()` ném `HTTPError` cho các mã lỗi 4xx/5xx.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Đúng hay Sai: Trong `boto3`, khi gọi `ec2.describe_snapshots()`, bạn nên truyền `OwnerIds=['self']` để tránh lấy về hàng triệu snapshot công khai trên AWS.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Thiếu `OwnerIds=['self']` sẽ trả về tất cả public snapshots.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 4,
+      "questionMd": "Để khôi phục một EBS Volume từ Snapshot và gắn vào một EC2 instance đang chạy ở `ap-southeast-1b`, Volume mới bắt buộc phải tạo ở đâu?",
+      "payload": {
+        "options": [
+          "Bất kỳ Region nào trên thế giới",
+          "Cùng Availability Zone `ap-southeast-1b` với EC2 instance đó",
+          "Chỉ cần cùng VPC, khác AZ vẫn gắn được",
+          "Phải tạo ở `us-east-1`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "EBS Volume chỉ gắn được vào EC2 nằm trong cùng một Availability Zone.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 5,
+      "questionMd": "Khi dùng `paramiko` chạy lệnh từ xa bằng `ssh.exec_command()`, cách nào lấy được exit code của lệnh trên server đích?",
+      "payload": {
+        "options": [
+          "stdout.channel.recv_exit_status()",
+          "ssh.exit_code()",
+          "stdin.status()",
+          "exec_command tự ném exception khi lệnh trả về khác 0"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`stdout.channel.recv_exit_status()` chờ lệnh chạy xong và trả về mã thoát.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 6,
+      "questionMd": "Trong vận hành PostgreSQL Production, **Connection Pooling** (như PgBouncer hoặc HikariCP) giải quyết trực tiếp vấn đề gì?",
+      "payload": {
+        "options": [
+          "Tái sử dụng một nhóm kết nối mở sẵn tới DB để tránh lỗi quá nhiều kết nối làm hết RAM/CPU",
+          "Tự động xóa bảng cũ",
+          "Thay thế hoàn toàn việc tạo Index",
+          "Mã hóa dữ liệu trên ổ đĩa"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Mỗi kết nối PostgreSQL tốn nhiều RAM; Connection Pool giúp hàng trăm request dùng chung vài chục kết nối thật.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 7,
+      "questionMd": "Ghép mỗi loại Database với đúng trường hợp sử dụng tiêu biểu:",
+      "payload": {
+        "pairs": {
+          "Relational (PostgreSQL)": "Giao dịch tài chính, đơn hàng cần ACID & JOIN",
+          "Key-Value (Redis)": "Cache tốc độ < 1ms, Session, Rate Limiting",
+          "Search-Engine (Elasticsearch)": "Tìm kiếm toàn văn (full-text) và phân tích log",
+          "Graph (Neo4j)": "Phát hiện gian lận mạng lưới và gợi ý bạn chung"
+        }
+      },
+      "explanationMd": "Ôn tập bảng chọn Database theo bài toán thực tế.",
+      "type": "match",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 8,
+      "questionMd": "Đúng hay Sai: Trên Redis Production, dùng lệnh `SCAN` an toàn hơn `KEYS *` vì `SCAN` duyệt từng lô nhỏ không làm treo luồng chính của Redis.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. `KEYS *` duyệt toàn bộ keyspace trong 1 lần gây block toàn bộ Redis.",
+      "type": "truefalse",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 9,
+      "questionMd": "Khả năng khôi phục Database về chính xác một thời điểm bất kỳ (đến từng giây) trước sự cố nhờ kết hợp Base Backup và Transaction Log (WAL/Binlog) được gọi tắt là `______` (4 chữ cái viết hoa).",
+      "payload": {
+        "acceptedAnswers": [
+          "PITR"
+        ]
+      },
+      "explanationMd": "PITR = Point-in-Time Recovery.",
+      "type": "fill",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 10,
+      "questionMd": "Hai container `api` và `postgres` nằm trong cùng một Docker network. Trong cấu hình của `api`, nếu đặt `DB_HOST=localhost`, điều gì sẽ xảy ra?",
+      "payload": {
+        "options": [
+          "Kết nối thành công tới `postgres`",
+          "Bị lỗi `Connection refused` vì `localhost` bên trong container `api` là chính container `api`",
+          "Tự động tìm sang container `postgres`",
+          "Docker báo lỗi khi build"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Mỗi container có Network Namespace riêng nên `localhost` là loopback của chính nó; phải dùng tên container/service `postgres`.",
+      "type": "single",
+      "level": "analyze"
+    },
+    {
+      "orderIndex": 11,
+      "questionMd": "Trong kiến trúc Linux của Docker, thành phần nào chịu trách nhiệm giới hạn RAM (`--memory`) và CPU (`--cpus`) cho từng container?",
+      "payload": {
+        "options": [
+          "PID Namespace",
+          "cgroups (Control Groups)",
+          "Network Namespace",
+          "Docker Hub"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Namespaces cô lập tầm nhìn, còn cgroups giới hạn tài nguyên phần cứng.",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 12,
+      "questionMd": "Chọn TẤT CẢ các hành động đúng khi debug một Docker container bị crash (`Exited (137)`):",
+      "payload": {
+        "options": [
+          "Kiểm tra `docker inspect -f '{{.State.OOMKilled}}' <name>` xem có phải hết RAM không",
+          "Xem log trước khi chết bằng `docker logs --tail 100 <name>`",
+          "Xóa ngay container bằng `docker rm -f` trước khi xem log",
+          "Kiểm tra mức RAM cấu hình và giới hạn `--memory`"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
+      },
+      "explanationMd": "Không bao giờ xóa container trước khi thu thập `docker logs` và `docker inspect`!",
+      "type": "multi",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 13,
+      "questionMd": "Sắp xếp đúng thứ tự thực hiện luồng **Cache-Aside** khi cập nhật dữ liệu mới vào PostgreSQL:",
+      "payload": {
+        "items": [
+          "Xóa key cache tương ứng trên Redis (DEL key)",
+          "Thực hiện UPDATE dữ liệu trong PostgreSQL và COMMIT",
+          "Lần đọc tiếp theo bị Cache Miss -> tự nạp dữ liệu mới nhất từ PostgreSQL vào Redis"
+        ],
+        "correctOrder": [
+          "Thực hiện UPDATE dữ liệu trong PostgreSQL và COMMIT",
+          "Xóa key cache tương ứng trên Redis (DEL key)",
+          "Lần đọc tiếp theo bị Cache Miss -> tự nạp dữ liệu mới nhất từ PostgreSQL vào Redis"
+        ]
+      },
+      "explanationMd": "Update DB & Commit trước → xóa cache key (`DEL`) → lần đọc sau tự refresh dữ liệu mới.",
+      "type": "order",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 14,
+      "questionMd": "Đúng hay Sai: Chính sách `--restart=unless-stopped` sẽ không tự động khởi động lại container khi Docker daemon reboot nếu trước đó admin đã chủ động chạy `docker stop`.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Đây là ưu điểm của `unless-stopped` so với `always`.",
+      "type": "truefalse",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 15,
+      "questionMd": "Để mở shell tương tác bên trong một container đang chạy tên `my-api`, lệnh nào đúng?",
+      "payload": {
+        "options": [
+          "docker run -it my-api sh",
+          "docker exec -it my-api sh",
+          "docker logs -it my-api sh",
+          "docker ps -it my-api"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`docker exec -it <container> sh` (hoặc `bash`) thực thi shell trong container đang chạy.",
+      "type": "single",
+      "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "questionMd": "Trong `EXPLAIN` của PostgreSQL, sự chuyển biến nào chứng tỏ Index mới tạo đang phát huy tác dụng trên bảng lớn?",
+      "payload": {
+        "options": [
+          "Từ `Index Scan` sang `Seq Scan`",
+          "Từ `Seq Scan` sang `Index Scan` (hoặc `Bitmap Index Scan`)",
+          "Từ `COMMIT` sang `ROLLBACK`",
+          "Từ `ACID` sang `BASE`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`Index Scan` đọc qua cây B-Tree thay vì quét tuần tự toàn bảng (`Seq Scan`).",
+      "type": "single",
+      "level": "understand"
+    },
+    {
+      "orderIndex": 17,
+      "questionMd": "Trong định lý CAP, khi xảy ra phân mảnh mạng (P), hệ thống ưu tiên **tính chính xác nhất quán tuyệt đối** hơn là khả năng trả lời mọi node được xếp vào nhóm nào?",
+      "payload": {
+        "options": [
+          "AP",
+          "CP",
+          "CA",
+          "BASE"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "CP = Consistency + Partition Tolerance.",
+      "type": "single",
+      "level": "remember"
+    },
+    {
+      "orderIndex": 18,
+      "questionMd": "Trong Docker CLI, để xuất danh sách container dưới dạng JSON sạch cho script Python/jq xử lý, ta dùng `--format '{{______ .}}'`.",
+      "payload": {
+        "acceptedAnswers": [
+          "json"
+        ]
+      },
+      "explanationMd": "`--format '{{json .}}'` xuất mỗi đối tượng trên 1 dòng JSON hợp lệ.",
+      "type": "fill",
+      "level": "apply"
+    }
+  ],
+  "flashcards": [
+    {
+      "front": "Python Production Checklist",
+      "back": "venv + requirements.txt; timeout + raise_for_status + Retry; Paginator cho boto3; IAM Role thay Access Key; unittest.mock."
+    },
+    {
+      "front": "Database Production Checklist",
+      "back": "Externalize Env Config; Least Privilege user; Primary + Read Replica; Connection Pool; PITR Backup + Test Restore."
+    },
+    {
+      "front": "Docker Core Debug Checklist",
+      "back": "docker ps -a -> docker logs -> docker inspect (OOMKilled/ExitCode) -> docker stats -> docker exec."
+    },
+    {
+      "front": "Exit Code 137 trong Docker",
+      "back": "SIGKILL (128+9), thường gặp nhất do vượt quá --memory (OOMKilled=true)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "question": "Hãy thiết kế một hệ thống tự động sao lưu PostgreSQL chạy trong Docker/EC2 và kiểm chứng bản backup bằng Python.",
+      "sampleAnswer": "Dùng script Python (chạy định kỳ qua cron hoặc K8s CronJob) thực hiện `pg_dump -Fc` (hoặc `boto3.create_snapshot` cho EBS), lưu lên S3 theo ngày và xoay vòng xóa bản cũ giữ N bản gần nhất. Sau đó tự động tạo DB tạm hoặc restore sang instance test để chạy query đối chiếu số lượng bản ghi, và gửi thông báo kết quả qua Slack/Email."
+    },
+    {
+      "question": "Tại sao Container lại có thể nhẹ và khởi động nhanh hơn VM nhiều lần, nhưng vẫn đảm bảo cô lập tiến trình và tài nguyên?",
+      "sampleAnswer": "Vì Container không chạy Guest OS và Hypervisor riêng mà chia sẻ chung nhân Linux của máy Host, chỉ cô lập tầm nhìn bằng **Namespaces** (PID, NET, MNT, IPC, UTS) và kiểm soát hạn mức CPU/RAM bằng **cgroups**."
+    }
+  ],
+  "resources": [
+    {
+      "title": "Tổng hợp Tuần 4 (M06 Python, M07 Databases, M08 Docker Day 27)",
+      "sourcePath": "NEW handouts + checklists",
+      "resourceType": "pdf"
+    }
+  ]
+}

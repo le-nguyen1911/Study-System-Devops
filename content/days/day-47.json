@@ -1,0 +1,579 @@
+{
+  "dayNumber": 47,
+  "moduleCode": "M12",
+  "title": "Private Registries (imagePullSecrets), Operators, RBAC, Probes & Production Best Practices",
+  "type": "learn",
+  "week": 7,
+  "durationMinutes": 270,
+  "objectives": [
+    "Cấu hình Kubernetes kéo Docker image từ Private Registry (Docker Hub, Nexus, GitLab Registry) bằng `docker-registry` Secret và `imagePullSecrets`",
+    "Hiểu khái niệm Custom Resource Definition (CRD) & Operator Pattern trong quản trị ứng dụng phức tạp trên K8s",
+    "Thiết kế phân quyền chuẩn Least Privilege bằng Kubernetes RBAC (`ServiceAccount`, `Role`, `ClusterRole`, `RoleBinding`, `ClusterRoleBinding`)",
+    "Áp dụng các chuẩn Production & Security: `livenessProbe`/`readinessProbe`, `securityContext` non-root, `NetworkPolicy` và `HPA`"
+  ],
+  "prerequisites": [
+    "Deployment, Namespace, Secret, Helm (Ngày 44–46)"
+  ],
+  "costWarningMd": "> [!NOTE]\n> Toàn bộ bài học và lab ngày hôm nay thực hành miễn phí trên Minikube (lưu ý bật `metrics-server` addon cho HPA và dùng CNI hỗ trợ `NetworkPolicy` như Calico nếu test NetworkPolicy thực tế).",
+  "theoryMd": "## 1. Kéo Image từ Private Registry (`10 - Kubernetes Handout` p61–64)\n\nKhi image nằm trên Private Registry (Docker Hub private, Nexus, GitLab Container Registry), `kubelet` mặc định sẽ báo lỗi `ErrImagePull` / `ImagePullBackOff` (`unauthorized`).\nCách khắc phục chuẩn:\n1. Tạo Secret kiểu `kubernetes.io/dockerconfigjson`:\n```bash\nkubectl create secret docker-registry my-reg-cred \\\n  --docker-server=https://index.docker.io/v1/ \\\n  --docker-username=myuser \\\n  --docker-password=mytoken \\\n  -n my-ns\n```\n2. Tham chiếu trong `spec.template.spec` của Deployment:\n```yaml\nspec:\n  imagePullSecrets:\n    - name: my-reg-cred\n  containers:\n    - name: app\n      image: myuser/private-app:1.0.0\n```\n\n---\n\n## 2. Custom Resource Definitions (CRD) & Operators (`10 - Kubernetes Handout` p65–68)\n\n- **CRD:** Mở rộng API của Kubernetes để định nghĩa các `kind:` mới (vd `Prometheus`, `ServiceMonitor`, `PostgresCluster`).\n- **Operator:** Là một Controller tùy chỉnh đóng gói **kiến thức vận hành của con người** (cài đặt, backup, failover, upgrade) thành code chạy vòng lặp đối chiếu trạng thái cho các CRD đó.\n\n---\n\n## 3. Kubernetes RBAC (Role-Based Access Control)\n\n```mermaid\nflowchart LR\n  SA[Subject: User / Group / ServiceAccount] -->|RoleBinding| R[Role: chi 1 Namespace]\n  SA -->|ClusterRoleBinding| CR[ClusterRole: toan Cluster]\n```\n\n| Thành phần | Phạm vi | Vai trò |\n|---|---|---|\n| **ServiceAccount (SA)** | Namespace | Danh tính cho Pod/ứng dụng (hoặc CI/CD tool) khi gọi Kubernetes API |\n| **Role** | Namespace | Tập hợp quyền (`apiGroups`, `resources`, `verbs`: `get`, `list`, `watch`, `create`, `delete`) trong 1 namespace |\n| **ClusterRole** | Cluster | Tập hợp quyền trên toàn cluster hoặc cho cluster-scoped resources (`nodes`, `pv`) |\n| **RoleBinding / ClusterRoleBinding** | Namespace / Cluster | Gắn `Subject` (User/Group/ServiceAccount) với `Role` hoặc `ClusterRole` |\n\nKiểm tra quyền nhanh: `kubectl auth can-i create deployments --as=system:serviceaccount:dev:ci-bot -n dev`\n\n---\n\n## 4. Production & Security Best Practices (`10 - Kubernetes Handout` p69–84)\n\n1. **Probes:**\n   - `readinessProbe`: kiểm tra Pod đã sẵn sàng nhận traffic chưa (nếu fail → rút IP khỏi Service Endpoints, **không** restart Pod).\n   - `livenessProbe`: kiểm tra process còn sống không (nếu fail → `kubelet` **restart** container).\n   - `startupProbe`: dành cho app khởi động chậm (Spring Boot) để tránh bị `livenessProbe` giết nhầm lúc mới boot.\n2. **`securityContext`:** `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`.\n3. **`NetworkPolicy`:** Mặc định mọi Pod trong K8s nói chuyện tự do với nhau; dùng `NetworkPolicy` để chặn mặc định và chỉ mở đúng Pod Backend mới gọi được Pod Database port `5432`.\n4. **Autoscaling (`HPA`):** `HorizontalPodAutoscaler` tự động tăng/giảm `replicas` theo CPU/Memory.",
+  "walkthroughMd": "## Demo từng bước: Tạo RBAC Least Privilege & Kiểm tra bằng `kubectl auth can-i`\n\n### Bước 1: Tạo Namespace `ci-cd` và ServiceAccount `jenkins-deployer`\n```bash\nkubectl create namespace ci-cd\nkubectl create serviceaccount jenkins-deployer -n ci-cd\n```\n\n### Bước 2: Tạo Role chỉ cho phép quản lý Deployment/Service trong `ci-cd` và RoleBinding\n```bash\nkubectl create role deployer-role \\\n  --verb=get,list,watch,create,update,patch \\\n  --resource=deployments,services \\\n  -n ci-cd\n\nkubectl create rolebinding jenkins-deployer-binding \\\n  --role=deployer-role \\\n  --serviceaccount=ci-cd:jenkins-deployer \\\n  -n ci-cd\n```\n\n### Bước 3: Kiểm chứng phân quyền với `kubectl auth can-i`\n```bash\nkubectl auth can-i create deployments --as=system:serviceaccount:ci-cd:jenkins-deployer -n ci-cd\n# yes\nkubectl auth can-i delete secrets --as=system:serviceaccount:ci-cd:jenkins-deployer -n ci-cd\n# no\n```",
+  "summaryMd": "- **Private Registry:** Dùng Secret `docker-registry` và `imagePullSecrets` (hoặc gắn trực tiếp vào `ServiceAccount`).\n- **RBAC:** `Role` + `RoleBinding` giới hạn theo namespace; `ClusterRole` + `ClusterRoleBinding` áp dụng toàn cluster; kiểm tra quyền bằng `kubectl auth can-i`.\n- **Probes:** `readinessProbe` điều khiển traffic Service, `livenessProbe` điều khiển restart container.\n- **Security & Production:** Luôn dùng `securityContext` non-root, `resources` requests/limits, `NetworkPolicy`, và tránh tag `:latest`.",
+  "nextDayNoteMd": "Ngày mai (Ngày 48) là ngày cuối của Module 12: **Kubernetes trên AWS (ECS, Fargate, ECR, Amazon EKS với `eksctl`), Jenkins CD deploy lên EKS & Project cuối Module 12**.",
+  "lab": {
+    "title": "Lab M12-04: Hardening Deployment (Probes + SecurityContext + RBAC + NetworkPolicy)",
+    "objectiveMd": "Áp dụng các tiêu chuẩn Production & Security cho một ứng dụng web trong namespace `secure-app`: RBAC ServiceAccount chỉ đọc ConfigMap, Deployment có `readinessProbe`/`livenessProbe` + `securityContext` non-root, và `NetworkPolicy` cô lập DB.",
+    "requirementsMd": "1. Tạo namespace `secure-app` và ServiceAccount `web-sa` kèm Role chỉ cho phép `get,list` đối với `configmaps`.\n2. Viết Deployment `web-hardened` dùng `nginxinc/nginx-unprivileged:1.27-alpine` (chạy port `8080` với non-root user UID `101`), gắn `serviceAccountName: web-sa`, `securityContext` (`runAsNonRoot: true`, `allowPrivilegeEscalation: false`), `readinessProbe` & `livenessProbe` HTTP `/` port `8080`.\n3. Viết `NetworkPolicy` `allow-web-to-db` chỉ cho phép Pod có label `app: web` kết nối tới Pod `app: postgres` ở TCP port `5432`.",
+    "verifyMd": "- `kubectl auth can-i get configmaps --as=system:serviceaccount:secure-app:web-sa -n secure-app` trả về `yes`.\n- `kubectl auth can-i get secrets --as=system:serviceaccount:secure-app:web-sa -n secure-app` trả về `no`.\n- Pod `web-hardened` lên trạng thái `1/1 Running` với non-root.",
+    "solutionMd": "```yaml\n# hardened-stack.yaml\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: secure-app\n---\napiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: web-sa\n  namespace: secure-app\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: cm-reader\n  namespace: secure-app\nrules:\n  - apiGroups: [\"\"]\n    resources: [\"configmaps\"]\n    verbs: [\"get\", \"list\"]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: web-sa-cm-reader\n  namespace: secure-app\nsubjects:\n  - kind: ServiceAccount\n    name: web-sa\n    namespace: secure-app\nroleRef:\n  kind: Role\n  name: cm-reader\n  apiGroup: rbac.authorization.k8s.io\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web-hardened\n  namespace: secure-app\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      serviceAccountName: web-sa\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 101\n      containers:\n        - name: nginx\n          image: nginxinc/nginx-unprivileged:1.27-alpine\n          ports:\n            - containerPort: 8080\n          securityContext:\n            allowPrivilegeEscalation: false\n          readinessProbe:\n            httpGet:\n              path: /\n              port: 8080\n            initialDelaySeconds: 3\n            periodSeconds: 5\n          livenessProbe:\n            httpGet:\n              path: /\n              port: 8080\n            initialDelaySeconds: 10\n            periodSeconds: 10\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-web-to-db\n  namespace: secure-app\nspec:\n  podSelector:\n    matchLabels:\n      app: postgres\n  policyTypes:\n    - Ingress\n  ingress:\n    - from:\n        - podSelector:\n            matchLabels:\n              app: web\n      ports:\n        - protocol: TCP\n          port: 5432\n```",
+    "isVerified": false
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Tạo Secret `docker-registry` để pull image từ Private Registry",
+      "promptMd": "Viết lệnh `kubectl` tạo Secret tên `nexus-reg-cred` trong namespace `prod` để kéo image từ Private Nexus Registry tại `nexus.company.local:8082` (username `ci-pull`, password `pullpass123`). Sau đó viết đoạn `spec` gắn Secret này vào Pod.",
+      "criteria": [
+        "Dùng `kubectl create secret docker-registry`.",
+        "Gắn `imagePullSecrets` đúng cấp `spec.template.spec` (hoặc `pod.spec`)."
+      ],
+      "hint1": "Các cờ là `--docker-server`, `--docker-username`, `--docker-password`.",
+      "hint2": "Có thể gắn `imagePullSecrets` vào `ServiceAccount` để mọi Pod dùng SA đó tự động kế thừa.",
+      "solutionMd": "```bash\nkubectl create secret docker-registry nexus-reg-cred \\\n  --docker-server=nexus.company.local:8082 \\\n  --docker-username=ci-pull \\\n  --docker-password=pullpass123 \\\n  -n prod\n```\n```yaml\nspec:\n  imagePullSecrets:\n    - name: nexus-reg-cred\n  containers:\n    - name: api\n      image: nexus.company.local:8082/my-api:1.2.0\n```",
+      "explanationMd": "Kubernetes không tự chia sẻ file `~/.docker/config.json` của máy bạn vào các Worker Node; `imagePullSecrets` cung cấp thông tin đăng nhập cho `kubelet`.",
+      "verifyMd": "`kubectl get secret nexus-reg-cred -n prod` hiển thị type `kubernetes.io/dockerconfigjson`.",
+      "pitfallsMd": "Tạo Secret ở namespace `default` rồi triển khai Deployment ở namespace `prod` → vẫn bị `ImagePullBackOff`.",
+      "alternativeMd": "Patch ServiceAccount `default` trong namespace `prod`: `kubectl patch serviceaccount default -n prod -p '{\"imagePullSecrets\": [{\"name\": \"nexus-reg-cred\"}]}'`.",
+      "extensionMd": "Kiểm tra nội dung JSON bên trong Secret bằng `kubectl get secret nexus-reg-cred -n prod -o jsonpath='{.data.\\.dockerconfigjson}' | base64 -d`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Tạo Role & RoleBinding chỉ đọc Pod Logs cho Developer",
+      "promptMd": "Viết manifest `Role` tên `pod-log-reader` và `RoleBinding` trong namespace `dev` cho phép user `hung.dev` được phép `get`, `list`, `watch` đối với `pods` và `pods/log`, nhưng KHÔNG được phép `delete` Pod hay đọc `secrets`.",
+      "criteria": [
+        "Khai báo đúng `resources: [\"pods\", \"pods/log\"]`.",
+        "Chỉ gán `verbs: [\"get\", \"list\", \"watch\"]`."
+      ],
+      "hint1": "Xem log Pod trong Kubernetes RBAC tương ứng với subresource `pods/log`.",
+      "hint2": "`apiGroups: [\"\"]` cho các core resources như `pods`.",
+      "solutionMd": "```yaml\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: pod-log-reader\n  namespace: dev\nrules:\n  - apiGroups: [\"\"]\n    resources: [\"pods\", \"pods/log\"]\n    verbs: [\"get\", \"list\", \"watch\"]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: hung-read-logs\n  namespace: dev\nsubjects:\n  - kind: User\n    name: hung.dev\n    apiGroup: rbac.authorization.k8s.io\nroleRef:\n  kind: Role\n  name: pod-log-reader\n  apiGroup: rbac.authorization.k8s.io\n```",
+      "explanationMd": "Tách riêng `pods/log` giúp dev debug lỗi dễ dàng mà không có quyền xóa Pod hoặc xem `secrets` trên môi trường.",
+      "verifyMd": "`kubectl auth can-i get pods/log --as=hung.dev -n dev` trả về `yes`; `kubectl auth can-i delete pods --as=hung.dev -n dev` trả về `no`.",
+      "pitfallsMd": "Chỉ cấp `resources: [\"pods\"]` mà quên `\"pods/log\"` khiến dev chạy `kubectl logs` bị lỗi `Forbidden`.",
+      "alternativeMd": "Dùng `ClusterRole` `view` mặc định của K8s gắn qua `RoleBinding` trong namespace `dev` (lưu ý `view` cho xem cả `deployments`, `configmaps`, nhưng không cho xem `secrets`).",
+      "extensionMd": "Thêm quyền `create` cho `pods/exec` nếu muốn cho phép dev `kubectl exec` vào container ở `dev`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Cấu hình `readinessProbe` và `livenessProbe` cho Spring Boot API",
+      "promptMd": "Một ứng dụng Spring Boot mất ~25 giây để khởi động, lắng nghe cổng `8080` với endpoint `/actuator/health/readiness` và `/actuator/health/liveness`. Viết đoạn cấu hình `startupProbe`, `readinessProbe`, `livenessProbe` hợp lý để app không bị giết sớm lúc khởi động và không nhận traffic khi chưa sẵn sàng.",
+      "criteria": [
+        "Dùng `httpGet` trỏ đúng path và port `8080`.",
+        "Có `startupProbe` hoặc `initialDelaySeconds >= 25` cho `livenessProbe`."
+      ],
+      "hint1": "Dùng `startupProbe` (`failureThreshold: 12`, `periodSeconds: 5` = tối đa 60s) để bảo vệ app lúc boot; sau khi `startupProbe` pass, `livenessProbe` mới bắt đầu chạy.",
+      "hint2": "`readinessProbe` kiểm tra mỗi 5s để rút Pod khỏi Service ngay khi quá tải/mất DB.",
+      "solutionMd": "```yaml\ncontainers:\n  - name: spring-api\n    image: myrepo/spring-api:1.0.0\n    ports:\n      - containerPort: 8080\n    startupProbe:\n      httpGet:\n        path: /actuator/health/liveness\n        port: 8080\n      failureThreshold: 12\n      periodSeconds: 5\n    readinessProbe:\n      httpGet:\n        path: /actuator/health/readiness\n        port: 8080\n      periodSeconds: 5\n    livenessProbe:\n      httpGet:\n        path: /actuator/health/liveness\n        port: 8080\n      periodSeconds: 10\n      failureThreshold: 3\n```",
+      "explanationMd": "Tách `startupProbe` giúp app khởi động nhanh thì mở sớm (không phải chờ `initialDelaySeconds` cố định), khởi động chậm thì vẫn có tới 60s.",
+      "verifyMd": "`kubectl describe pod` hiển thị đủ 3 mục `Startup`, `Readiness`, `Liveness`.",
+      "pitfallsMd": "Đặt `livenessProbe` trỏ vào endpoint kiểm tra cả Database — nếu Database chập chờn 10s, toàn bộ Pod app sẽ bị `kubelet` restart liên tục gây hiệu ứng domino!",
+      "alternativeMd": "Với TCP service (như Redis/Postgres), dùng `tcpSocket` hoặc `exec` (`pg_isready`) thay cho `httpGet`.",
+      "extensionMd": "Cấu hình thêm `terminationGracePeriodSeconds: 30` và `lifecycle.preStop` (`sleep 5`) để graceful shutdown không rớt request đang xử lý.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Cấu hình `HorizontalPodAutoscaler (HPA)` tự động scale Deployment",
+      "promptMd": "Viết manifest `HorizontalPodAutoscaler` (`autoscaling/v2`) cho Deployment `orders-api` trong namespace `prod`, tự động scale từ tối thiểu `2` lên tối đa `10` replicas khi mức sử dụng CPU trung bình vượt `70%`.",
+      "criteria": [
+        "Dùng `apiVersion: autoscaling/v2`.",
+        "Khai báo đúng `scaleTargetRef`, `minReplicas: 2`, `maxReplicas: 10`, `averageUtilization: 70`."
+      ],
+      "hint1": "HPA yêu cầu Deployment PHẢI khai báo `resources.requests.cpu` và cluster phải cài `metrics-server`.",
+      "hint2": "Phần `metrics:` dùng `type: Resource`, `resource.name: cpu`.",
+      "solutionMd": "```yaml\napiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: orders-api-hpa\n  namespace: prod\nspec:\n  scaleTargetRef:\n    apiVersion: apps/v1\n    kind: Deployment\n    name: orders-api\n  minReplicas: 2\n  maxReplicas: 10\n  metrics:\n    - type: Resource\n      resource:\n        name: cpu\n        target:\n          type: Utilization\n          averageUtilization: 70\n```",
+      "explanationMd": "HPA định kỳ (mỗi 15s) đọc CPU/Memory từ `metrics-server` và điều chỉnh số replica theo công thức `ceil(currentReplicas * currentMetric / desiredMetric)`.",
+      "verifyMd": "`kubectl get hpa -n prod` hiển thị `TARGETS: <x>%/70%` (không phải `<unknown>/70%`).",
+      "pitfallsMd": "Quên khai báo `resources.requests.cpu` trên container của Deployment khiến HPA hiện `<unknown>` và không scale được.",
+      "alternativeMd": "Tạo nhanh bằng `kubectl autoscale deployment orders-api --cpu-percent=70 --min=2 --max=10 -n prod`.",
+      "extensionMd": "Thêm `behavior.scaleDown.stabilizationWindowSeconds: 300` để tránh scale-in quá gấp khi traffic dao động.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Thiết lập `ClusterRole` & `ClusterRoleBinding` cho Monitoring / Jenkins",
+      "promptMd": "Viết manifest `ClusterRole` tên `node-and-pod-viewer` cho phép đọc (`get`, `list`, `watch`) tài nguyên `nodes` và `pods` trên toàn bộ cluster, và gắn cho ServiceAccount `prometheus-sa` nằm ở namespace `monitoring`.",
+      "criteria": [
+        "Dùng `ClusterRole` và `ClusterRoleBinding`.",
+        "`subjects` ghi rõ `namespace: monitoring` cho `ServiceAccount`."
+      ],
+      "hint1": "`nodes` là cluster-scoped resource nên bắt buộc phải dùng `ClusterRole` + `ClusterRoleBinding` (không dùng `Role` được).",
+      "hint2": "Dùng `kubectl auth can-i list nodes --as=system:serviceaccount:monitoring:prometheus-sa` để kiểm tra.",
+      "solutionMd": "```yaml\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: node-and-pod-viewer\nrules:\n  - apiGroups: [\"\"]\n    resources: [\"nodes\", \"pods\"]\n    verbs: [\"get\", \"list\", \"watch\"]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata:\n  name: prometheus-viewer-binding\nsubjects:\n  - kind: ServiceAccount\n    name: prometheus-sa\n    namespace: monitoring\nroleRef:\n  kind: ClusterRole\n  name: node-and-pod-viewer\n  apiGroup: rbac.authorization.k8s.io\n```",
+      "explanationMd": "Các công cụ giám sát như Prometheus cần quyền đọc danh sách Node/Pod trên toàn cluster để tự động phát hiện targets (Service Discovery).",
+      "verifyMd": "`kubectl auth can-i list nodes --as=system:serviceaccount:monitoring:prometheus-sa` trả về `yes`.",
+      "pitfallsMd": "Gắn `ClusterRole` `cluster-admin` cho mọi ServiceAccount chỉ vì tiện — vi phạm nghiêm trọng nguyên tắc Least Privilege.",
+      "alternativeMd": "Nếu chỉ muốn đọc Pod trong 1 namespace cụ thể, gắn `ClusterRole` đó qua `RoleBinding` thay vì `ClusterRoleBinding`.",
+      "extensionMd": "Thêm quyền đọc `services` và `endpoints` để phục vụ Prometheus ServiceMonitor.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Hardening Container với `securityContext` & `readOnlyRootFilesystem`",
+      "promptMd": "Một Pod chạy `nginx` hoặc ứng dụng Go/Node cần được hardening tối đa bằng `securityContext`: không chạy root (`runAsNonRoot: true`, `runAsUser: 1000`), không cho leo thang quyền (`allowPrivilegeEscalation: false`), xóa toàn bộ Linux Capabilities (`drop: [ALL]`), và bật `readOnlyRootFilesystem: true` (nhưng vẫn cho app ghi file tạm vào `/tmp` qua `emptyDir`). Viết đoạn `spec` hoàn chỉnh.",
+      "criteria": [
+        "Đầy đủ `runAsNonRoot`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `readOnlyRootFilesystem: true`.",
+        "Mount `emptyDir` vào `/tmp` để app không bị lỗi khi ghi file tạm."
+      ],
+      "hint1": "Khi `readOnlyRootFilesystem: true`, mọi ghi chép vào `/` sẽ lỗi `Read-only file system`, trừ các đường dẫn được mount Volume.",
+      "hint2": "`capabilities` nằm trong `containers[].securityContext`.",
+      "solutionMd": "```yaml\nspec:\n  securityContext:\n    runAsNonRoot: true\n    runAsUser: 1000\n    fsGroup: 1000\n  volumes:\n    - name: tmp-dir\n      emptyDir: {}\n  containers:\n    - name: api\n      image: myrepo/go-api:1.0.0\n      securityContext:\n        allowPrivilegeEscalation: false\n        readOnlyRootFilesystem: true\n        capabilities:\n          drop:\n            - ALL\n      volumeMounts:\n        - name: tmp-dir\n          mountPath: /tmp\n```",
+      "explanationMd": "`readOnlyRootFilesystem: true` + `drop: [ALL]` ngăn chặn hacker ghi mã độc/webshell vào filesystem của container ngay cả khi app có lỗ hổng.",
+      "verifyMd": "`kubectl exec <pod> -- touch /test` báo `Read-only file system`, còn `touch /tmp/ok` thành công.",
+      "pitfallsMd": "Bật `readOnlyRootFilesystem: true` cho Nginx hoặc Tomcat mà quên mount `emptyDir` vào `/var/cache/nginx`, `/var/run`, `/tmp` khiến container crash ngay lúc khởi động.",
+      "alternativeMd": "Áp dụng **Pod Security Admission (`restricted`)** ở cấp Namespace bằng label `pod-security.kubernetes.io/enforce: restricted`.",
+      "extensionMd": "Thêm `seccompProfile: { type: RuntimeDefault }` vào `securityContext`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế `NetworkPolicy` Zero-Trust cho kiến trúc 3 tầng",
+      "promptMd": "Trong namespace `ecommerce`, bạn có 3 nhóm Pod: `role=frontend`, `role=backend`, `role=db`. Hãy viết bộ `NetworkPolicy` đảm bảo:\n1. Mặc định chặn toàn bộ Ingress tới mọi Pod trong namespace `ecommerce` (`default-deny-ingress`).\n2. `role=backend` chỉ nhận port `8080` từ `role=frontend`.\n3. `role=db` chỉ nhận port `5432` từ `role=backend`.\n4. `role=frontend` nhận port `80` từ `ingress-nginx` (nằm ở namespace có label `kubernetes.io/metadata.name: ingress-nginx`).",
+      "criteria": [
+        "Có policy `default-deny-ingress` (`podSelector: {}`).",
+        "Dùng đúng `podSelector` và `namespaceSelector` cho từng tầng."
+      ],
+      "hint1": "NetworkPolicy có tính chất cộng dồn (additive): `default-deny` chặn hết, các policy sau chỉ mở đúng luồng hợp lệ.",
+      "hint2": "Chú ý: nếu không mở Egress thì mặc định Egress vẫn mở; nếu chặn Egress nhớ mở thêm UDP/TCP port 53 cho CoreDNS!",
+      "solutionMd": "```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: default-deny-ingress\n  namespace: ecommerce\nspec:\n  podSelector: {}\n  policyTypes: [\"Ingress\"]\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-ingress-to-frontend\n  namespace: ecommerce\nspec:\n  podSelector:\n    matchLabels: { role: frontend }\n  ingress:\n    - from:\n        - namespaceSelector:\n            matchLabels: { kubernetes.io/metadata.name: ingress-nginx }\n      ports: [{ protocol: TCP, port: 80 }]\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-frontend-to-backend\n  namespace: ecommerce\nspec:\n  podSelector:\n    matchLabels: { role: backend }\n  ingress:\n    - from:\n        - podSelector:\n            matchLabels: { role: frontend }\n      ports: [{ protocol: TCP, port: 8080 }]\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-backend-to-db\n  namespace: ecommerce\nspec:\n  podSelector:\n    matchLabels: { role: db }\n  ingress:\n    - from:\n        - podSelector:\n            matchLabels: { role: backend }\n      ports: [{ protocol: TCP, port: 5432 }]\n```",
+      "explanationMd": "Zero-Trust NetworkPolicy ngăn chặn kẻ tấn công di chuyển ngang (lateral movement): ngay cả khi Pod `frontend` bị chiếm quyền, attacker cũng không thể kết nối trực tiếp vào `db` port `5432`.",
+      "verifyMd": "Từ Pod `frontend` gọi `backend:8080` thành công, nhưng gọi `db:5432` bị timeout.",
+      "pitfallsMd": "Áp dụng NetworkPolicy trên cluster dùng CNI mặc định không hỗ trợ NetworkPolicy (ví dụ Flannel đơn thuần) — cần Calico, Cilium hoặc AWS VPC CNI Network Policy.",
+      "alternativeMd": "Bổ sung `PodDisruptionBudget` (`minAvailable: 1`) cho `backend` để bảo vệ HA khi nâng cấp node.",
+      "extensionMd": "Mở thêm rule cho namespace `monitoring` (Prometheus) scrape metrics của `backend`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Giải thích kiến trúc Kubernetes Operator & Tạo ResourceQuota cho Namespace",
+      "promptMd": "1. Giải thích ngắn gọn cơ chế hoạt động của **Kubernetes Operator** (CRD + Custom Controller) và lấy 2 ví dụ thực tế.\n2. Viết manifest `ResourceQuota` cho namespace `dev-team-a` giới hạn tối đa: `20` Pods, tổng `requests.cpu: 4`, `requests.memory: 8Gi`, `limits.cpu: 8`, `limits.memory: 16Gi`.",
+      "criteria": [
+        "Giải thích đúng CRD + Reconciliation Loop của Operator.",
+        "Viết đúng `ResourceQuota` (`apiVersion: v1`)."
+      ],
+      "hint1": "Operator = CRD (định nghĩa API mới) + Controller (vòng lặp tự động vận hành).",
+      "hint2": "Khi namespace có `ResourceQuota` cho CPU/Memory, mọi Pod tạo trong namespace đó bắt buộc phải khai báo `requests`/`limits` (hoặc dùng `LimitRange` để gán mặc định).",
+      "solutionMd": "**1. Kubernetes Operator:**\n- Là mẫu thiết kế kết hợp **Custom Resource Definition (CRD)** (để người dùng khai báo mong muốn như `kind: PostgresCluster`) và **Custom Controller** chạy vòng lặp đối chiếu (Observe → Diff → Act) tự động hóa cài đặt, backup, failover, nâng cấp.\n- *Ví dụ thực tế:* **Prometheus Operator** (`Prometheus`, `ServiceMonitor`, `PrometheusRule` — sẽ dùng ở M14), **CloudNativePG** (PostgreSQL), **cert-manager** (`Certificate`).\n\n**2. `ResourceQuota`:**\n```yaml\napiVersion: v1\nkind: ResourceQuota\nmetadata:\n  name: team-a-quota\n  namespace: dev-team-a\nspec:\n  hard:\n    pods: \"20\"\n    requests.cpu: \"4\"\n    requests.memory: 8Gi\n    limits.cpu: \"8\"\n    limits.memory: 16Gi\n```",
+      "explanationMd": "`ResourceQuota` ngăn một team dev trên cluster dùng chung tạo quá nhiều Pod hoặc xin hết CPU/RAM làm ảnh hưởng các team khác.",
+      "verifyMd": "`kubectl describe resourcequota team-a-quota -n dev-team-a` hiển thị mức `Used` và `Hard`.",
+      "pitfallsMd": "Tạo `ResourceQuota` nhưng quên tạo `LimitRange` mặc định, làm các Pod cũ không ghi `resources:` bị API Server từ chối tạo mới.",
+      "alternativeMd": "Kết hợp `LimitRange` để tự động gán `defaultRequest` và `default` limit cho container nào quên khai báo.",
+      "extensionMd": "Kiểm tra các CRD đang cài trên cluster bằng `kubectl get crds`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Pod báo `ImagePullBackOff` (`unauthorized: authentication required`) dù đã tạo Secret",
+      "promptMd": "Deployment `billing-api` ở namespace `billing` liên tục báo `ImagePullBackOff`. `kubectl describe pod` ghi:\n`Failed to pull image \"registry.company.com/billing:1.0\": rpc error: ... unauthorized: authentication required`.\nAdmin kiểm tra thấy `kubectl get secret regcred -A` hiển thị Secret `regcred` đang ở namespace `default`, và trong Deployment cũng chưa có `imagePullSecrets`. Nêu cách sửa chuẩn.",
+      "criteria": [
+        "Xác định 2 lỗi: Secret sai namespace và thiếu `imagePullSecrets` trong `pod.spec`."
+      ],
+      "hint1": "Secret chứa credential Private Registry phải nằm **cùng namespace** với Pod.",
+      "hint2": "Kiểm tra lại xem `imagePullSecrets` nằm ở `spec.template.spec` hay bị đặt nhầm cấp trong `Deployment`.",
+      "solutionMd": "**Nguyên nhân:**\n1. Secret `regcred` được tạo ở namespace `default`, trong khi Pod chạy ở namespace `billing`.\n2. Deployment `billing-api` thiếu `spec.template.spec.imagePullSecrets`.\n\n**Cách sửa:**\n1. Tạo lại Secret `regcred` trong đúng namespace `billing`:\n```bash\nkubectl create secret docker-registry regcred \\\n  --docker-server=registry.company.com \\\n  --docker-username=<user> --docker-password=<pass> -n billing\n```\n2. Thêm `imagePullSecrets` vào `spec.template.spec` của Deployment `billing-api` (hoặc patch vào `ServiceAccount` của namespace `billing`).",
+      "explanationMd": "Lỗi `ImagePullBackOff` do sai namespace hoặc sai cấp thụt lề `imagePullSecrets` là lỗi rất hay gặp khi mới dùng Private Registry.",
+      "verifyMd": "Xóa Pod lỗi hoặc `kubectl rollout restart`, Pod mới chuyển sang `Running`.",
+      "pitfallsMd": "Đặt `imagePullSecrets:` dưới `containers:` thay vì ngang hàng với `containers:` trong `spec.template.spec`.",
+      "alternativeMd": "Trên AWS EKS dùng AWS ECR + IAM Role của Worker Node, không cần tạo `imagePullSecrets` thủ công (sẽ học ở Ngày 48).",
+      "extensionMd": "Nếu dùng Docker Hub bị giới hạn rate-limit (`toomanyrequests`), tạo `docker-registry` secret với tài khoản Docker Hub cũng giúp tăng hạn mức pull.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Pod liên tục bị Restart dù ứng dụng bên trong không hề crash",
+      "promptMd": "Một Pod Java Spring Boot bị K8s restart liên tục mỗi ~35 giây (`RESTARTS: 5`), xem `kubectl describe pod` thấy:\n`Warning  Unhealthy  Liveness probe failed: Get \"http://10.244.0.12:8080/actuator/health\": dial tcp 10.244.0.12:8080: connect: connection refused`\n`Normal   Killing    Container java-app failed liveness probe, will be restarted`.\nThực tế Java app cần 45 giây mới khởi động xong Tomcat! Sửa lỗi này thế nào?",
+      "criteria": [
+        "Xác định đúng `livenessProbe` kiểm tra quá sớm trước khi JVM khởi động xong.",
+        "Thêm `startupProbe` hoặc tăng `initialDelaySeconds`."
+      ],
+      "hint1": "Mặc định `livenessProbe` chạy sau 0s (hoặc `initialDelaySeconds` quá nhỏ), `failureThreshold: 3`, `periodSeconds: 10` → 30s là giết container!",
+      "hint2": "Dùng `startupProbe` để cho app tối đa 60–90s khởi động.",
+      "solutionMd": "**Nguyên nhân:** `livenessProbe` bắt đầu kiểm tra trước khi Spring Boot kịp mở cổng `8080` (mất 45s), nên sau 3 lần fail liên tiếp (~30s), `kubelet` kết luận container bị treo và gửi lệnh `Killing` khởi động lại, tạo thành vòng lặp vô tận.\n\n**Cách sửa:** Thêm **`startupProbe`** (ví dụ `periodSeconds: 5`, `failureThreshold: 18` = cho phép tối đa 90 giây để boot). Trong lúc `startupProbe` chưa thành công, `livenessProbe` và `readinessProbe` sẽ tạm chưa chạy.",
+      "explanationMd": "`startupProbe` là giải pháp chuẩn của Kubernetes cho các ứng dụng khởi động chậm như Java/Spring Boot.",
+      "verifyMd": "Pod khởi động xong ở giây thứ 45, `RESTARTS` giữ nguyên `0` và trạng thái `1/1 Running`.",
+      "pitfallsMd": "Tắt luôn `livenessProbe` thay vì thêm `startupProbe` (khiến sau này nếu app bị deadlock thật sẽ không tự phục hồi được).",
+      "alternativeMd": "Tăng `initialDelaySeconds: 60` trên `livenessProbe` (kém linh hoạt hơn `startupProbe`).",
+      "extensionMd": "Tối ưu thời gian khởi động Spring Boot hoặc dùng GraalVM Native Image / AppCDS.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Jenkins chạy bên ngoài cluster cần quyền deploy lên Production EKS",
+      "promptMd": "Bạn đang cấu hình Jenkins server dùng `kubectl` hoặc `helm` để tự động triển khai ứng dụng vào namespace `ecommerce-prod` trên cụm Kubernetes. Có hai đề xuất: (A) Copy file `kubeconfig` quyền `cluster-admin` của bạn bỏ vào Jenkins Credentials, (B) Tạo riêng một `ServiceAccount` `jenkins-cd` chỉ có `Role` trong namespace `ecommerce-prod`. Bạn chọn phương án nào và giải thích rủi ro của phương án còn lại?",
+      "criteria": [
+        "Chọn phương án B (ServiceAccount + Role Least Privilege).",
+        "Chỉ rõ rủi ro của phương án A (lộ `cluster-admin` toàn cụm)."
+      ],
+      "hint1": "Nếu Jenkins bị hack hoặc một pipeline ở repo khác bị chỉnh sửa `Jenkinsfile`, `cluster-admin` có thể xóa sạch cả `kube-system` và các namespace khác!",
+      "hint2": "ServiceAccount + Role chỉ giới hạn trong `ecommerce-prod`.",
+      "solutionMd": "**Chọn phương án B (`ServiceAccount` + `Role` trong `ecommerce-prod`).**\n- **Rủi ro của phương án A (`cluster-admin`):** Vi phạm nghiêm trọng nguyên tắc **Least Privilege**. Nếu Jenkins bị chiếm quyền hoặc một PR độc hại sửa `Jenkinsfile`, kẻ tấn công có toàn quyền đọc toàn bộ Secrets ở mọi namespace, cài cryptominer trên mọi Node hoặc xóa sạch cả cluster.\n- **Triển khai phương án B:** Tạo `ServiceAccount` `jenkins-cd` ở namespace `ecommerce-prod`, gắn `Role` chỉ cho phép các thao tác cần thiết (`deployments`, `services`, `ingresses`, `configmaps`, `secrets` nếu Helm cần lưu release) trong đúng namespace đó.",
+      "explanationMd": "Bảo mật CI/CD pipeline (Supply Chain Security) bắt đầu từ việc giới hạn quyền của chính công cụ CD trên cluster đích.",
+      "verifyMd": "`kubectl auth can-i '*' '*' --as=system:serviceaccount:ecommerce-prod:jenkins-cd` trả về `no`.",
+      "pitfallsMd": "Để Jenkins dùng `cluster-admin` 'tạm' lúc dựng lab rồi giữ nguyên lên production.",
+      "alternativeMd": "Tốt hơn nữa là chuyển sang mô hình **GitOps Pull-based** (ArgoCD / FluxCD chạy bên trong cluster tự kéo manifest từ Git về apply, Jenkins không cần chạm vào K8s API!).",
+      "extensionMd": "Lưu ý với K8s 1.24+, `ServiceAccount` không tự tạo Secret token vĩnh viễn; nên dùng `kubectl create token` ngắn hạn hoặc OIDC/IRSA.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-Project Ngày 47: Kiểm toán bảo mật Manifest bằng Checklist tự động",
+      "promptMd": "Mở rộng tư duy từ Ngày 44: viết script Python `k8s_security_audit.py` đọc file manifest K8s YAML (multi-document `---`), chấm điểm tuân thủ bảo mật cho mọi `Deployment` dựa trên 4 tiêu chí Production Best Practices: (1) có `readinessProbe`, (2) có `livenessProbe`, (3) có `securityContext.runAsNonRoot == true` (ở cấp Pod hoặc Container), (4) không dùng `image` tag `:latest`. In bảng báo cáo và trả exit code `1` nếu có Deployment nào không đạt cả 4 tiêu chí.",
+      "criteria": [
+        "Đọc multi-doc YAML bằng `yaml.safe_load_all`.",
+        "Kiểm tra đúng cả 4 tiêu chí bảo mật/production.",
+        "Trả exit code `1` khi có vi phạm."
+      ],
+      "hint1": "`runAsNonRoot` có thể đặt ở `podSpec.securityContext` hoặc `container.securityContext`.",
+      "hint2": "Kiểm tra `bool(pod_sc.get('runAsNonRoot') or c_sc.get('runAsNonRoot'))`.",
+      "solutionMd": "```python\n#!/usr/bin/env python3\nimport sys\nimport yaml\n\ndef audit(path):\n    with open(path, \"r\", encoding=\"utf-8\") as f:\n        docs = list(yaml.safe_load_all(f))\n\n    failed = 0\n    for doc in docs:\n        if not isinstance(doc, dict) or doc.get(\"kind\") != \"Deployment\":\n            continue\n        name = doc.get(\"metadata\", {}).get(\"name\", \"unknown\")\n        pod_spec = doc.get(\"spec\", {}).get(\"template\", {}).get(\"spec\", {})\n        pod_sc = pod_spec.get(\"securityContext\", {})\n        for c in pod_spec.get(\"containers\", []):\n            cname = c.get(\"name\", \"?\")\n            c_sc = c.get(\"securityContext\", {})\n            img = c.get(\"image\", \"\")\n            issues = []\n            if \"readinessProbe\" not in c:\n                issues.append(\"thieu readinessProbe\")\n            if \"livenessProbe\" not in c:\n                issues.append(\"thieu livenessProbe\")\n            if not (pod_sc.get(\"runAsNonRoot\") is True or c_sc.get(\"runAsNonRoot\") is True):\n                issues.append(\"thieu runAsNonRoot: true\")\n            if \":\" not in img or img.endswith(\":latest\"):\n                issues.append(f\"image dung tag :latest ({img})\")\n            if issues:\n                failed += 1\n                print(f\"[FAIL] Deployment/{name} ({cname}): \" + \", \".join(issues))\n            else:\n                print(f\"[PASS] Deployment/{name} ({cname})\")\n\n    sys.exit(1 if failed else 0)\n\nif __name__ == \"__main__\":\n    audit(sys.argv[1])\n```",
+      "explanationMd": "Tự động hóa kiểm tra Security Best Practices ngay trong CI pipeline giúp đảm bảo không có cấu hình kém an toàn lọt lên cluster.",
+      "verifyMd": "Chạy với `hardened-stack.yaml` trong Lab Ngày 47 → in `[PASS]` và exit code `0`.",
+      "pitfallsMd": "Chỉ kiểm tra `c.get('securityContext')` mà quên `pod_spec.get('securityContext')` (K8s cho phép đặt `runAsNonRoot: true` ở cấp Pod).",
+      "alternativeMd": "Dùng **Kyverno** hoặc **OPA Gatekeeper** chạy trực tiếp trên Kubernetes Admission Webhook để chặn ngay lúc `kubectl apply`.",
+      "extensionMd": "Kiểm tra thêm `allowPrivilegeEscalation: false` và `resources.limits`.",
+      "isSupplement": true,
+      "isVerified": false
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "questionMd": "Tại sao trong Kubernetes luôn phải tách riêng `readinessProbe` và `livenessProbe`?",
+      "suggestedAnswerMd": "Vì chúng giải quyết 2 vấn đề khác nhau: khi app tạm quá tải hoặc mất kết nối DB tạm thời, ta chỉ muốn rút Pod khỏi Service (`readinessProbe` fail) để chờ phục hồi, **không** muốn `kubelet` giết và restart Pod (`livenessProbe` fail) gây mất toàn bộ cache/connection pool."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Tại sao `runAsNonRoot: true` và `NetworkPolicy` là hai lớp phòng thủ quan trọng ngay cả khi bạn đã dùng Docker container?",
+      "suggestedAnswerMd": "Container chia sẻ chung kernel với Worker Node; nếu container chạy bằng `root` (UID 0) và bị khai thác lỗ hổng thoát container, kẻ tấn công có quyền `root` trên Node. `NetworkPolicy` tiếp tục cô lập chiều ngang (lateral movement) để một Pod bị hack không thể tấn công sang Database hay các Service nội bộ khác."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Kubernetes Operator mang lại giá trị gì so với việc chỉ dùng Helm Chart?",
+      "suggestedAnswerMd": "Helm Chart chủ yếu giỏi ở bước **cài đặt và nâng cấp template** (Day-1 operations), còn Operator dùng vòng lặp đối chiếu liên tục để tự động xử lý **vận hành Day-2** như backup, failover tự động, tự động cấu hình lại cluster khi thêm node mới."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Loại Secret nào dùng để lưu thông tin đăng nhập Private Docker Registry (Docker Hub private, Nexus, GitLab Registry) trong Kubernetes?",
+      "payload": {
+        "options": ["Opaque", "kubernetes.io/tls", "kubernetes.io/dockerconfigjson (docker-registry)", "bootstrap.kubernetes.io/token"],
+        "correctIndex": 2
+      },
+      "explanationMd": "Lệnh `kubectl create secret docker-registry` tạo Secret kiểu `kubernetes.io/dockerconfigjson`.",
+      "error": null
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi `readinessProbe` của một Pod thất bại (fail) nhưng `livenessProbe` vẫn thành công, Kubernetes sẽ làm gì?",
+      "payload": {
+        "options": [
+          "Khởi động lại (restart) container ngay lập tức",
+          "Xóa IP của Pod khỏi danh sách Endpoints của Service để ngừng gửi traffic tới Pod đó, KHÔNG restart Pod",
+          "Xóa hẳn Deployment",
+          "Chuyển Pod sang Node khác"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`readinessProbe` kiểm soát việc Pod có được nhận traffic từ Service hay không; chỉ `livenessProbe` fail mới kích hoạt restart container.",
+      "error": null
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Đúng hay Sai: Mặc định khi mới tạo cluster Kubernetes, các Pod ở namespace `dev` không thể giao tiếp mạng với Pod ở namespace `prod` trừ khi có NetworkPolicy cho phép.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai! Mặc định Kubernetes cho phép **mọi Pod giao tiếp tự do** với nhau (kể cả khác namespace). Bạn phải tự tạo `NetworkPolicy` (như `default-deny`) để cô lập.",
+      "error": null
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong Kubernetes RBAC, sự khác biệt chính giữa `Role` và `ClusterRole` là gì?",
+      "payload": {
+        "options": [
+          "`Role` chỉ cấp quyền cho người dùng thật; `ClusterRole` chỉ cho ServiceAccount",
+          "`Role` giới hạn quyền trong một Namespace cụ thể; `ClusterRole` cấp quyền trên toàn Cluster hoặc cho cluster-scoped resources (như Nodes, PV)",
+          "`Role` có cả Allow và Deny; `ClusterRole` chỉ có Allow",
+          "Không có sự khác biệt"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`Role` là namespaced; `ClusterRole` là cluster-scoped (cũng có thể được tham chiếu bởi `RoleBinding` để tái sử dụng cho 1 namespace).",
+      "error": null
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Lệnh nào dùng để kiểm tra nhanh xem ServiceAccount `ci-bot` trong namespace `dev` có được phép xóa `pods` hay không?",
+      "payload": {
+        "options": [
+          "kubectl check rbac ci-bot delete pods -n dev",
+          "kubectl auth can-i delete pods --as=system:serviceaccount:dev:ci-bot -n dev",
+          "kubectl describe sa ci-bot -n dev",
+          "kubectl get rolebinding --verify"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`kubectl auth can-i` là công cụ chính thức để kiểm tra và audit quyền RBAC.",
+      "error": null
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Vì sao nên thêm `startupProbe` cho ứng dụng Java Spring Boot mất 45 giây để khởi động?",
+      "payload": {
+        "options": [
+          "Để tăng tốc độ biên dịch Java",
+          "Để tạm hoãn `livenessProbe` và `readinessProbe` cho tới khi ứng dụng boot xong, tránh bị `kubelet` restart nhầm trong lúc khởi động",
+          "Để tự động scale Pod lên 2 replicas",
+          "Để kéo image nhanh hơn"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`startupProbe` bảo vệ container có thời gian khởi động chậm khỏi bị `livenessProbe` giết sớm.",
+      "error": null
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Thành phần nào cho phép mở rộng Kubernetes API để thêm các loại đối tượng tùy chỉnh mới (ví dụ `kind: ServiceMonitor`, `kind: PostgresCluster`)?",
+      "payload": {
+        "options": ["ConfigMap", "Custom Resource Definition (CRD)", "Ingress", "LimitRange"],
+        "correctIndex": 1
+      },
+      "explanationMd": "CRD kết hợp với Custom Controller tạo thành **Kubernetes Operator**.",
+      "error": null
+    },
+    {
+      "orderIndex": 8,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những cấu hình nào trong `securityContext` giúp tăng cường bảo mật container theo chuẩn Production Best Practices?",
+      "payload": {
+        "options": [
+          "runAsNonRoot: true",
+          "allowPrivilegeEscalation: false",
+          "privileged: true",
+          "readOnlyRootFilesystem: true"
+        ],
+        "correctIndices": [0, 1, 3]
+      },
+      "explanationMd": "`privileged: true` cấp gần như toàn bộ quyền root trên Worker Node cho container nên cực kỳ nguy hiểm và cần tránh tuyệt đối.",
+      "error": null
+    },
+    {
+      "orderIndex": 9,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trong `Deployment` (`spec.template.spec`), trường dùng để khai báo tên Secret chứa thông tin đăng nhập Private Docker Registry là `______`.",
+      "payload": {
+        "acceptedAnswers": ["imagePullSecrets"]
+      },
+      "explanationMd": "`imagePullSecrets: [{ name: <secret-name> }]` cung cấp credential cho `kubelet` pull image.",
+      "error": null
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Để `HorizontalPodAutoscaler (HPA)` hoạt động dựa trên mức sử dụng CPU, điều kiện nào sau đây là BẮT BUỘC?",
+      "payload": {
+        "options": [
+          "Cluster phải cài `metrics-server` và các container trong Deployment phải khai báo `resources.requests.cpu`",
+          "Pod phải chạy dưới quyền root",
+          "Phải dùng StatefulSet thay cho Deployment",
+          "Phải bật Ingress Controller"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "HPA tính % CPU sử dụng dựa trên `actual_cpu / requests.cpu` lấy từ `metrics-server`.",
+      "error": null
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Developer được cấp `Role` với `resources: [\"pods\"]`, `verbs: [\"get\", \"list\"]`, nhưng khi chạy `kubectl logs my-pod` vẫn báo `Forbidden`. Nguyên nhân là gì?",
+      "payload": {
+        "options": [
+          "Thiếu quyền `delete` trên `pods`",
+          "Trong RBAC, xem log cần thêm subresource `\"pods/log\"` vào mảng `resources`",
+          "Cần dùng `ClusterRole` mới xem được log",
+          "Pod đang ở trạng thái Pending"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`pods` và `pods/log` là hai resource tách biệt trong Kubernetes RBAC.",
+      "error": null
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `Role` hoặc `ClusterRole`, muốn cấp quyền đọc cho các đối tượng cơ bản như `pods`, `services`, `configmaps`, bạn điền gì vào trường `apiGroups`?",
+      "payload": {
+        "options": ["[\"core\"]", "[\"\"]", "[\"apps\"]", "[\"v1\"]"],
+        "correctIndex": 1
+      },
+      "explanationMd": "Nhóm core API (`v1`) trong RBAC được biểu diễn bằng chuỗi rỗng `\"\"`, còn `Deployment` thuộc nhóm `\"apps\"`.",
+      "error": null
+    },
+    {
+      "orderIndex": 13,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng các bước cấp quyền tối thiểu (RBAC) cho một ServiceAccount mới trong namespace `app`:",
+      "payload": {
+        "items": [
+          "Gắn `ServiceAccount` vào Deployment qua `serviceAccountName`",
+          "Tạo `ServiceAccount` trong namespace `app`",
+          "Tạo `RoleBinding` kết nối `ServiceAccount` với `Role`",
+          "Tạo `Role` định nghĩa đúng `apiGroups`, `resources`, `verbs` cần thiết"
+        ],
+        "correctOrder": [
+          "Tạo `ServiceAccount` trong namespace `app`",
+          "Tạo `Role` định nghĩa đúng `apiGroups`, `resources`, `verbs` cần thiết",
+          "Tạo `RoleBinding` kết nối `ServiceAccount` với `Role`",
+          "Gắn `ServiceAccount` vào Deployment qua `serviceAccountName`"
+        ]
+      },
+      "explanationMd": "Tạo ServiceAccount → Tạo Role → Tạo RoleBinding → Gắn vào Pod/Deployment.",
+      "error": null
+    },
+    {
+      "orderIndex": 14,
+      "type": "match",
+      "level": "remember",
+      "questionMd": "Ghép mỗi khái niệm Kubernetes nâng cao với vai trò đúng của nó:",
+      "payload": {
+        "pairs": {
+          "NetworkPolicy": "Tường lửa kiểm soát luồng mạng Ingress/Egress giữa các Pod",
+          "HPA": "Tự động tăng/giảm số lượng Pod replicas theo CPU/RAM",
+          "Operator": "CRD + Controller tự động hóa vận hành ứng dụng phức tạp",
+          "ResourceQuota": "Giới hạn tổng tài nguyên tối đa cho một Namespace"
+        }
+      },
+      "explanationMd": "4 trụ cột quản trị, bảo mật và vận hành cụm K8s ở mức production.",
+      "error": null
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Tại sao trong Production Best Practices của `10 - Kubernetes Handout` khuyến cáo KHÔNG dùng tag `:latest` cho container image?",
+      "payload": {
+        "options": [
+          "Vì tag `:latest` chạy chậm hơn tag số",
+          "Vì `:latest` dễ thay đổi nội dung âm thầm, gây lệch phiên bản giữa các Node, khó audit và khó rollback chính xác",
+          "Vì Kubernetes không hỗ trợ `:latest`",
+          "Vì Docker Hub tính phí tag `:latest`"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Dùng tag phiên bản cố định (như `1.2.3` hoặc Git SHA) đảm bảo tính bất biến (immutability) và dễ rollback.",
+      "error": null
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "frontMd": "Phân biệt `livenessProbe`, `readinessProbe`, và `startupProbe`?",
+      "backMd": "- `readinessProbe`: Fail → rút khỏi Service Endpoints (không nhận traffic).\n- `livenessProbe`: Fail → restart container.\n- `startupProbe`: Bảo vệ app boot chậm khỏi bị `livenessProbe` giết sớm."
+    },
+    {
+      "orderIndex": 2,
+      "frontMd": "Lệnh kiểm tra nhanh quyền RBAC của một ServiceAccount?",
+      "backMd": "`kubectl auth can-i <verb> <resource> --as=system:serviceaccount:<ns>:<sa> -n <ns>`"
+    },
+    {
+      "orderIndex": 3,
+      "frontMd": "Cách pull image từ Private Registry trong Kubernetes?",
+      "backMd": "Tạo Secret `kubectl create secret docker-registry ...` rồi khai báo `imagePullSecrets` trong `pod.spec` (hoặc `ServiceAccount`)."
+    },
+    {
+      "orderIndex": 4,
+      "frontMd": "3 cấu hình `securityContext` cốt lõi để hardening container?",
+      "backMd": "`runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true` (kèm `capabilities.drop: [ALL]`)."
+    },
+    {
+      "orderIndex": 5,
+      "frontMd": "Kubernetes Operator gồm 2 thành phần cốt lõi nào?",
+      "backMd": "**CRD** (Custom Resource Definition) + **Custom Controller** (vòng lặp Reconciliation tự động hóa Day-2 operations)."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "questionMd": "So sánh `livenessProbe`, `readinessProbe` và `startupProbe`. Điều gì xảy ra nếu bạn dùng nhầm `livenessProbe` cho ứng dụng khởi động chậm?",
+      "answerMd": "`readinessProbe` quyết định Pod có sẵn sàng nhận traffic từ Service hay không (fail → bỏ khỏi Endpoints). `livenessProbe` kiểm tra tiến trình còn sống không (fail → restart container). `startupProbe` chạy lúc container mới khởi động để tạm hoãn 2 probe kia. Nếu dùng `livenessProbe` với `initialDelaySeconds` ngắn cho app khởi động chậm, `kubelet` sẽ restart Pod liên tục tạo thành vòng lặp `CrashLoopBackOff`."
+    },
+    {
+      "orderIndex": 2,
+      "questionMd": "Kubernetes RBAC hoạt động như thế nào? Làm sao cấp quyền chỉ đọc Pod trong 1 namespace cho một ứng dụng hoặc CI tool?",
+      "answerMd": "RBAC gồm **Subjects** (User, Group, ServiceAccount), **Roles/ClusterRoles** (định nghĩa quyền `verbs` trên `resources`), và **RoleBindings/ClusterRoleBindings** (gắn Subject với Role). Để cấp quyền chỉ đọc Pod trong namespace `dev`, ta tạo `ServiceAccount` trong `dev`, tạo `Role` với `resources: [\"pods\"]`, `verbs: [\"get\", \"list\", \"watch\"]` và tạo `RoleBinding` nối chúng lại, rồi kiểm chứng bằng `kubectl auth can-i`."
+    },
+    {
+      "orderIndex": 3,
+      "questionMd": "Nêu ít nhất 5 Best Practices để bảo mật và vận hành Kubernetes ở môi trường Production?",
+      "answerMd": "1. Ghim version image cụ thể (cấm `:latest`) và dùng Private Registry với `imagePullSecrets` / IAM Role.\n2. Đặt `resources.requests` & `limits` cho mọi container.\n3. Bật `securityContext`: `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `drop: [ALL]`.\n4. Áp dụng RBAC Least Privilege và `NetworkPolicy` (default-deny).\n5. Cấu hình `readinessProbe`, `livenessProbe`, `HPA` và `PodDisruptionBudget`."
+    }
+  ],
+  "resources": [
+    {
+      "title": "10 - Kubernetes Handout (Trang 61–84: Private Registries, Operators, RBAC, Best Practices)",
+      "sourcePath": "NEW handouts + checklists/10 - Kubernetes Handout.pdf",
+      "resourceType": "handout"
+    },
+    {
+      "title": "10 - Kubernetes Checklist",
+      "sourcePath": "NEW handouts + checklists/10 - Kubernetes Checklist.pdf",
+      "resourceType": "checklist"
+    }
+  ]
+}
