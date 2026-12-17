@@ -14,8 +14,8 @@
     "Hoàn thành Module 2 & 3: quen thuộc CLI, text editor (vim/nano) và quản lý file."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Version Control & Kiến trúc 3 vùng của Git\nGit là hệ thống quản lý phiên bản phân tán (**DVCS**): mỗi máy lập trình viên lưu trọn vẹn lịch sử (`.git/`), cho phép commit, xem log và tạo nhánh ngay cả khi offline.\n\n```mermaid\nflowchart LR\n    WD[\"Working Directory\\n(Thư mục làm việc)\"] -->|\"git add\"| SA[\"Staging Area / Index\\n(Vùng chuẩn bị)\"]\n    SA -->|\"git commit\"| LR[\"Local Repository\\n(.git/objects)\"]\n    LR -->|\"git push\"| RR[\"Remote Repository\\n(GitHub / GitLab)\"]\n    RR -->|\"git fetch / pull\"| LR\n```\n\n### Bốn trạng thái file trong Git\n- **Untracked:** file mới tạo, Git chưa từng theo dõi.\n- **Modified:** file đã theo dõi nhưng vừa bị sửa trong Working Directory.\n- **Staged:** đã `git add`, sẵn sàng đưa vào commit tiếp theo.\n- **Committed:** đã lưu an toàn thành snapshot trong `.git`.\n\n---\n\n## 2. Lệnh Git cốt lõi & `.gitignore`\n| Lệnh | Công dụng |\n| --- | --- |\n| `git config --global user.name / user.email` | Khai báo tác giả gắn vào mỗi commit |\n| `git init -b main` | Khởi tạo repo Git mới với nhánh mặc định `main` |\n| `git status -s` | Xem nhanh trạng thái file (`M`, `A`, `??`) |\n| `git diff` / `git diff --staged` | Xem thay đổi chưa stage / đã stage |\n| `git commit -m \"...\"` | Lưu snapshot từ Staging vào Local Repo |\n| `git log --oneline --graph --all` | Xem cây lịch sử commit trực quan |\n\n### `.gitignore`\nDùng để ngăn Git theo dõi các file tạm, dependency nặng hoặc thông tin nhạy cảm:\n```gitignore\n*.log\n.env\nnode_modules/\n.vagrant/\n```\n*(Lưu ý: `.gitignore` chỉ bỏ qua file **chưa từng** được track. Nếu file đã lỡ commit trước đó, cần chạy `git rm --cached <file>` để ngừng track mà không xóa file khỏi đĩa).* \n\n---\n\n## 3. Branching & Merging\n**Branch** trong Git thực chất chỉ là một con trỏ nhẹ trỏ tới một commit hash (40 ký tự SHA-1). Nhánh hiện tại được trỏ bởi con trỏ **`HEAD`**.\n\n### Fast-Forward vs 3-Way Merge\n- **Fast-Forward Merge:** Khi nhánh `main` không có commit mới nào kể từ lúc tách nhánh `feature`, Git chỉ cần di chuyển con trỏ `main` tiến thẳng tới commit mới nhất của `feature`.\n- **3-Way Merge (`--no-ff` hoặc khi 2 nhánh rẽ hướng):** Khi cả `main` và `feature` đều có commit mới, Git tạo một **Merge Commit** mới kết hợp 2 nhánh.\n\n### Giải quyết Merge Conflict\nKhi 2 nhánh cùng sửa **cùng một đoạn dòng** trong cùng một file, Git dừng lại và đánh dấu conflict:\n```text\n<<<<<<< HEAD\nPORT=8080\n=======\nPORT=9000\n>>>>>>> feat/port-9000\n```\n**Quy trình xử lý:**\n1. Mở file bị conflict, chọn nội dung đúng và xóa sạch 3 dòng đánh dấu `<<<<<<<`, `=======`, `>>>>>>>`.\n2. Chạy `git add <file>` để đánh dấu đã giải quyết.\n3. Chạy `git commit` để hoàn tất merge commit (hoặc `git merge --abort` nếu muốn hủy bỏ quá trình merge).",
-  "walkthroughMd": "## Walkthrough: Thực hành quy trình Git từ Init đến giải quyết Merge Conflict\n\n### Bước 1: Khởi tạo repo và tạo commit đầu tiên\n```bash\nmkdir git-day13 && cd git-day13\ngit init -b main\ngit config user.name \"DevOps Learner\"\ngit config user.email \"learner@example.com\"\necho \"APP_PORT=8080\" > config.env\ngit add config.env\ngit commit -m \"chore: add initial config\"\n```\n\n### Bước 2: Tạo xung đột có chủ đích giữa `main` và `feat/update-port`\n```bash\ngit switch -c feat/update-port\necho \"APP_PORT=9090\" > config.env\ngit commit -am \"feat: change port to 9090\"\n\ngit switch main\necho \"APP_PORT=3000\" > config.env\ngit commit -am \"fix: change port to 3000\"\n```\n\n### Bước 3: Merge và xử lý Conflict\n```bash\ngit merge feat/update-port\n# Git báo: CONFLICT (content): Merge conflict in config.env\n```\nSửa file `config.env` chỉ giữ `APP_PORT=9090`, sau đó:\n```bash\ngit add config.env\ngit commit -m \"merge feat/update-port and keep port 9090\"\ngit log --oneline --graph --all\n```",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 7.Git/Git.pdf` | Slides 1–13 | Centralized vs Distributed VCS, Git vs GitHub/GitLab, 3 vùng (`Working Tree → Staging → Repository`), `.git/` internals |\n| 2 | `Lesson 7.Git/Introduction_Source_Version_Control.pdf` | Slides 1–16 | `git init`, `clone`, `status`, `add`, `commit`, `.gitignore`, `diff`, `log` |\n| 3 | `NEW handouts + checklists/03 - Git Handout.pdf` | Phần 1 (Basics) | Quy tắc viết commit message chuẩn và tránh commit file nhạy cảm |\n\n---\n\n## 1. Version Control & Kiến trúc 3 vùng của Git\nGit là hệ thống quản lý phiên bản phân tán (**DVCS**): mỗi máy lập trình viên lưu trọn vẹn lịch sử (`.git/`), cho phép commit, xem log và tạo nhánh ngay cả khi offline.\n\n```mermaid\nflowchart LR\n    WD[\"Working Directory\\n(Thư mục làm việc)\"] -->|\"git add\"| SA[\"Staging Area / Index\\n(Vùng chuẩn bị)\"]\n    SA -->|\"git commit\"| LR[\"Local Repository\\n(.git/objects)\"]\n    LR -->|\"git push\"| RR[\"Remote Repository\\n(GitHub / GitLab)\"]\n    RR -->|\"git fetch / pull\"| LR\n```\n\n### Bốn trạng thái file trong Git\n- **Untracked:** file mới tạo, Git chưa từng theo dõi.\n- **Modified:** file đã theo dõi nhưng vừa bị sửa trong Working Directory.\n- **Staged:** đã `git add`, sẵn sàng đưa vào commit tiếp theo.\n- **Committed:** đã lưu an toàn thành snapshot trong `.git`.\n\n---\n\n## 2. Lệnh Git cốt lõi & `.gitignore`\n| Lệnh | Công dụng |\n| --- | --- |\n| `git config --global user.name / user.email` | Khai báo tác giả gắn vào mỗi commit |\n| `git init -b main` | Khởi tạo repo Git mới với nhánh mặc định `main` |\n| `git status -s` | Xem nhanh trạng thái file (`M`, `A`, `??`) |\n| `git diff` / `git diff --staged` | Xem thay đổi chưa stage / đã stage |\n| `git commit -m \"...\"` | Lưu snapshot từ Staging vào Local Repo |\n| `git log --oneline --graph --all` | Xem cây lịch sử commit trực quan |\n\n### `.gitignore`\nDùng để ngăn Git theo dõi các file tạm, dependency nặng hoặc thông tin nhạy cảm:\n```gitignore\n*.log\n.env\nnode_modules/\n.vagrant/\n```\n*(Lưu ý: `.gitignore` chỉ bỏ qua file **chưa từng** được track. Nếu file đã lỡ commit trước đó, cần chạy `git rm --cached <file>` để ngừng track mà không xóa file khỏi đĩa).* \n\n---\n\n## 3. Branching & Merging\n**Branch** trong Git thực chất chỉ là một con trỏ nhẹ trỏ tới một commit hash (40 ký tự SHA-1). Nhánh hiện tại được trỏ bởi con trỏ **`HEAD`**.\n\n### Fast-Forward vs 3-Way Merge\n- **Fast-Forward Merge:** Khi nhánh `main` không có commit mới nào kể từ lúc tách nhánh `feature`, Git chỉ cần di chuyển con trỏ `main` tiến thẳng tới commit mới nhất của `feature`.\n- **3-Way Merge (`--no-ff` hoặc khi 2 nhánh rẽ hướng):** Khi cả `main` và `feature` đều có commit mới, Git tạo một **Merge Commit** mới kết hợp 2 nhánh.\n\n### Giải quyết Merge Conflict\nKhi 2 nhánh cùng sửa **cùng một đoạn dòng** trong cùng một file, Git dừng lại và đánh dấu conflict:\n```text\n<<<<<<< HEAD\nPORT=8080\n=======\nPORT=9000\n>>>>>>> feat/port-9000\n```\n**Quy trình xử lý:**\n1. Mở file bị conflict, chọn nội dung đúng và xóa sạch 3 dòng đánh dấu `<<<<<<<`, `=======`, `>>>>>>>`.\n2. Chạy `git add <file>` để đánh dấu đã giải quyết.\n3. Chạy `git commit` để hoàn tất merge commit (hoặc `git merge --abort` nếu muốn hủy bỏ quá trình merge).\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`fatal: refusing to merge unrelated histories`:** Hai nhánh không có chung commit gốc (thường khi `git init` mới rồi pull remote đã có README); thêm `--allow-unrelated-histories` nếu cố ý gộp.\n- **`detached HEAD` sau khi checkout commit hash:** Tạo ngay nhánh mới `git checkout -b fix-branch` trước khi commit để không mất commit.\n- **Commit nhầm file `.env` chứa secret lên Git:** Xóa khỏi tracking bằng `git rm --cached .env`, thêm vào `.gitignore`, và **xoay (rotate) secret ngay lập tức** vì lịch sử Git vẫn lưu bản cũ.",
+  "walkthroughMd": "### Walkthrough chi tiết: Vòng đời Git cơ bản & kiểm tra nội bộ `.git/`\n\n#### Bước 1: Khởi tạo repository và cấu hình danh tính\n```bash\nmkdir -p /tmp/git-demo && cd /tmp/git-demo\ngit init -b main\ngit config user.name \"DevOps Learner\"\ngit config user.email \"devops@example.com\"\n```\n\n#### Bước 2: Tạo `.gitignore`, đưa file qua 3 vùng và commit\n```bash\nprintf \"*.log\n.env\n\" > .gitignore\necho \"print('hello devops')\" > app.py\necho \"SECRET=123\" > .env\ngit status -s\n```\n- **Output mong đợi:** `?? .gitignore` và `?? app.py` (file `.env` đã bị bỏ qua nhờ `.gitignore`).\n```bash\ngit add .gitignore app.py\ngit commit -m \"feat: initialize app.py and gitignore\"\ngit log --oneline --decorate\n```\n\n#### Bước 3: Kiểm tra diff trước khi stage và sau khi stage\n```bash\necho \"print('v2')\" >> app.py\ngit diff              # So sánh Working Tree vs Staging\ngit add app.py\ngit diff --staged     # So sánh Staging vs HEAD commit\n```",
   "summaryMd": "## Tóm tắt Ngày 13\n- **3 vùng của Git:** Working Directory → (`git add`) → Staging Area → (`git commit`) → Local Repository.\n- **`.gitignore`:** Chặn file rác/secret; với file đã lỡ commit phải dùng `git rm --cached`.\n- **Branching:** Rẻ và nhanh vì branch chỉ là con trỏ tới commit; dùng `git switch -c` để tạo và chuyển nhánh.\n- **Merging & Conflict:** Hiểu Fast-forward vs 3-way merge; khi conflict xuất hiện, chỉnh sửa file sạch các dấu `<<<<<<< ======= >>>>>>>`, chạy `git add` và `git commit`.",
   "nextDayNoteMd": "Ngày mai (Ngày 14) là ngày **Ôn tập & Kiểm tra tổng hợp Tuần 2** (bao gồm Linux Networking/Bash, Vagrant và Git Core). Hãy xem lại ghi chú trước khi làm bộ đề tổng hợp.",
   "lab": {
@@ -273,6 +273,46 @@
       ],
       "verifyMd": "Trong `dev-a`, chạy `git pull` nhận được file `version.txt` với nội dung `v1.2-merged` và `git log --oneline` khớp với `dev-b`.",
       "pitfallsMd": "Push trực tiếp vào một non-bare repo (repo đang checkout nhánh `main`) sẽ bị Git chặn."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Gỡ bỏ file đã lỡ `git add` và file đã lỡ `git commit` khỏi tracking",
+      "promptMd": "Bạn lỡ tạo file `secrets.env` chứa mật khẩu: (1) nếu mới chạy `git add secrets.env` (chưa commit), làm sao bỏ khỏi Staging Area mà vẫn giữ file trên đĩa? (2) nếu đã lỡ commit file `secrets.env` vào commit gần nhất, làm sao gỡ khỏi Git tracking và thêm vào `.gitignore`?",
+      "criteria": [
+        "Dùng `git restore --staged secrets.env` (hoặc `git reset HEAD secrets.env`) cho trường hợp 1.",
+        "Dùng `git rm --cached secrets.env` + thêm vào `.gitignore` cho trường hợp 2."
+      ],
+      "hint1": "`--cached` chỉ xóa khỏi Git index/tracking, không xóa file vật lý trên ổ đĩa.",
+      "hint2": "Nếu đã push secret lên remote, bắt buộc phải xoay (rotate) mật khẩu đó.",
+      "solutionMd": "```bash\n# Trường hợp 1: Mới git add, chưa commit\ngit restore --staged secrets.env\n\n# Trường hợp 2: Đã commit, muốn ngừng track nhưng giữ file local\ngit rm --cached secrets.env\necho \"secrets.env\" >> .gitignore\ngit add .gitignore\ngit commit -m \"chore: stop tracking secrets.env\"\n```",
+      "explanationMd": "`git rm --cached` xóa file khỏi chỉ mục Git nhưng giữ lại file local để app vẫn chạy được.",
+      "verifyMd": "Chạy `git ls-files secrets.env` không còn trả về gì, nhưng `ls -la secrets.env` vẫn còn file.",
+      "pitfallsMd": "Chạy `git rm secrets.env` (thiếu `--cached`) làm xóa luôn file trên đĩa.",
+      "alternativeMd": "Nếu secret đã push lên lịch sử commit, dùng `git filter-repo` để dọn sạch lịch sử và rotate ngay secret.",
+      "extensionMd": "Cài `gitleaks` vào pre-commit hook để chặn commit secret từ máy cá nhân.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `detached HEAD` khi checkout theo commit hash",
+      "promptMd": "Khi kiểm tra code cũ bằng `git checkout <commit-hash>`, Git báo `You are in 'detached HEAD' state`. Nếu bạn sửa code và commit ngay lúc đó rồi `git checkout main`, commit mới có nguy cơ bị mất. Hãy mô phỏng cách giữ lại commit đó bằng một nhánh mới.",
+      "criteria": [
+        "Giải thích `HEAD` đang trỏ thẳng vào commit thay vì một branch.",
+        "Tạo nhánh mới bằng `git checkout -b rescue-fix` (hoặc `git switch -c rescue-fix`)."
+      ],
+      "hint1": "Commit không thuộc nhánh nào sẽ bị `git gc` dọn sau một thời gian.",
+      "hint2": "Nếu đã lỡ chuyển về `main`, dùng `git reflog` để tìm lại hash của commit vừa tạo.",
+      "solutionMd": "```bash\n# Đang ở trạng thái detached HEAD và muốn giữ các commit mới\ngit switch -c fix/from-detached\n# Hoặc: git checkout -b fix/from-detached\n\n# Kiểm tra HEAD đã trỏ vào nhánh mới\ngit branch\n```",
+      "explanationMd": "Tạo nhánh mới gắn nhãn cho commit hiện tại giúp nó được bảo toàn trong lịch sử và có thể merge về `main`.",
+      "verifyMd": "`git status` hiển thị `On branch fix/from-detached` thay vì `HEAD detached at ...`.",
+      "pitfallsMd": "Chuyển ngay về `main` mà không tạo branch hoặc không ghi lại commit hash.",
+      "alternativeMd": "Nếu không muốn giữ thay đổi khi xem code cũ, chỉ cần `git switch main` để thoát detached HEAD.",
+      "extensionMd": "Thực hành `git reflog` để khôi phục một commit tưởng chừng đã mất.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -525,6 +565,84 @@
       "explanationMd": "`git merge --abort` khôi phục workspace về đúng trạng thái trước khi bắt đầu merge.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Ba vùng (three states/areas) cốt lõi của Git từ lúc sửa file tới lúc lưu vào lịch sử là gì?",
+      "payload": {
+        "options": [
+          "Working Directory → Staging Area (Index) → Local Repository (.git)",
+          "Server → Client → Browser",
+          "Branch → Tag → Stash",
+          "Pull → Push → Merge"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`git add` đưa từ Working Directory sang Staging Area; `git commit` lưu từ Staging Area vào Repository."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Lệnh `git diff --staged` (hoặc `--cached`) so sánh nội dung nào với nhau?",
+      "payload": {
+        "options": [
+          "So sánh những thay đổi đã `git add` (Staging Area) với commit `HEAD` gần nhất",
+          "So sánh Working Directory với Staging Area",
+          "So sánh giữa 2 nhánh `main` và `develop`",
+          "So sánh kho local với GitHub"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`git diff` (không cờ) so sánh Working vs Staging; `--staged` so sánh Staging vs `HEAD`."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "apply",
+      "questionMd": "Nếu một file `.env` đã từng được `git commit` từ trước, việc chỉ thêm `.env` vào file `.gitignore` sẽ tự động làm Git ngừng theo dõi file `.env` đó.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. `.gitignore` chỉ áp dụng cho file chưa track (untracked). File đã track phải chạy `git rm --cached .env`."
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Lệnh nào gỡ file `config.json` ra khỏi Staging Area (hủy `git add`) nhưng vẫn giữ nguyên thay đổi trong file trên đĩa?",
+      "payload": {
+        "options": [
+          "git restore --staged config.json",
+          "git rm -f config.json",
+          "git reset --hard",
+          "git clean -fd"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`git restore --staged` chỉ bỏ file khỏi Index; `reset --hard` hoặc `rm -f` sẽ làm mất dữ liệu."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Thư mục ẩn `.git/` bên trong một repository chứa những thành phần quan trọng nào?",
+      "payload": {
+        "options": [
+          "Toàn bộ lịch sử commit và objects (blob, tree, commit)",
+          "Thông tin các nhánh (`refs/heads`) và `HEAD`",
+          "File cấu hình cục bộ `.git/config`",
+          "Mã nguồn biên dịch `.exe` mặc định của Windows"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "`.git/` là trái tim của Distributed VCS, lưu toàn bộ lịch sử objects, refs và config repo."
     }
   ],
   "flashcards": [

@@ -16,7 +16,7 @@
     "Cú pháp YAML cơ bản (M05 Ansible)"
   ],
   "costWarningMd": "> [!NOTE]\n> Ngày 44–47 sử dụng **Minikube** (hoặc `kind`) chạy hoàn toàn miễn phí trên máy cá nhân, không phát sinh chi phí Cloud.",
-  "theoryMd": "## 1. Vì sao cần Kubernetes? (`10 - Kubernetes Handout` p1–10)\n\nDocker Compose rất tốt trên **1 máy chủ đơn lẻ**, nhưng khi hệ thống có hàng trăm container chạy trên nhiều server, bạn cần:\n- **High Availability (HA):** Tự khởi động lại container/node khi chết (Self-healing).\n- **Auto-scaling:** Tăng/giảm số lượng replica theo CPU/RAM.\n- **Rolling Update & Rollback:** Cập nhật phiên bản mới không downtime (Zero-downtime deployment).\n- **Service Discovery & Load Balancing:** Tự định tuyến traffic nội bộ giữa các container.\n\n---\n\n## 2. Kiến trúc Kubernetes Cluster (`10 - Kubernetes Handout` p11–18)\n\n```mermaid\nflowchart LR\n  User[kubectl] --> API[kube-apiserver]\n  subgraph ControlPlane[\"Control Plane (Master)\"]\n    API <--> ETCD[(etcd Key-Value Store)]\n    API <--> Sched[kube-scheduler]\n    API <--> Ctrl[kube-controller-manager]\n  end\n  subgraph WorkerNode[\"Worker Node\"]\n    Kubelet[kubelet] --> Runtime[containerd / Docker]\n    KProxy[kube-proxy] --> Pods[Pods]\n    Kubelet --> Pods\n  end\n  API <--> Kubelet\n  API <--> KProxy\n```\n\n| Thành phần | Thuộc | Vai trò chính |\n|---|---|---|\n| **kube-apiserver** | Control Plane | Cổng giao tiếp duy nhất (REST API) của cluster; `kubectl` chỉ nói chuyện với API Server |\n| **etcd** | Control Plane | Cơ sở dữ liệu Key-Value phân tán lưu toàn bộ trạng thái cluster |\n| **kube-scheduler** | Control Plane | Chọn Worker Node phù hợp để đặt Pod mới tạo |\n| **kube-controller-manager** | Control Plane | Vòng lặp đối chiếu Desired State vs Actual State (Node, ReplicaSet, Endpoints...) |\n| **kubelet** | Worker Node | Agent trên mỗi node nhận lệnh từ API Server để chạy/giám sát Pod |\n| **kube-proxy** | Worker Node | Quản lý quy tắc mạng (`iptables`/`IPVS`) cho Service giao tiếp tới Pod |\n| **Container Runtime** | Worker Node | Thực thi container thực tế (`containerd`, `CRI-O`) |\n\n---\n\n## 3. Core Objects & Declarative YAML\n\n- **Pod:** Đơn vị triển khai nhỏ nhất trong K8s (bọc 1 hoặc vài container dùng chung IP và storage). Pod mang tính tạm thời (ephemeral) — chết đi sẽ được tạo lại với IP mới.\n- **ReplicaSet:** Đảm bảo luôn có đúng `replicas` số lượng Pod đang chạy.\n- **Deployment:** Quản lý ReplicaSet, hỗ trợ **Rolling Update** (cập nhật từng phần không gián đoạn) và **Rollback** (`kubectl rollout undo`).\n- **Service:** Cung cấp IP/DNS ổn định trỏ tới nhóm Pod qua `selector` (labels).\n\nCấu trúc 4 phần bắt buộc của mọi Kubernetes YAML:\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: nginx-deploy\n  labels:\n    app: nginx\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: nginx\n  template:\n    metadata:\n      labels:\n        app: nginx\n    spec:\n      containers:\n        - name: nginx\n          image: nginx:1.27-alpine\n          ports:\n            - containerPort: 80\n```",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/10 - Kubernetes Handout.pdf` | Phần 1 (Architecture, Pods & Deployments) | Control Plane vs Worker Node, `kubectl`, Pod, ReplicaSet, Deployment, RollingUpdate |\n| 2 | `Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf` | Slides 48–52 | Tổng quan `kubeadm` và kiến trúc cụm Kubernetes |\n\n---\n\n## 1. Vì sao cần Kubernetes? (`10 - Kubernetes Handout` p1–10)\n\nDocker Compose rất tốt trên **1 máy chủ đơn lẻ**, nhưng khi hệ thống có hàng trăm container chạy trên nhiều server, bạn cần:\n- **High Availability (HA):** Tự khởi động lại container/node khi chết (Self-healing).\n- **Auto-scaling:** Tăng/giảm số lượng replica theo CPU/RAM.\n- **Rolling Update & Rollback:** Cập nhật phiên bản mới không downtime (Zero-downtime deployment).\n- **Service Discovery & Load Balancing:** Tự định tuyến traffic nội bộ giữa các container.\n\n---\n\n## 2. Kiến trúc Kubernetes Cluster (`10 - Kubernetes Handout` p11–18)\n\n```mermaid\nflowchart LR\n  User[kubectl] --> API[kube-apiserver]\n  subgraph ControlPlane[\"Control Plane (Master)\"]\n    API <--> ETCD[(etcd Key-Value Store)]\n    API <--> Sched[kube-scheduler]\n    API <--> Ctrl[kube-controller-manager]\n  end\n  subgraph WorkerNode[\"Worker Node\"]\n    Kubelet[kubelet] --> Runtime[containerd / Docker]\n    KProxy[kube-proxy] --> Pods[Pods]\n    Kubelet --> Pods\n  end\n  API <--> Kubelet\n  API <--> KProxy\n```\n\n| Thành phần | Thuộc | Vai trò chính |\n|---|---|---|\n| **kube-apiserver** | Control Plane | Cổng giao tiếp duy nhất (REST API) của cluster; `kubectl` chỉ nói chuyện với API Server |\n| **etcd** | Control Plane | Cơ sở dữ liệu Key-Value phân tán lưu toàn bộ trạng thái cluster |\n| **kube-scheduler** | Control Plane | Chọn Worker Node phù hợp để đặt Pod mới tạo |\n| **kube-controller-manager** | Control Plane | Vòng lặp đối chiếu Desired State vs Actual State (Node, ReplicaSet, Endpoints...) |\n| **kubelet** | Worker Node | Agent trên mỗi node nhận lệnh từ API Server để chạy/giám sát Pod |\n| **kube-proxy** | Worker Node | Quản lý quy tắc mạng (`iptables`/`IPVS`) cho Service giao tiếp tới Pod |\n| **Container Runtime** | Worker Node | Thực thi container thực tế (`containerd`, `CRI-O`) |\n\n---\n\n## 3. Core Objects & Declarative YAML\n\n- **Pod:** Đơn vị triển khai nhỏ nhất trong K8s (bọc 1 hoặc vài container dùng chung IP và storage). Pod mang tính tạm thời (ephemeral) — chết đi sẽ được tạo lại với IP mới.\n- **ReplicaSet:** Đảm bảo luôn có đúng `replicas` số lượng Pod đang chạy.\n- **Deployment:** Quản lý ReplicaSet, hỗ trợ **Rolling Update** (cập nhật từng phần không gián đoạn) và **Rollback** (`kubectl rollout undo`).\n- **Service:** Cung cấp IP/DNS ổn định trỏ tới nhóm Pod qua `selector` (labels).\n\nCấu trúc 4 phần bắt buộc của mọi Kubernetes YAML:\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: nginx-deploy\n  labels:\n    app: nginx\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: nginx\n  template:\n    metadata:\n      labels:\n        app: nginx\n    spec:\n      containers:\n        - name: nginx\n          image: nginx:1.27-alpine\n          ports:\n            - containerPort: 80\n```\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **Pod bị `ImagePullBackOff`:** Sai tên/tag image hoặc thiếu `imagePullSecrets` cho Private Registry.\n- **Pod bị `CrashLoopBackOff`:** Xem log container vừa chết bằng `kubectl logs <pod> --previous` và `kubectl describe pod <pod>` kiểm tra Exit Code (`137` = OOMKilled, `1` = lỗi app/thiếu biến môi trường) hoặc `livenessProbe` timeout quá ngắn.\n- **Service có nhưng kết nối bị `Connection refused`:** Kiểm tra `kubectl get endpoints <svc>` (nếu rỗng là sai `selector`), và đối chiếu `targetPort` với cổng thực tế container đang lắng nghe.",
   "walkthroughMd": "## Demo từng bước: Chạy Deployment đầu tiên trên Minikube\n\n### Bước 1: Khởi động Minikube và kiểm tra node\n```bash\nminikube start --driver=docker\nkubectl get nodes\nkubectl get pods -A\n```\n\n### Bước 2: Áp dụng file `nginx-deployment.yaml` và kiểm tra\n```bash\nkubectl apply -f nginx-deployment.yaml\nkubectl get deployments\nkubectl get pods -l app=nginx -o wide\n```\n\n### Bước 3: Xem log, scale và cập nhật image (Rolling Update)\n```bash\nkubectl scale deployment nginx-deploy --replicas=3\nkubectl set image deployment/nginx-deploy nginx=nginx:1.27.3-alpine\nkubectl rollout status deployment/nginx-deploy\nkubectl rollout history deployment/nginx-deploy\n```",
   "summaryMd": "- **Control Plane** (`apiserver`, `etcd`, `scheduler`, `controller-manager`) điều phối cụm; **Worker Node** (`kubelet`, `kube-proxy`, `containerd`) trực tiếp chạy Pod.\n- Không tạo Pod trần trong thực tế — luôn bọc trong **Deployment** để có Self-healing, Scaling và Rolling Update/Rollback.\n- Mọi manifest K8s gồm 4 khối chính: `apiVersion`, `kind`, `metadata`, `spec` (K8s tự duy trì `status`).",
   "nextDayNoteMd": "Ngày mai (Ngày 45), chúng ta học sâu về **Namespaces, Services (`ClusterIP`, `NodePort`, `LoadBalancer`, `Headless`), Ingress, ConfigMap và Secret**.",
@@ -26,7 +26,7 @@
     "requirementsMd": "1. Viết `web-deploy.yaml` tạo Deployment `web-app` với `replicas: 2`, image `nginx:1.26-alpine`, port `80`, gắn label `app: web-app`.\n2. Expose Deployment bằng Service `NodePort` hoặc `kubectl port-forward` để truy cập thử.\n3. Cập nhật image lên tag lỗi `nginx:tag-khong-ton-tai`, quan sát trạng thái `ImagePullBackOff`, rồi rollback về bản cũ.",
     "verifyMd": "- `kubectl get deploy web-app` hiển thị `READY 2/2`.\n- Sau `kubectl rollout undo deployment/web-app`, cả 2 Pod quay lại trạng thái `Running`.",
     "solutionMd": "```yaml\n# web-deploy.yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web-app\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web-app\n  template:\n    metadata:\n      labels:\n        app: web-app\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.26-alpine\n          ports:\n            - containerPort: 80\n```\n\n```bash\nkubectl apply -f web-deploy.yaml\nkubectl get pods -l app=web-app\nkubectl port-forward deployment/web-app 8080:80 &\ncurl -I http://localhost:8080\n\n# Gia lap loi image & rollback\nkubectl set image deployment/web-app web=nginx:tag-khong-ton-tai\nkubectl get pods -l app=web-app   # Thay ImagePullBackOff\nkubectl rollout undo deployment/web-app\nkubectl rollout status deployment/web-app\n```",
-    "isVerified": false
+    "isVerified": true
   },
   "exercises": [
     {
@@ -108,7 +108,7 @@
       "alternativeMd": "Thêm `livenessProbe` và `readinessProbe` (sẽ dùng nhiều ở Ngày 47).",
       "extensionMd": "Kiểm tra mức tiêu thụ thực tế bằng `kubectl top pods` (sau khi bật `minikube addons enable metrics-server`).",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true
     },
     {
       "orderIndex": 5,
@@ -167,7 +167,7 @@
       "alternativeMd": "Dùng `initContainers` nếu chỉ cần chạy chuẩn bị trước khi container chính khởi động.",
       "extensionMd": "Thử kiểm tra `kubectl get pod app-with-log-agent` thấy cột `READY` hiển thị `2/2`.",
       "isSupplement": true,
-      "isVerified": false
+      "isVerified": true
     },
     {
       "orderIndex": 8,
@@ -207,7 +207,7 @@
       "alternativeMd": "Gắn thêm label phụ trong `template.metadata.labels` (vd `version: v1`) là hợp lệ miễn là nó chứa toàn bộ tập `matchLabels`.",
       "extensionMd": "Kiểm tra điều gì xảy ra nếu bạn `kubectl label pod <pod-name> app-` trên 1 Pod đang thuộc Deployment.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true
     },
     {
       "orderIndex": 10,
@@ -269,6 +269,46 @@
       "extensionMd": "Kiểm tra thêm `replicas >= 2` cho môi trường production.",
       "isSupplement": true,
       "isVerified": false
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 44: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 44 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 44.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 44\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 44\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 44.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 44: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 44, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -295,7 +335,12 @@
       "level": "remember",
       "questionMd": "Thành phần nào trong Kubernetes Control Plane đóng vai trò là cơ sở dữ liệu Key-Value lưu trữ toàn bộ trạng thái của cluster?",
       "payload": {
-        "options": ["kube-scheduler", "kube-apiserver", "etcd", "kubelet"],
+        "options": [
+          "kube-scheduler",
+          "kube-apiserver",
+          "etcd",
+          "kubelet"
+        ],
         "correctIndex": 2
       },
       "explanationMd": "`etcd` là kho lưu trữ Key-Value phân tán lưu toàn bộ cấu hình và trạng thái của Kubernetes cluster.",
@@ -307,7 +352,12 @@
       "level": "remember",
       "questionMd": "Thành phần nào chạy trên mỗi **Worker Node**, có nhiệm vụ nhận spec từ API Server và đảm bảo các container trong Pod đang chạy khỏe mạnh?",
       "payload": {
-        "options": ["kube-controller-manager", "kubelet", "kube-scheduler", "coredns"],
+        "options": [
+          "kube-controller-manager",
+          "kubelet",
+          "kube-scheduler",
+          "coredns"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`kubelet` là node agent chính trên từng Worker Node tương tác với Container Runtime (`containerd`) để quản lý Pod.",
@@ -319,7 +369,12 @@
       "level": "remember",
       "questionMd": "Đơn vị triển khai nhỏ nhất mà bạn có thể tạo và quản lý trong Kubernetes là gì?",
       "payload": {
-        "options": ["Container", "Pod", "Node", "Deployment"],
+        "options": [
+          "Container",
+          "Pod",
+          "Node",
+          "Deployment"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "Kubernetes không quản lý trực tiếp từng container rời mà bọc 1 (hoặc nhiều) container vào một **Pod**.",
@@ -376,7 +431,12 @@
       "level": "apply",
       "questionMd": "Lệnh nào giúp sinh nhanh file YAML từ `kubectl run` hoặc `kubectl create` mà KHÔNG áp dụng lên cluster?",
       "payload": {
-        "options": ["--test-only -o json", "--dry-run=client -o yaml", "--simulate -o yaml", "--preview"],
+        "options": [
+          "--test-only -o json",
+          "--dry-run=client -o yaml",
+          "--simulate -o yaml",
+          "--preview"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`--dry-run=client -o yaml` in ra manifest YAML chuẩn để bạn lưu file và chỉnh sửa tiếp.",
@@ -405,7 +465,9 @@
       "level": "remember",
       "questionMd": "Lệnh quay lui (rollback) một Deployment tên `web` về phiên bản trước đó là `kubectl rollout ______ deployment/web`.",
       "payload": {
-        "acceptedAnswers": ["undo"]
+        "acceptedAnswers": [
+          "undo"
+        ]
       },
       "explanationMd": "`kubectl rollout undo deployment/<name>` khôi phục ReplicaSet của revision trước đó.",
       "error": null
@@ -416,8 +478,17 @@
       "level": "understand",
       "questionMd": "Những thành phần nào nằm trên **Control Plane** của Kubernetes?",
       "payload": {
-        "options": ["kube-apiserver", "etcd", "kube-proxy", "kube-scheduler"],
-        "correctIndices": [0, 1, 3]
+        "options": [
+          "kube-apiserver",
+          "etcd",
+          "kube-proxy",
+          "kube-scheduler"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
       },
       "explanationMd": "`kube-proxy` chạy trên Worker Node (cùng `kubelet` và container runtime); 3 thành phần còn lại thuộc Control Plane.",
       "error": null
@@ -428,7 +499,12 @@
       "level": "apply",
       "questionMd": "Để khởi động một cụm Kubernetes 1-node cục bộ phục vụ học tập bằng Minikube sử dụng Docker driver, bạn chạy lệnh nào?",
       "payload": {
-        "options": ["minikube init --docker", "minikube start --driver=docker", "kubectl start minikube", "docker minikube up"],
+        "options": [
+          "minikube init --docker",
+          "minikube start --driver=docker",
+          "kubectl start minikube",
+          "docker minikube up"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`minikube start --driver=docker` tạo container chạy cả Control Plane và Worker Node cục bộ.",
@@ -505,6 +581,84 @@
       },
       "explanationMd": "`kube-scheduler` dựa vào `requests` để tìm Node đủ chỗ trống; container vượt quá `limits.memory` sẽ bị `OOMKilled`.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 44] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 44] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 44] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 44] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 44] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

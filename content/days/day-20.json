@@ -15,7 +15,7 @@
     "Hoàn thành Ngày 16-19: nắm vững Playbook, Variables, Facts, Handlers, Jinja2 Templates và Vault."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Ansible Roles là gì & Cấu trúc chuẩn\nKhi Playbook dài hàng trăm dòng (gồm cả Nginx, MariaDB, Firewall, Monitoring...), việc nhét tất cả vào một file `site.yml` trở nên rất khó đọc và không tái sử dụng được. **Ansible Role** đóng gói một chức năng hoàn chỉnh (ví dụ role `nginx`, role `mariadb`, role `common`) theo cấu trúc thư mục tiêu chuẩn:\n\n```text\nroles/nginx/\n├── defaults/main.yml   # Biến mặc định (độ ưu tiên THẤP NHẤT, dễ bị ghi đè)\n├── vars/main.yml       # Biến nội bộ của role (độ ưu tiên CAO hơn defaults)\n├── tasks/main.yml      # Danh sách các task chính của role\n├── handlers/main.yml   # Các handler của role\n├── templates/          # File Jinja2 .j2 (chỉ cần ghi tên file, không cần 'templates/')\n├── files/              # File tĩnh cho module copy (chỉ cần ghi tên file)\n└── meta/main.yml       # Metadata, tác giả, dependencies (role phụ thuộc)\n```\n\n### Tạo khung Role nhanh\n```bash\nmkdir -p roles\nansible-galaxy init roles/nginx\n```\n\n### Cách gọi Role trong Playbook (`site.yml`)\n```yaml\n---\n- name: Configure Web Tier\n  hosts: webservers\n  become: true\n  roles:\n    - common\n    - role: nginx\n      vars:\n        nginx_port: 8080\n```\n*(Ngoài ra có `import_role` [tĩnh, kiểm tra lúc parse] và `include_role` [động, chạy theo `when`/`loop` linh hoạt]).*\n\n---\n\n## 2. Ansible Galaxy & `requirements.yml`\n**Ansible Galaxy** (`galaxy.ansible.com`) là kho lưu trữ hàng nghìn Role và Collection do cộng đồng và các hãng (Red Hat, geerlingguy...) chia sẻ.\n\n```yaml\n# requirements.yml\nroles:\n  - name: geerlingguy.docker\n    version: \"7.4.1\"\ncollections:\n  - name: amazon.aws\n  - name: community.mysql\n```\nCài đặt đồng loạt bằng một lệnh:\n```bash\nansible-galaxy install -r requirements.yml\n```\n\n---\n\n## 3. Dynamic Inventory & Best Practices\n- **Dynamic Inventory:** Trên Cloud (AWS EC2 Auto Scaling), máy chủ được tạo/xóa liên tục khiến IP thay đổi không thể sửa tay `inventory.ini`. Ansible dùng **Inventory Plugin** (VD `aws_ec2.yml` thuộc collection `amazon.aws`) để gọi AWS API lấy danh sách EC2 đang chạy theo Tag (như `tag:Role=web`) ngay tại thời điểm chạy Playbook.\n- **Thứ tự thực thi trong một Play:** `pre_tasks` → `roles` → `tasks` → `post_tasks` (mỗi giai đoạn đều kích hoạt `handlers` khi xong).\n- **Best Practices (từ tài liệu gốc):**\n  1. Luôn đặt biến mặc định trong `defaults/main.yml` để người dùng dễ ghi đè.\n  2. Luôn đặt tên rõ ràng cho mọi task và viết idempotent.\n  3. Dùng `ansible-lint` để rà soát lỗi chuẩn hóa.\n  4. Quản lý toàn bộ dự án Ansible bằng Git + tách `inventories/dev` và `inventories/prod`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 5. Ansible/roles_section/including&importing/` | Toàn bộ | Phân biệt `import_playbook`, `import_tasks` (static) vs `include_tasks` (dynamic) |\n| 2 | `Lesson 5. Ansible/code/8.MultiVM.zip` | `Vagrantfile` + playbooks | Kết hợp Multi-VM (`control`, `web`, `db`) và triển khai ứng dụng 2 tầng bằng Ansible Roles |\n| 3 | `NEW handouts + checklists/15 - Ansible Checklist.pdf` | Toàn bộ checklist | Rà soát toàn bộ năng lực Ansible trước khi làm Mini-Project |\n\n---\n\n## 1. Ansible Roles là gì & Cấu trúc chuẩn\nKhi Playbook dài hàng trăm dòng (gồm cả Nginx, MariaDB, Firewall, Monitoring...), việc nhét tất cả vào một file `site.yml` trở nên rất khó đọc và không tái sử dụng được. **Ansible Role** đóng gói một chức năng hoàn chỉnh (ví dụ role `nginx`, role `mariadb`, role `common`) theo cấu trúc thư mục tiêu chuẩn:\n\n```text\nroles/nginx/\n├── defaults/main.yml   # Biến mặc định (độ ưu tiên THẤP NHẤT, dễ bị ghi đè)\n├── vars/main.yml       # Biến nội bộ của role (độ ưu tiên CAO hơn defaults)\n├── tasks/main.yml      # Danh sách các task chính của role\n├── handlers/main.yml   # Các handler của role\n├── templates/          # File Jinja2 .j2 (chỉ cần ghi tên file, không cần 'templates/')\n├── files/              # File tĩnh cho module copy (chỉ cần ghi tên file)\n└── meta/main.yml       # Metadata, tác giả, dependencies (role phụ thuộc)\n```\n\n### Tạo khung Role nhanh\n```bash\nmkdir -p roles\nansible-galaxy init roles/nginx\n```\n\n### Cách gọi Role trong Playbook (`site.yml`)\n```yaml\n---\n- name: Configure Web Tier\n  hosts: webservers\n  become: true\n  roles:\n    - common\n    - role: nginx\n      vars:\n        nginx_port: 8080\n```\n*(Ngoài ra có `import_role` [tĩnh, kiểm tra lúc parse] và `include_role` [động, chạy theo `when`/`loop` linh hoạt]).*\n\n---\n\n## 2. Ansible Galaxy & `requirements.yml`\n**Ansible Galaxy** (`galaxy.ansible.com`) là kho lưu trữ hàng nghìn Role và Collection do cộng đồng và các hãng (Red Hat, geerlingguy...) chia sẻ.\n\n```yaml\n# requirements.yml\nroles:\n  - name: geerlingguy.docker\n    version: \"7.4.1\"\ncollections:\n  - name: amazon.aws\n  - name: community.mysql\n```\nCài đặt đồng loạt bằng một lệnh:\n```bash\nansible-galaxy install -r requirements.yml\n```\n\n---\n\n## 3. Dynamic Inventory & Best Practices\n- **Dynamic Inventory:** Trên Cloud (AWS EC2 Auto Scaling), máy chủ được tạo/xóa liên tục khiến IP thay đổi không thể sửa tay `inventory.ini`. Ansible dùng **Inventory Plugin** (VD `aws_ec2.yml` thuộc collection `amazon.aws`) để gọi AWS API lấy danh sách EC2 đang chạy theo Tag (như `tag:Role=web`) ngay tại thời điểm chạy Playbook.\n- **Thứ tự thực thi trong một Play:** `pre_tasks` → `roles` → `tasks` → `post_tasks` (mỗi giai đoạn đều kích hoạt `handlers` khi xong).\n- **Best Practices (từ tài liệu gốc):**\n  1. Luôn đặt biến mặc định trong `defaults/main.yml` để người dùng dễ ghi đè.\n  2. Luôn đặt tên rõ ràng cho mọi task và viết idempotent.\n  3. Dùng `ansible-lint` để rà soát lỗi chuẩn hóa.\n  4. Quản lý toàn bộ dự án Ansible bằng Git + tách `inventories/dev` và `inventories/prod`.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`UNREACHABLE! Failed to connect to the host via ssh`:** Kiểm tra IP/user trong `inventory`, quyền khóa SSH (`chmod 600`), dịch vụ `sshd` trên managed node, hoặc đặt `host_key_checking = False` trong `ansible.cfg` khi test lab.\n- **`ERROR! Syntax Error while loading YAML`:** Kiểm tra thụt lề bằng dấu cách (tuyệt đối không dùng Tab) và bọc ngoặc kép giá trị chứa dấu hai chấm `:` hoặc Jinja2 `\"{{ var }}\"`.\n- **`Missing become password`:** Thêm `--ask-become-pass` hoặc cấu hình NOPASSWD trong `sudoers` cho user triển khai.",
   "walkthroughMd": "## Walkthrough: Tạo và chạy Ansible Role đầu tiên với `ansible-galaxy init`\n\n### Bước 1: Tạo khung dự án và khởi tạo Role `webserver`\n```bash\nmkdir -p ~/ansible-day20/roles && cd ~/ansible-day20\nansible-galaxy init roles/webserver\n```\n\n### Bước 2: Điền `defaults/main.yml`, `templates/index.html.j2`, `handlers/main.yml`, `tasks/main.yml`\n```yaml\n# roles/webserver/defaults/main.yml\nweb_greeting: \"Hello from Ansible Role\"\n```\n```jinja2\n{# roles/webserver/templates/index.html.j2 #}\n<h1>{{ web_greeting }}</h1>\n<p>Server: {{ ansible_facts['hostname'] }}</p>\n```\n```yaml\n# roles/webserver/handlers/main.yml\n---\n- name: Restart Nginx\n  ansible.builtin.systemd:\n    name: nginx\n    state: restarted\n```\n```yaml\n# roles/webserver/tasks/main.yml\n---\n- name: Install Nginx\n  ansible.builtin.apt:\n    name: nginx\n    state: present\n    update_cache: true\n    cache_valid_time: 3600\n\n- name: Deploy index page\n  ansible.builtin.template:\n    src: index.html.j2\n    dest: /var/www/html/index.html\n    mode: \"0644\"\n  notify: Restart Nginx\n\n- name: Ensure Nginx is started and enabled\n  ansible.builtin.systemd:\n    name: nginx\n    state: started\n    enabled: true\n```\n\n### Bước 3: Gọi Role trong `site.yml` và kiểm tra\n```yaml\n# site.yml\n---\n- name: Apply webserver role\n  hosts: webservers\n  become: true\n  roles:\n    - webserver\n```\n```bash\nansible-playbook site.yml --syntax-check\nansible-playbook site.yml\n```",
   "summaryMd": "## Tóm tắt Ngày 20\n- **Ansible Roles:** Chuẩn hóa cấu trúc (`tasks/`, `handlers/`, `templates/`, `files/`, `defaults/`, `vars/`, `meta/`) giúp chia nhỏ và tái sử dụng mã nguồn sạch sẽ.\n- **`defaults/` vs `vars/`:** Đặt giá trị mặc định trong `defaults/main.yml` (ưu tiên thấp nhất, dễ ghi đè từ bên ngoài); `vars/main.yml` ưu tiên cao hơn cho hằng số nội bộ role.\n- **Ansible Galaxy:** Tải role/collection cộng đồng qua `ansible-galaxy install -r requirements.yml`.\n- **Dynamic Inventory:** Dùng plugin (như `amazon.aws.aws_ec2`) tự động gom nhóm server cloud theo Tag.\n- **Kết thúc Module 5:** Bạn đã làm chủ toàn bộ quy trình Configuration Management bằng Ansible.",
   "nextDayNoteMd": "Ngày mai (Ngày 21) là ngày **Ôn tập & Kiểm tra tổng hợp Tuần 3** (bao gồm Git nâng cao Ngày 15 và toàn bộ Ansible Ngày 16-20) trước khi bước sang Module 6 (Python Automation) & Module 7 (Docker) ở Tuần 4.",
@@ -41,7 +41,7 @@
       "alternativeMd": "Dùng `ansible-galaxy role init --offline roles/docker_host` khi không có Internet.",
       "extensionMd": "Xóa các thư mục trống không dùng tới nếu muốn repo gọn nhẹ.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `ansible-galaxy init roles/docker_host`.",
         "Giải thích đúng 2 cặp thư mục."
@@ -61,7 +61,7 @@
       "alternativeMd": "Đặt `roles_path = ./roles` và `collections_path = ./collections` trong `ansible.cfg` để dự án tự cô lập.",
       "extensionMd": "Thêm thư mục `roles/` bên ngoài (nếu tải từ Galaxy) vào `.gitignore` nếu chỉ muốn lưu `requirements.yml` trên Git.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Đúng cấu trúc `roles:` và `collections:` trong `requirements.yml`.",
         "Có lệnh `ansible-galaxy install -r requirements.yml`."
@@ -81,7 +81,7 @@
       "alternativeMd": "Dùng `include_role: name: nginx` bên trong `tasks:` nếu cần kèm `when:` hoặc `loop:`.",
       "extensionMd": "Thêm `post_tasks:` để chạy `uri` healthcheck sau khi role và handler của role đã chạy xong.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng cú pháp `- role: nginx` kèm `vars:`.",
         "Có `pre_tasks:` chạy trước `roles:`."
@@ -101,7 +101,7 @@
       "alternativeMd": "Dùng `roles:` truyền thống khi không cần xen kẽ điều kiện động giữa các task.",
       "extensionMd": "Chạy `--list-tasks` để quan sát `import_role` hiện hết task con còn `include_role` chỉ hiện 1 dòng.",
       "isSupplement": true,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng đúng `import_role` và `include_role`.",
         "Giải thích sự khác biệt về thời điểm xử lý (parse-time vs runtime)."
@@ -121,7 +121,7 @@
       "alternativeMd": "Liệt kê tường minh `roles: [common, java, webapp]` trong `site.yml` (nhiều team thích cách này hơn vì dễ nhìn thứ tự hơn).",
       "extensionMd": "Tìm hiểu thuộc tính `allow_duplicates: true` trong `meta/main.yml`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Đúng cấu trúc `dependencies:` trong `meta/main.yml`.",
         "Truyền được tham số `java_version: 17` cho role `java`."
@@ -202,7 +202,7 @@
       "alternativeMd": "Đổi tên thư mục `./my_roles` thành `./roles` để tuân thủ chuẩn mặc định.",
       "extensionMd": "Kiểm tra `ansible-config dump | grep ROLES_PATH`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Lỗi 1: Cấu hình `roles_path = ./my_roles` trong `ansible.cfg` (hoặc đổi tên thư mục thành `./roles`).",
         "Lỗi 2: Bên trong role, viết `src: nginx.conf.j2` (không viết tiền tố `templates/`)."
@@ -222,7 +222,7 @@
       "alternativeMd": "Nếu không được phép sửa code role (role bên thứ 3), có thể truyền trực tiếp trong `include_role` hoặc `-e`.",
       "extensionMd": "Chạy `ansible-lint` để phát hiện các cảnh báo thiết kế role tương tự.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Chỉ ra `vars/main.yml` của role có độ ưu tiên cao hơn `group_vars` và `defaults/main.yml`.",
         "Cách sửa: xóa `app_port` khỏi `roles/app/vars/main.yml`, chỉ giữ ở `defaults/main.yml`."
@@ -270,6 +270,46 @@
       ],
       "verifyMd": "`--syntax-check` pass, `--list-tasks` liệt kê đầy đủ tasks từ `common`, `mariadb`, `nginx` và `post_tasks`.",
       "pitfallsMd": "Đặt `group_vars` sai vị trí (phải nằm trong `inventories/lab/group_vars/` cạnh `hosts.ini`)."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Phân biệt `import_tasks` (Static) vs `include_tasks` (Dynamic) khi chạy với `--tags` và Loop",
+      "promptMd": "Viết một Playbook nhỏ thử nghiệm: (1) dùng `import_tasks` nạp file task có gắn `tags: setup`, và (2) dùng `include_tasks` bên trong một `loop` để lặp qua danh sách môi trường `['dev', 'staging']`. Giải thích vì sao `import_tasks` không dùng được với `loop`.",
+      "criteria": [
+        "Giải thích `import_tasks` được xử lý tĩnh lúc parse playbook (trước khi chạy), còn `include_tasks` được xử lý động tại runtime.",
+        "Chạy thử trên Docker cluster thành công."
+      ],
+      "hint1": "Vì `import_tasks` chạy lúc parse nên nó biết trước mọi `tags` bên trong, còn `loop` chỉ có giá trị lúc runtime.",
+      "hint2": "`include_tasks` cho phép lặp `loop` hoặc đổi tên file động `\"tasks/{{ ansible_os_family }}.yml\"`.",
+      "solutionMd": "```yaml\n---\n- name: Static import vs Dynamic include\n  hosts: all\n  gather_facts: false\n  tasks:\n    - name: Import static tasks\n      ansible.builtin.import_tasks: tasks_static.yml\n      tags: [setup]\n\n    - name: Include dynamic tasks in loop\n      ansible.builtin.include_tasks: tasks_env.yml\n      loop:\n        - dev\n        - staging\n```",
+      "explanationMd": "Hiểu Static (`import_*`) vs Dynamic (`include_*`) giúp chọn đúng công cụ khi thiết kế playbook lớn có phân chia theo OS hoặc chạy theo `--tags`.",
+      "verifyMd": "Chạy `ansible-playbook --list-tags` thấy tag của `import_tasks` và chạy thật thấy `include_tasks` lặp đủ `dev`, `staging`.",
+      "pitfallsMd": "Gắn `loop` vào `import_tasks` sẽ bị Ansible báo lỗi ngay lúc đọc YAML.",
+      "alternativeMd": "Tổ chức thành Role nếu tập task dùng lại ở nhiều playbook khác nhau.",
+      "extensionMd": "Thử nạp file theo OS bằng `include_tasks: \"{{ ansible_facts['os_family'] }}.yml\"`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `ansible-playbook` chạy trên `webservers` nhưng lại thiếu biến từ `dbservers`",
+      "promptMd": "Play `web` cần lấy địa chỉ IP của máy `db1` (nằm ở nhóm `[dbservers]` không có mặt trong play `hosts: webservers`), nhưng khi dùng `{{ hostvars['db1']['ansible_default_ipv4']['address'] }}` lại báo lỗi `AnsibleUndefinedVariable`. Hãy chỉ ra nguyên nhân và cách khắc phục.",
+      "criteria": [
+        "Giải thích: Ansible chỉ thu thập `ansible_facts` của những host đã chạy qua play có `gather_facts: true`.",
+        "Thêm một play mở đầu `hosts: all` (hoặc `hosts: dbservers`) với `gather_facts: true` trước play cấu hình `webservers`."
+      ],
+      "hint1": "`hostvars['db1']` chỉ có facts của `db1` nếu `db1` đã được gather facts trong cùng lần chạy `ansible-playbook`.",
+      "hint2": "Có thể dùng biến `inventory_hostname` hoặc biến tĩnh trong `group_vars` nếu không cần fact động.",
+      "solutionMd": "```yaml\n---\n- name: Gather facts from all nodes first\n  hosts: all\n  gather_facts: true\n\n- name: Configure webservers using db1 IP\n  hosts: webservers\n  gather_facts: false\n  tasks:\n    - name: Show db1 IP\n      ansible.builtin.debug:\n        msg: \"DB host ip = {{ (hostvars['db1']['ansible_all_ipv4_addresses'] | default([])) | first | default(hostvars['db1']['ansible_host']) }}\"\n```",
+      "explanationMd": "Thêm play thu thập facts ở đầu file đảm bảo `hostvars` chứa đầy đủ thông tin của mọi nhóm node trong cụm Multi-VM.",
+      "verifyMd": "Chạy trên cụm Docker `ansible-web1` & `ansible-db1` thấy in đúng IP của `ansible-db1` khi đang ở play `webservers`.",
+      "pitfallsMd": "Tắt `gather_facts: false` ở mọi play rồi lại truy cập `ansible_facts` hoặc `hostvars`.",
+      "alternativeMd": "Bật `fact_caching = jsonfile` trong `ansible.cfg` để lưu facts giữa các lần chạy.",
+      "extensionMd": "Dùng `groups['dbservers']` kết hợp `loop` để render toàn bộ danh sách DB vào cấu hình.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -523,6 +563,80 @@
       "explanationMd": "`ansible-lint` kiểm tra cú pháp, quy ước đặt tên, tính idempotent và best practices cho toàn bộ Playbook và Roles.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Điểm khác biệt cốt lõi giữa `import_tasks` và `include_tasks` là gì?",
+      "payload": {
+        "options": [
+          "`import_tasks` được xử lý tĩnh (static) lúc đọc playbook nên dùng được với `--list-tags`, còn `include_tasks` xử lý động (dynamic) lúc chạy nên dùng được với `loop`",
+          "`import_tasks` chỉ chạy được với `loop`",
+          "`include_tasks` không thể nhận biến",
+          "Không có sự khác biệt"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Static (`import_*`) xử lý trước khi chạy; Dynamic (`include_*`) xử lý từng dòng khi thực thi."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để playbook ở play `webservers` đọc được IP hoặc fact của máy `db1` thuộc nhóm `[dbservers]`, ta cần làm gì?",
+      "payload": {
+        "options": [
+          "Đảm bảo `db1` đã được gather facts trước đó (ví dụ thêm 1 play `hosts: all` với `gather_facts: true`) rồi truy cập qua `hostvars['db1']`",
+          "Dùng biến `ansible_hostname` trực tiếp",
+          "Chạy lại `ansible-galaxy init`",
+          "Tắt `gather_facts` trên mọi host"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`hostvars` lưu facts của các host đã chạy qua bước gather facts trong cùng phiên playbook."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "Có thể gắn `loop:` trực tiếp vào câu lệnh `ansible.builtin.import_tasks` để nạp lặp một file task.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. `import_tasks` là static nên không hỗ trợ `loop`; phải dùng `include_tasks`."
+    },
+    {
+      "orderIndex": 19,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Biến đặc biệt chứa toàn bộ thông tin (facts và biến cấu hình) của tất cả các host khác nhau trong inventory để tra cứu chéo là `____`.",
+      "payload": {
+        "acceptedAnswers": [
+          "hostvars"
+        ]
+      },
+      "explanationMd": "`hostvars['ten_host']` cho phép truy cập biến và `ansible_facts` của bất kỳ host nào."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "Khi kết hợp Vagrant Multi-VM với Ansible Provisioner (`config.vm.provision \"ansible\"`), những lợi ích nào đạt được?",
+      "payload": {
+        "options": [
+          "Vagrant tự động sinh file inventory trỏ tới đúng IP/SSH port/key của các VM",
+          "Có thể chạy lại cấu hình sạch sẽ bằng `vagrant provision`",
+          "Dễ dàng test Playbook/Role Multi-tier (`web` + `db`) ngay trên máy cá nhân trước khi chạy lên server thật",
+          "Không cần viết `Vagrantfile` nữa"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Vagrant dựng hạ tầng VM cục bộ, Ansible tự động cấu hình phần mềm bên trong."
     }
   ],
   "flashcards": [

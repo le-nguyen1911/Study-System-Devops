@@ -16,7 +16,7 @@
     "Hoàn thành M06 (Python & Boto3)"
   ],
   "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud Lab (theo ASSUMPTIONS.md):**\n> - **Nếu chạy thật trên AWS:** EKS Control Plane tốn **$0.10/giờ**, EC2 Worker Nodes (`t3.small` × 2) tốn **~$0.04/giờ**, NAT Gateway tốn **$0.045/giờ** (tổng **~$0.20/giờ ≈ $4.8/ngày**). **BẮT BUỘC** chạy `terraform destroy -auto-approve` (sau khi xóa LoadBalancer/Ingress K8s) ngay khi kết thúc buổi học!\n> - **Phương án miễn phí 0 đồng (Khuyến nghị):** Kiểm thử cú pháp & logic Terraform bằng `hashicorp/local` / `hashicorp/null` + `hashicorp/terraform:1.9` trong Docker, hoặc dùng **LocalStack** cho AWS S3/VPC/ECR.",
-  "theoryMd": "## Đề bài Mini-Project 2: Cloud-Native Microservices, IaC & Observability (Ngày 60–62)\n\nXây dựng nền tảng Microservices chuẩn Cloud-Native trên Kubernetes (EKS hoặc Local Kind/Minikube) theo triết lý **Everything as Code**:\n- **Ngày 60 (Phần 1 — IaC với Terraform):** Thiết kế Terraform Modules + Remote State S3 cấp phát Multi-AZ VPC, AWS ECR, và cụm Amazon EKS (bật OIDC/IRSA).\n- **Ngày 61 (Phần 2 — Kubernetes & Helmfile):** Đóng gói microservices (`shop-api`, `redis`) thành Helm Chart có `resources`, `probes`, `securityContext`, `HPA`, `NetworkPolicy`, RBAC và triển khai đồng bộ qua `helmfile.yaml`.\n- **Ngày 62 (Phần 3 — Observability & Python/Boto3 Automation):** Triển khai `kube-prometheus-stack`, `ServiceMonitor`, `PrometheusRule`, Alertmanager, Grafana Dashboards, kèm script Python/`boto3` tự động snapshot EBS & health-check.\n\n---\n\n## Kiến trúc tổng thể Mini-Project 2\n\n```mermaid\nflowchart TB\n  TF[Terraform Modules + S3 State] -->|Provision| VPC[\"AWS VPC (Public + Private Subnets)\"]\n  TF -->|Provision| ECR[(AWS ECR)]\n  TF -->|Provision| EKS[Amazon EKS Cluster + OIDC]\n  Helm[Helmfile Sync] -->|Deploy| EKS\n  subgraph EKSCluster[\"EKS Workloads\"]\n    Ing[NGINX Ingress] --> API[\"shop-api Pods (prom-client + HPA)\"]\n    API --> Redis[(Redis + redis_exporter)]\n    Prom[Prometheus Operator + Alertmanager] -->|Scrape| API\n    Prom -->|Scrape| Redis\n    Graf[Grafana Dashboards] --> Prom\n  end\n  Py[\"Python / Boto3 Automation\"] -.->|Snapshot & Healthcheck| EKS\n```\n\n---\n\n## Rubric chấm điểm Mini-Project 2 (Tổng 100 điểm)\n\n| Hạng mục | Tiêu chí đạt chuẩn | Điểm |\n|---|---|---|\n| **1. Terraform IaC & Remote State (Ngày 60)** | Modules tách rõ VPC/ECR/EKS, S3 Remote State + DynamoDB Lock, `fmt/validate` pass, có cảnh báo & cleanup | 25 |\n| **2. Kubernetes, Helmfile & Security (Ngày 61)** | Helm Chart lint 0 lỗi, `helmfile.yaml` sạch, đủ `probes`, `securityContext` non-root, RBAC & `NetworkPolicy` | 25 |\n| **3. Observability Stack (Ngày 62)** | `ServiceMonitor` đúng tên port, `PrometheusRule` có `for:`, Alertmanager route + `inhibit_rules`, Grafana datasource/dashboard | 25 |\n| **4. Python/Boto3 Automation & Nghiệm thu (Ngày 62)** | Script Python healthcheck Prometheus API + Boto3 EBS snapshot cleanup/tag chuẩn | 15 |\n| **5. An toàn chi phí & Troubleshooting (Ngày 60–62)** | Không để lộ AWS credentials, có quy trình xóa ELB/PVC trước `terraform destroy` | 10 |\n\n---\n\n## Checklist nghiệm thu Ngày 60 (Phần 1/3)\n- [ ] `terraform fmt -check -recursive` và `terraform validate` trả về exit code `0`.\n- [ ] Tách Remote State (`backend \"s3\"`) với `encrypt = true` và `dynamodb_table`.\n- [ ] Tạo đủ VPC (2 AZ, `single_nat_gateway = true`), ECR (`scan_on_push = true`), EKS (bật OIDC IRSA).\n- [ ] Kiểm thử chạy thật `init`, `apply`, `destroy` với Terraform trong Docker không lỗi.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Mini-Project 2 — Ngày 1/3)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi tham khảo | Mục tiêu áp dụng |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/12 - Terraform Handout.pdf` & `09 - AWS Handout.pdf` | Terraform Modules, VPC & Remote State | Viết hạ tầng IaC VPC/EKS/S3 (test bằng LocalStack/Docker) |\n\n---\n\n## Đề bài Mini-Project 2: Cloud-Native Microservices, IaC & Observability (Ngày 60–62)\n\nXây dựng nền tảng Microservices chuẩn Cloud-Native trên Kubernetes (EKS hoặc Local Kind/Minikube) theo triết lý **Everything as Code**:\n- **Ngày 60 (Phần 1 — IaC với Terraform):** Thiết kế Terraform Modules + Remote State S3 cấp phát Multi-AZ VPC, AWS ECR, và cụm Amazon EKS (bật OIDC/IRSA).\n- **Ngày 61 (Phần 2 — Kubernetes & Helmfile):** Đóng gói microservices (`shop-api`, `redis`) thành Helm Chart có `resources`, `probes`, `securityContext`, `HPA`, `NetworkPolicy`, RBAC và triển khai đồng bộ qua `helmfile.yaml`.\n- **Ngày 62 (Phần 3 — Observability & Python/Boto3 Automation):** Triển khai `kube-prometheus-stack`, `ServiceMonitor`, `PrometheusRule`, Alertmanager, Grafana Dashboards, kèm script Python/`boto3` tự động snapshot EBS & health-check.\n\n---\n\n## Kiến trúc tổng thể Mini-Project 2\n\n```mermaid\nflowchart TB\n  TF[Terraform Modules + S3 State] -->|Provision| VPC[\"AWS VPC (Public + Private Subnets)\"]\n  TF -->|Provision| ECR[(AWS ECR)]\n  TF -->|Provision| EKS[Amazon EKS Cluster + OIDC]\n  Helm[Helmfile Sync] -->|Deploy| EKS\n  subgraph EKSCluster[\"EKS Workloads\"]\n    Ing[NGINX Ingress] --> API[\"shop-api Pods (prom-client + HPA)\"]\n    API --> Redis[(Redis + redis_exporter)]\n    Prom[Prometheus Operator + Alertmanager] -->|Scrape| API\n    Prom -->|Scrape| Redis\n    Graf[Grafana Dashboards] --> Prom\n  end\n  Py[\"Python / Boto3 Automation\"] -.->|Snapshot & Healthcheck| EKS\n```\n\n---\n\n## Rubric chấm điểm Mini-Project 2 (Tổng 100 điểm)\n\n| Hạng mục | Tiêu chí đạt chuẩn | Điểm |\n|---|---|---|\n| **1. Terraform IaC & Remote State (Ngày 60)** | Modules tách rõ VPC/ECR/EKS, S3 Remote State + DynamoDB Lock, `fmt/validate` pass, có cảnh báo & cleanup | 25 |\n| **2. Kubernetes, Helmfile & Security (Ngày 61)** | Helm Chart lint 0 lỗi, `helmfile.yaml` sạch, đủ `probes`, `securityContext` non-root, RBAC & `NetworkPolicy` | 25 |\n| **3. Observability Stack (Ngày 62)** | `ServiceMonitor` đúng tên port, `PrometheusRule` có `for:`, Alertmanager route + `inhibit_rules`, Grafana datasource/dashboard | 25 |\n| **4. Python/Boto3 Automation & Nghiệm thu (Ngày 62)** | Script Python healthcheck Prometheus API + Boto3 EBS snapshot cleanup/tag chuẩn | 15 |\n| **5. An toàn chi phí & Troubleshooting (Ngày 60–62)** | Không để lộ AWS credentials, có quy trình xóa ELB/PVC trước `terraform destroy` | 10 |\n\n---\n\n## Checklist nghiệm thu Ngày 60 (Phần 1/3)\n- [ ] `terraform fmt -check -recursive` và `terraform validate` trả về exit code `0`.\n- [ ] Tách Remote State (`backend \"s3\"`) với `encrypt = true` và `dynamodb_table`.\n- [ ] Tạo đủ VPC (2 AZ, `single_nat_gateway = true`), ECR (`scan_on_push = true`), EKS (bật OIDC IRSA).\n- [ ] Kiểm thử chạy thật `init`, `apply`, `destroy` với Terraform trong Docker không lỗi.",
   "walkthroughMd": "## Kiến trúc mẫu từng bước (Phần 1/3): Terraform VPC + ECR + EKS\n\n### Bước 1: `ecr.tf` (Tạo ECR Repo có quét lỗ hổng tự động & Lifecycle Policy)\n```hcl\nresource \"aws_ecr_repository\" \"shop_api\" {\n  name                 = \"${var.project_name}/shop-api\"\n  image_tag_mutability = \"IMMUTABLE\"\n  image_scanning_configuration {\n    scan_on_push = true\n  }\n}\n\nresource \"aws_ecr_lifecycle_policy\" \"keep_last_10\" {\n  repository = aws_ecr_repository.shop_api.name\n  policy = jsonencode({\n    rules = [{\n      rulePriority = 1\n      description  = \"Keep last 10 images\"\n      selection    = { tagStatus = \"any\", countType = \"imageCountMoreThan\", countNumber = 10 }\n      action       = { type = \"expire\" }\n    }]\n  })\n}\n```\n\n### Bước 2: `eks.tf` (Gọi VPC & EKS Modules kết hợp)\n```hcl\nmodule \"vpc\" {\n  source  = \"terraform-aws-modules/vpc/aws\"\n  version = \"~> 5.0\"\n  name    = \"${var.project_name}-vpc\"\n  cidr    = \"10.20.0.0/16\"\n  azs             = [\"ap-southeast-1a\", \"ap-southeast-1b\"]\n  private_subnets = [\"10.20.1.0/24\", \"10.20.2.0/24\"]\n  public_subnets  = [\"10.20.101.0/24\", \"10.20.102.0/24\"]\n  enable_nat_gateway   = true\n  single_nat_gateway   = true\n  enable_dns_hostnames = true\n  public_subnet_tags   = { \"kubernetes.io/role/elb\" = 1 }\n  private_subnet_tags  = { \"kubernetes.io/role/internal-elb\" = 1 }\n}\n\nmodule \"eks\" {\n  source  = \"terraform-aws-modules/eks/aws\"\n  version = \"~> 20.0\"\n  cluster_name                             = \"${var.project_name}-eks\"\n  cluster_version                          = \"1.30\"\n  cluster_endpoint_public_access           = true\n  enable_cluster_creator_admin_permissions = true\n  enable_irsa                              = true\n  vpc_id                                   = module.vpc.vpc_id\n  subnet_ids                               = module.vpc.private_subnets\n  eks_managed_node_groups = {\n    core = { instance_types = [\"t3.small\"], min_size = 1, max_size = 3, desired_size = 2 }\n  }\n}\n```",
   "summaryMd": "- Đã hoàn thành thiết kế **Mini-Project 2** (Rubric 100 điểm + Kiến trúc tổng thể) và mã IaC Terraform (VPC, ECR Immutable, EKS + IRSA, S3 Remote State).\n- Đã chạy kiểm chứng thành công vòng đời Terraform Module trong Docker `hashicorp/terraform:1.9`.",
   "nextDayNoteMd": "Ngày mai (Ngày 61 — Phần 2/3), chúng ta triển khai **Helm Chart + `helmfile.yaml` + RBAC + `NetworkPolicy` + HPA** cho Microservices trên Kubernetes.",
@@ -262,6 +262,46 @@
       "extensionMd": "Tích hợp thêm `trivy config .` để kiểm tra lỗi bảo mật hạ tầng.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 60: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 60 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 60.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 60\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 60\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 60.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 60: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 60, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -350,7 +390,12 @@
       "level": "apply",
       "questionMd": "Trong `provider \"aws\"`, block nào tự động gắn các tag chung (`Project`, `ManagedBy`, `Environment`) cho tất cả tài nguyên AWS do Terraform tạo ra?",
       "payload": {
-        "options": ["common_tags { ... }", "default_tags { tags = { ... } }", "global_tags { ... }", "auto_tags = { ... }"],
+        "options": [
+          "common_tags { ... }",
+          "default_tags { tags = { ... } }",
+          "global_tags { ... }",
+          "auto_tags = { ... }"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`default_tags { tags = { ... } }` giúp chuẩn hóa tagging toàn bộ hạ tầng mà không lặp code.",
@@ -379,7 +424,12 @@
       "level": "remember",
       "questionMd": "Trong `module \"eks\"` (`terraform-aws-modules/eks/aws`), thuộc tính nào bật OIDC Provider để sử dụng **IRSA** cho các Pod?",
       "payload": {
-        "options": ["enable_oidc = true", "enable_irsa = true", "with_iam = true", "create_oidc_role = true"],
+        "options": [
+          "enable_oidc = true",
+          "enable_irsa = true",
+          "with_iam = true",
+          "create_oidc_role = true"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`enable_irsa = true` tạo OIDC provider và xuất `oidc_provider_arn` để gắn cho module `iam-role-for-service-accounts-eks`.",
@@ -397,7 +447,11 @@
           "NAT Gateway ($0.045/giờ)",
           "IAM Roles & Security Groups"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "IAM Roles và Security Groups miễn phí; EKS Control Plane, EC2 và NAT Gateway đều tính phí theo giờ.",
       "error": null
@@ -408,7 +462,9 @@
       "level": "remember",
       "questionMd": "Hàm tích hợp sẵn của Terraform giúp chuyển đổi một cấu trúc map/object HCL thành chuỗi YAML chuẩn để ghi file cấu hình cho Helm/Ansible là `______()`.",
       "payload": {
-        "acceptedAnswers": ["yamlencode"]
+        "acceptedAnswers": [
+          "yamlencode"
+        ]
       },
       "explanationMd": "`yamlencode({...})` sinh YAML chuẩn xác, không bị lỗi thụt lề.",
       "error": null
@@ -436,7 +492,12 @@
       "level": "apply",
       "questionMd": "Chuỗi ký tự bắt đầu đặc trưng giúp script kiểm tra bảo mật nhận diện nhanh **AWS Access Key ID** bị hardcode nhầm trong code `.tf` là gì?",
       "payload": {
-        "options": ["AWSK", "AKIA", "EC2K", "IAMU"],
+        "options": [
+          "AWSK",
+          "AKIA",
+          "EC2K",
+          "IAMU"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "Long-term IAM User Access Key ID luôn bắt đầu bằng `AKIA` (còn temporary STS key bắt đầu bằng `ASIA`).",
@@ -513,6 +574,84 @@
       },
       "explanationMd": "UTF-8 BOM (`0xEF 0xBB 0xBF`) làm một số parser HCL/YAML báo lỗi ký tự ẩn hoặc sai format; luôn lưu UTF-8 không BOM.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 60] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 60] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 60] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 60] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 60] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

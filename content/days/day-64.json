@@ -15,7 +15,7 @@
     "Hoàn thành Tuần 1–9 (M01–M15)"
   ],
   "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud cho Capstone (theo ASSUMPTIONS.md):**\n> - **Nếu triển khai thật trên AWS:** EKS ($0.10/h) + 2 EC2 `t3.small` ($0.04/h) + 1 EC2 Jenkins `t3.medium` ($0.04/h) + 1 NAT Gateway ($0.045/h) ≈ **$0.23/giờ** (~$5.5/ngày). Luôn kiểm thử bằng `validate`, `local` provider, `LocalStack` trước; nếu `apply` trên AWS thật, chạy ngay `cleanup-capstone.sh` (`kubectl delete ingress,svc,pvc` + `terraform destroy -auto-approve`) khi xong!\n> - **Phương án miễn phí 0đ:** Chạy kiểm chứng toàn bộ cấu hình qua Docker (`hashicorp/terraform:1.9`, `alpine/helm:3.16.2`, `prom/prometheus:v2.54.1`, `docker compose`, `python:3.11-slim`).",
-  "theoryMd": "## Đề bài Capstone Project (Ngày 64–69): End-to-End Production DevOps Platform\n\nBạn đóng vai trò **Senior DevOps Engineer** xây dựng nền tảng vận hành hoàn chỉnh cho hệ thống **ShopPlatform** (Microservices `shop-api` + `shop-web` + `postgresql` + `redis`) đi từ hạ tầng thô đến giám sát & diễn tập sự cố:\n- **Ngày 64 (1/6 — Terraform Infra):** VPC Multi-AZ, S3/DynamoDB Remote State, ECR Immutable, EKS + IRSA, EC2 Bastion/Jenkins/Nexus.\n- **Ngày 65 (2/6 — Ansible & Git):** Ansible Roles + Vault cấu hình EC2 Jenkins/Nexus/Docker + quy trình GitFlow/PR.\n- **Ngày 66 (3/6 — Docker & Jenkins CI/CD):** Multi-stage non-root Dockerfiles, Trivy Scan, Jenkins Shared Library + Multibranch Pipeline (`[ci skip]`).\n- **Ngày 67 (4/6 — Kubernetes/EKS & Helmfile):** Helmfile triển khai Microservices + DB/Cache lên EKS (Ingress ALB, PV/PVC, Probes, HPA, PDB, RBAC, NetworkPolicy).\n- **Ngày 68 (5/6 — Observability & Python/Boto3):** Prometheus Operator (`ServiceMonitor`, `PrometheusRule`), Alertmanager, Grafana Dashboards, Python/Boto3 backup & healthcheck.\n- **Ngày 69 (6/6 — Stress Test, Chaos, Runbook & Nghiệm thu):** Kiểm thử chịu tải, diễn tập sự cố Pod/Redis kill, viết Runbook & trình bày kiến trúc.\n\n---\n\n## Kiến trúc tổng thể Capstone Project\n\n```mermaid\nflowchart TB\n  Dev[Developer Git Push] --> Git[Git Repo + Branch Protection]\n  Git -->|Webhook| Jenkins[\"EC2 Jenkins Node (Ansible Configured)\"]\n  TF[Terraform + S3 Remote State] -->|Provision| VPC[\"Multi-AZ AWS VPC\"]\n  TF -->|Provision| ECR[(AWS ECR)]\n  TF -->|Provision| EKS[\"Amazon EKS + IRSA\"]\n  TF -->|Provision| Jenkins\n  Jenkins -->|\"Build + Trivy + Push\"| ECR\n  Jenkins -->|\"helmfile sync\"| EKS\n  subgraph EKSCluster[\"EKS Production Cluster\"]\n    ALB[AWS ALB Ingress] --> Web[\"shop-web & shop-api (HPA/PDB/RBAC)\"]\n    Web -->|NetworkPolicy| DB[(PostgreSQL & Redis)]\n    Prom[Prometheus + Alertmanager + Grafana] -->|Scrape| Web\n    Prom -->|Scrape| DB\n  end\n  Py[\"Python/Boto3 Cron\"] -.->|Snapshot & Healthcheck| EKS\n```\n\n---\n\n## Rubric chấm điểm Capstone Project (Tổng 100 điểm)\n\n| Hạng mục | Tiêu chí đạt chuẩn | Điểm |\n|---|---|---|\n| **1. Terraform IaC (Ngày 64)** | Modules tách lớp, S3 Remote State + DynamoDB Lock, `fmt/validate` pass, EC2 + EKS + ECR | 20 |\n| **2. Ansible & Git (Ngày 65)** | Roles idempotent, `ansible-vault`, dynamic inventory từ TF, Git workflow chuẩn | 15 |\n| **3. Docker & Jenkins CI/CD (Ngày 66)** | Multi-stage non-root, Trivy scan, Shared Library, Dynamic Version `[ci skip]` | 20 |\n| **4. Kubernetes & Helmfile (Ngày 67)** | `helmfile.yaml` (`atomic: true`), Probes, HPA, PDB, RBAC, `NetworkPolicy` | 20 |\n| **5. Observability & Python (Ngày 68)** | `ServiceMonitor`, `PrometheusRule`, Alertmanager `inhibit_rules`, Grafana, Boto3 backup | 15 |\n| **6. Chaos, Runbook & Nghiệm thu (Ngày 69)** | Stress test HPA scale, Chaos Pod kill tự phục hồi, Runbook hoàn chỉnh | 10 |\n\n---\n\n## Checklist nghiệm thu Ngày 64 (1/6)\n- [ ] File `01-bootstrap/main.tf` tạo S3 State Bucket (Versioning + Encryption + Block Public) & DynamoDB `LockID`.\n- [ ] File `02-platform/` tạo VPC (`10.30.0.0/16`, 2 AZ, `single_nat_gateway`), ECR, EKS (`enable_irsa = true`), và EC2 Jenkins/Ansible (`t3.medium`, gắn IAM Role).\n- [ ] Tự động xuất `inventory.ini` (cho Ansible Ngày 65) và `tf-outputs.yaml` (cho Helmfile Ngày 67) qua `local_file`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Capstone 1/6 — Terraform IaC)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi áp dụng | Trọng tâm Capstone |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/09 - AWS Handout.pdf` & `12 - Terraform Handout.pdf` | VPC, Subnet, SG, S3, Remote Backend | Thiết kế module Terraform hạ tầng Capstone (chạy thử với LocalStack/validate) |\n\n---\n\n## Đề bài Capstone Project (Ngày 64–69): End-to-End Production DevOps Platform\n\nBạn đóng vai trò **Senior DevOps Engineer** xây dựng nền tảng vận hành hoàn chỉnh cho hệ thống **ShopPlatform** (Microservices `shop-api` + `shop-web` + `postgresql` + `redis`) đi từ hạ tầng thô đến giám sát & diễn tập sự cố:\n- **Ngày 64 (1/6 — Terraform Infra):** VPC Multi-AZ, S3/DynamoDB Remote State, ECR Immutable, EKS + IRSA, EC2 Bastion/Jenkins/Nexus.\n- **Ngày 65 (2/6 — Ansible & Git):** Ansible Roles + Vault cấu hình EC2 Jenkins/Nexus/Docker + quy trình GitFlow/PR.\n- **Ngày 66 (3/6 — Docker & Jenkins CI/CD):** Multi-stage non-root Dockerfiles, Trivy Scan, Jenkins Shared Library + Multibranch Pipeline (`[ci skip]`).\n- **Ngày 67 (4/6 — Kubernetes/EKS & Helmfile):** Helmfile triển khai Microservices + DB/Cache lên EKS (Ingress ALB, PV/PVC, Probes, HPA, PDB, RBAC, NetworkPolicy).\n- **Ngày 68 (5/6 — Observability & Python/Boto3):** Prometheus Operator (`ServiceMonitor`, `PrometheusRule`), Alertmanager, Grafana Dashboards, Python/Boto3 backup & healthcheck.\n- **Ngày 69 (6/6 — Stress Test, Chaos, Runbook & Nghiệm thu):** Kiểm thử chịu tải, diễn tập sự cố Pod/Redis kill, viết Runbook & trình bày kiến trúc.\n\n---\n\n## Kiến trúc tổng thể Capstone Project\n\n```mermaid\nflowchart TB\n  Dev[Developer Git Push] --> Git[Git Repo + Branch Protection]\n  Git -->|Webhook| Jenkins[\"EC2 Jenkins Node (Ansible Configured)\"]\n  TF[Terraform + S3 Remote State] -->|Provision| VPC[\"Multi-AZ AWS VPC\"]\n  TF -->|Provision| ECR[(AWS ECR)]\n  TF -->|Provision| EKS[\"Amazon EKS + IRSA\"]\n  TF -->|Provision| Jenkins\n  Jenkins -->|\"Build + Trivy + Push\"| ECR\n  Jenkins -->|\"helmfile sync\"| EKS\n  subgraph EKSCluster[\"EKS Production Cluster\"]\n    ALB[AWS ALB Ingress] --> Web[\"shop-web & shop-api (HPA/PDB/RBAC)\"]\n    Web -->|NetworkPolicy| DB[(PostgreSQL & Redis)]\n    Prom[Prometheus + Alertmanager + Grafana] -->|Scrape| Web\n    Prom -->|Scrape| DB\n  end\n  Py[\"Python/Boto3 Cron\"] -.->|Snapshot & Healthcheck| EKS\n```\n\n---\n\n## Rubric chấm điểm Capstone Project (Tổng 100 điểm)\n\n| Hạng mục | Tiêu chí đạt chuẩn | Điểm |\n|---|---|---|\n| **1. Terraform IaC (Ngày 64)** | Modules tách lớp, S3 Remote State + DynamoDB Lock, `fmt/validate` pass, EC2 + EKS + ECR | 20 |\n| **2. Ansible & Git (Ngày 65)** | Roles idempotent, `ansible-vault`, dynamic inventory từ TF, Git workflow chuẩn | 15 |\n| **3. Docker & Jenkins CI/CD (Ngày 66)** | Multi-stage non-root, Trivy scan, Shared Library, Dynamic Version `[ci skip]` | 20 |\n| **4. Kubernetes & Helmfile (Ngày 67)** | `helmfile.yaml` (`atomic: true`), Probes, HPA, PDB, RBAC, `NetworkPolicy` | 20 |\n| **5. Observability & Python (Ngày 68)** | `ServiceMonitor`, `PrometheusRule`, Alertmanager `inhibit_rules`, Grafana, Boto3 backup | 15 |\n| **6. Chaos, Runbook & Nghiệm thu (Ngày 69)** | Stress test HPA scale, Chaos Pod kill tự phục hồi, Runbook hoàn chỉnh | 10 |\n\n---\n\n## Checklist nghiệm thu Ngày 64 (1/6)\n- [ ] File `01-bootstrap/main.tf` tạo S3 State Bucket (Versioning + Encryption + Block Public) & DynamoDB `LockID`.\n- [ ] File `02-platform/` tạo VPC (`10.30.0.0/16`, 2 AZ, `single_nat_gateway`), ECR, EKS (`enable_irsa = true`), và EC2 Jenkins/Ansible (`t3.medium`, gắn IAM Role).\n- [ ] Tự động xuất `inventory.ini` (cho Ansible Ngày 65) và `tf-outputs.yaml` (cho Helmfile Ngày 67) qua `local_file`.\n\n---\n\n## Lỗi thường gặp & Nguyên tắc vận hành Capstone\n- **Quên dọn tài nguyên Cloud sau khi test:** Luôn xóa K8s LoadBalancer/Helm release trước khi `terraform destroy`; ưu tiên `kind` + `LocalStack` cho môi trường học tập để chi phí bằng 0 USD.\n- **Pipeline chỉ chạy được ở happy-path:** Luôn kiểm thử kịch bản lỗi (rollback `helm --atomic`, `preStop` zero-downtime, `promtool test rules`).",
   "walkthroughMd": "## Kiến trúc mẫu từng bước (Ngày 64): Bootstrap State + Platform Infra\n\n### Bước 1: `02-platform/jenkins_ec2.tf` (Tạo EC2 chạy Jenkins/Nexus + Xuất Inventory cho Ansible)\n```hcl\nresource \"aws_security_group\" \"ci_sg\" {\n  name   = \"${var.project}-ci-sg\"\n  vpc_id = module.vpc.vpc_id\n  ingress { from_port = 22; to_port = 22; protocol = \"tcp\"; cidr_blocks = [var.admin_ip] }\n  ingress { from_port = 8080; to_port = 8080; protocol = \"tcp\"; cidr_blocks = [var.admin_ip] }\n  egress  { from_port = 0; to_port = 0; protocol = \"-1\"; cidr_blocks = [\"0.0.0.0/0\"] }\n}\n\nresource \"aws_instance\" \"ci_server\" {\n  ami                    = data.aws_ami.ubuntu.id\n  instance_type          = \"t3.medium\"\n  subnet_id              = module.vpc.public_subnets[0]\n  vpc_security_group_ids = [aws_security_group.ci_sg.id]\n  key_name               = var.ssh_key_name\n  iam_instance_profile   = aws_iam_instance_profile.jenkins_profile.name\n  tags = { Name = \"${var.project}-ci-server\", Role = \"jenkins\" }\n}\n\nresource \"local_file\" \"ansible_inventory\" {\n  filename = \"${path.module}/../ansible/inventory.ini\"\n  content  = \"[ci_servers]\\n${aws_instance.ci_server.public_ip} ansible_user=ubuntu\\n\"\n}\n```",
   "summaryMd": "- Đã thiết kế xong kiến trúc tổng thể **Capstone Project (6 ngày)**, Rubric 100 điểm và hạ tầng Terraform Ngày 64.\n- Hạ tầng bàn giao sẵn `inventory.ini` cho **Ansible (Ngày 65)** và `tf-outputs.yaml` cho **Helmfile (Ngày 67)**.",
   "nextDayNoteMd": "Ngày mai (Ngày 65 — Capstone 2/6), chúng ta dùng **Ansible Roles & Vault** cấu hình tự động EC2 `ci-server` vừa tạo (Docker, Jenkins, Nexus) và thiết lập quy trình **Git/GitLab**.",
@@ -262,6 +262,46 @@
       "extensionMd": "Lưu log kiểm chứng làm bằng chứng nghiệm thu Capstone.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 64: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 64 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 64.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 64\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 64\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 64.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 64: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 64, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -407,7 +447,11 @@
           "aws_s3_bucket_public_access_block (chặn toàn bộ Public)",
           "aws_s3_bucket_website_configuration (Static Website)"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "Versioning, Encryption và Block Public Access là bộ 3 bảo vệ S3 State Bucket.",
       "error": null
@@ -418,7 +462,9 @@
       "level": "remember",
       "questionMd": "Trong Capstone, để RDS PostgreSQL không có địa chỉ IP công cộng và chỉ truy cập được trong VPC, ta đặt `publicly_accessible = ______`.",
       "payload": {
-        "acceptedAnswers": ["false"]
+        "acceptedAnswers": [
+          "false"
+        ]
       },
       "explanationMd": "Luôn đặt `publicly_accessible = false` và đặt RDS trong Private Subnets.",
       "error": null
@@ -446,7 +492,12 @@
       "level": "apply",
       "questionMd": "Khi truyền danh sách tên repo `[\"shop-api\", \"shop-web\"]` từ `variable` kiểu `list(string)` vào `for_each` trong Terraform, ta cần bọc bằng hàm gì?",
       "payload": {
-        "options": ["tolist()", "toset()", "tomap()", "flatten()"],
+        "options": [
+          "tolist()",
+          "toset()",
+          "tomap()",
+          "flatten()"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`for_each` chỉ chấp nhận kiểu `set` hoặc `map`, không nhận `list` trực tiếp.",
@@ -523,6 +574,84 @@
       },
       "explanationMd": "IMDSv2 yêu cầu session token PUT trước khi đọc metadata, bảo vệ an toàn cho IAM Role gắn trên EC2.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 64] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 64] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 64] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 64] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 64] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

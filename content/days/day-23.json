@@ -15,7 +15,7 @@
     "Hoàn thành Ngày 22: nắm vững cú pháp Python, hàm, try/except, dict/list và OOP."
   ],
   "costWarningMd": "> [!NOTE]\n> Các bài tập `boto3` trong ngày học này ưu tiên đọc thông tin (`describe_vpcs`, `describe_instances`) hoặc test bằng **LocalStack** / `moto` (mock AWS miễn phí trên local). Nếu chạy trực tiếp trên tài khoản AWS thật, hãy đảm bảo không tạo tài nguyên tính phí hoặc xóa ngay sau khi test.",
-  "theoryMd": "## 1. Modules, Virtual Environments (`venv`) & `pip`\nKhông nên cài mọi thư viện Python vào hệ thống chung (`sudo pip install`) vì dễ xung đột phiên bản giữa các dự án. Luôn tạo **Virtual Environment** riêng cho từng dự án:\n```bash\npython3 -m venv .venv\nsource .venv/bin/activate     # Linux/macOS\n# .venv\\Scripts\\Activate.ps1  # Windows PowerShell\n\npip install requests boto3 openpyxl\npip freeze > requirements.txt\n# Máy khác chỉ cần:\npip install -r requirements.txt\n```\n- **Module & Package:** Mọi file `.py` đều là một module (`import helper`). Dùng `from helper import parse_data` để chỉ lấy hàm cần thiết.\n\n---\n\n## 2. Gọi REST API với `requests` (GitLab / GitHub API)\nThư viện `requests` là tiêu chuẩn vàng để giao tiếp với mọi API (GitLab, GitHub, Nexus, Jenkins, Slack).\n```python\nimport os\nimport requests\n\nTOKEN = os.environ.get(\"GITLAB_TOKEN\", \"\")\nurl = \"https://gitlab.com/api/v4/users/1/projects\"\nheaders = {\"PRIVATE-TOKEN\": TOKEN}\n\ntry:\n    resp = requests.get(url, headers=headers, timeout=10)\n    resp.raise_for_status()  # Ném HTTPError nếu status >= 400\n    projects = resp.json()\n    for p in projects:\n        print(p[\"name\"], p[\"http_url_to_repo\"])\nexcept requests.exceptions.RequestException as err:\n    print(f\"API Error: {err}\")\n```\n> **Best Practice:** Luôn truyền `timeout=10` để script không bị treo vô hạn nếu server API không phản hồi, và luôn đọc token từ biến môi trường (`os.environ`) thay vì hardcode.\n\n---\n\n## 3. Tự động hóa AWS với `boto3` (Client vs Resource)\n**`boto3`** là AWS SDK chính thức cho Python (đọc credentials từ `~/.aws/credentials`, biến môi trường `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_DEFAULT_REGION`, hoặc IAM Role trên EC2).\n\n```mermaid\nflowchart LR\n    Py[\"Python Script (boto3)\"] --> C[\"boto3.client('ec2')\\nLow-level API, trả về dict JSON\"]\n    Py --> R[\"boto3.resource('ec2')\\nHigh-level OOP (ít dịch vụ mới hỗ trợ)\"]\n    C -->|\"HTTPS API\"| AWS[\"AWS / LocalStack Endpoint\"]\n```\n\n### Ví dụ `boto3` đọc danh sách VPC & tạo VPC/Subnet (theo `14 - Automation Handout`)\n```python\nimport boto3\n\nec2_client = boto3.client(\"ec2\", region_name=\"ap-southeast-1\")\nvpcs = ec2_client.describe_vpcs()[\"Vpcs\"]\nfor vpc in vpcs:\n    print(vpc[\"VpcId\"], vpc[\"CidrBlock\"])\n```\n- **`boto3.client('ec2')`:** Ánh xạ 1-1 với mọi AWS REST API (hỗ trợ 100% dịch vụ và tính năng mới nhất), trả về dictionary.\n- **`boto3.resource('ec2')`:** Giao diện hướng đối tượng (VD `ec2.instances.all()`), dễ đọc hơn cho tác vụ đơn giản nhưng không hỗ trợ đầy đủ mọi dịch vụ mới.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/13 - Programming Handout.pdf` | Phần 2 (Modules, OOP, Exception) | `try/except/finally`, `subprocess`, `logging`, `requests`, quản lý `venv` |\n| 2 | `NEW handouts + checklists/14 - Automation Handout.pdf` | Phần 1 (Scripting & API) | Tự động hóa tác vụ hệ thống bằng Python thay thế Bash khi logic phức tạp |\n\n---\n\n## 1. Modules, Virtual Environments (`venv`) & `pip`\nKhông nên cài mọi thư viện Python vào hệ thống chung (`sudo pip install`) vì dễ xung đột phiên bản giữa các dự án. Luôn tạo **Virtual Environment** riêng cho từng dự án:\n```bash\npython3 -m venv .venv\nsource .venv/bin/activate     # Linux/macOS\n# .venv\\Scripts\\Activate.ps1  # Windows PowerShell\n\npip install requests boto3 openpyxl\npip freeze > requirements.txt\n# Máy khác chỉ cần:\npip install -r requirements.txt\n```\n- **Module & Package:** Mọi file `.py` đều là một module (`import helper`). Dùng `from helper import parse_data` để chỉ lấy hàm cần thiết.\n\n---\n\n## 2. Gọi REST API với `requests` (GitLab / GitHub API)\nThư viện `requests` là tiêu chuẩn vàng để giao tiếp với mọi API (GitLab, GitHub, Nexus, Jenkins, Slack).\n```python\nimport os\nimport requests\n\nTOKEN = os.environ.get(\"GITLAB_TOKEN\", \"\")\nurl = \"https://gitlab.com/api/v4/users/1/projects\"\nheaders = {\"PRIVATE-TOKEN\": TOKEN}\n\ntry:\n    resp = requests.get(url, headers=headers, timeout=10)\n    resp.raise_for_status()  # Ném HTTPError nếu status >= 400\n    projects = resp.json()\n    for p in projects:\n        print(p[\"name\"], p[\"http_url_to_repo\"])\nexcept requests.exceptions.RequestException as err:\n    print(f\"API Error: {err}\")\n```\n> **Best Practice:** Luôn truyền `timeout=10` để script không bị treo vô hạn nếu server API không phản hồi, và luôn đọc token từ biến môi trường (`os.environ`) thay vì hardcode.\n\n---\n\n## 3. Tự động hóa AWS với `boto3` (Client vs Resource)\n**`boto3`** là AWS SDK chính thức cho Python (đọc credentials từ `~/.aws/credentials`, biến môi trường `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_DEFAULT_REGION`, hoặc IAM Role trên EC2).\n\n```mermaid\nflowchart LR\n    Py[\"Python Script (boto3)\"] --> C[\"boto3.client('ec2')\\nLow-level API, trả về dict JSON\"]\n    Py --> R[\"boto3.resource('ec2')\\nHigh-level OOP (ít dịch vụ mới hỗ trợ)\"]\n    C -->|\"HTTPS API\"| AWS[\"AWS / LocalStack Endpoint\"]\n```\n\n### Ví dụ `boto3` đọc danh sách VPC & tạo VPC/Subnet (theo `14 - Automation Handout`)\n```python\nimport boto3\n\nec2_client = boto3.client(\"ec2\", region_name=\"ap-southeast-1\")\nvpcs = ec2_client.describe_vpcs()[\"Vpcs\"]\nfor vpc in vpcs:\n    print(vpc[\"VpcId\"], vpc[\"CidrBlock\"])\n```\n- **`boto3.client('ec2')`:** Ánh xạ 1-1 với mọi AWS REST API (hỗ trợ 100% dịch vụ và tính năng mới nhất), trả về dictionary.\n- **`boto3.resource('ec2')`:** Giao diện hướng đối tượng (VD `ec2.instances.all()`), dễ đọc hơn cho tác vụ đơn giản nhưng không hỗ trợ đầy đủ mọi dịch vụ mới.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`ModuleNotFoundError` khi chạy script Python:** Kiểm tra bạn đã kích hoạt đúng `venv` chưa (`which python3`) và đã cài `pip install -r requirements.txt`.\n- **`botocore.exceptions.NoCredentialsError`:** Chưa cấu hình `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, `~/.aws/credentials`, IAM Role, hoặc quên `endpoint_url` khi chạy với LocalStack.\n- **`json.decoder.JSONDecodeError`:** Response trả về từ API không phải JSON (thường là trang HTML lỗi 502/404); luôn kiểm tra `resp.status_code` hoặc `resp.raise_for_status()` trước khi gọi `.json()`.",
   "walkthroughMd": "## Walkthrough: Tạo Virtualenv, gọi REST API an toàn và thử Boto3\n\n### Bước 1: Tạo môi trường ảo và cài `requests` + `boto3`\n```bash\nmkdir -p ~/py-day23 && cd ~/py-day23\npython3 -m venv .venv\nsource .venv/bin/activate\npip install requests boto3\n```\n\n### Bước 2: Viết script `gitlab_projects.py` gọi REST API\n```python\nimport requests\n\ndef fetch_public_repos(username: str) -> None:\n    url = f\"https://api.github.com/users/{username}/repos\"\n    try:\n        resp = requests.get(url, timeout=10)\n        resp.raise_for_status()\n        for repo in resp.json()[:5]:\n            print(f\"{repo['name']} -> {repo['html_url']}\")\n    except requests.exceptions.RequestException as err:\n        print(f\"Lỗi gọi API: {err}\")\n\nif __name__ == \"__main__\":\n    fetch_public_repos(\"octocat\")\n```\n\n### Bước 3: Kiểm tra cấu trúc gọi `boto3` (chạy thật với AWS hoặc LocalStack `--endpoint-url`)\n```python\nimport boto3\n\n# Nếu dùng LocalStack tại localhost:4566:\n# ec2 = boto3.client(\"ec2\", region_name=\"us-east-1\", endpoint_url=\"http://localhost:4566\")\nec2 = boto3.client(\"ec2\", region_name=\"ap-southeast-1\")\nprint(\"EC2 client ready:\", ec2.meta.region_name)\n```",
   "summaryMd": "## Tóm tắt Ngày 23\n- **Virtualenv & Pip:** Cô lập thư viện từng dự án bằng `python3 -m venv .venv` và lưu phiên bản qua `pip freeze > requirements.txt`.\n- **REST API (`requests`):** Luôn đặt `timeout=`, gọi `resp.raise_for_status()`, đọc dữ liệu qua `resp.json()` và bọc trong `try/except RequestException`.\n- **AWS `boto3`:** Phân biệt `client` (low-level dict, hỗ trợ mọi API) vs `resource` (OOP); không bao giờ hardcode AWS Access Key trong code.",
   "nextDayNoteMd": "Ngày mai (Ngày 24) chúng ta sẽ đi sâu vào **Boto3 tự động hóa thực chiến** (EC2 health/tagging, EKS info, EBS snapshot backup/cleanup/restore), **Website Monitoring & SSH bằng `paramiko`** và hoàn thành **Mini-Project Module 6**.",
@@ -272,6 +272,46 @@
       ],
       "verifyMd": "Chạy `python3 main.py` in ra JSON thống kê `ansible/ansible` và `docker/cli` (khi có mạng) hoặc báo lỗi rõ ràng theo từng repo nếu offline.",
       "pitfallsMd": "Đặt 1 `try/except` bọc cả vòng `for` khiến repo đầu tiên 404 làm bỏ qua toàn bộ các repo sau."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Chạy lệnh hệ thống an toàn bằng `subprocess.run` không dùng `shell=True`",
+      "promptMd": "Viết hàm Python `run_cmd(args: list[str])` dùng `subprocess.run` với `capture_output=True, text=True, timeout=10` để chạy `['uname', '-srm']`, kiểm tra `returncode` và ném `RuntimeError` nếu thất bại.",
+      "criteria": [
+        "Không dùng `shell=True`.",
+        "Đặt `timeout=10` để tránh treo pipeline."
+      ],
+      "hint1": "Truyền danh sách `['uname', '-srm']` thay vì chuỗi đơn.",
+      "hint2": "Bắt `subprocess.TimeoutExpired` để báo lỗi rõ ràng.",
+      "solutionMd": "```python\nimport subprocess\n\ndef run_cmd(args: list[str]) -> str:\n    res = subprocess.run(args, capture_output=True, text=True, timeout=10)\n    if res.returncode != 0:\n        raise RuntimeError(f\"Command failed ({res.returncode}): {res.stderr.strip()}\")\n    return res.stdout.strip()\n\nprint(run_cmd([\"uname\", \"-srm\"]))\n```",
+      "explanationMd": "Truyền list `args` với `shell=False` (mặc định) ngăn chặn triệt để lỗ hổng Command Injection.",
+      "verifyMd": "Chạy trong `python:3.11-slim` in ra thông tin kernel Linux.",
+      "pitfallsMd": "Dùng `os.system()` hoặc `shell=True` với chuỗi ghép từ input người dùng.",
+      "alternativeMd": "Dùng `check=True` trong `subprocess.run` để tự ném `CalledProcessError`.",
+      "extensionMd": "Ghi stdout/stderr vào `logging.info` / `logging.error`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `Timeout` và nuốt exception (`bare except:`) trong script Healthcheck",
+      "promptMd": "Đoạn code `try: requests.get(url) except: pass` khiến script luôn báo thành công dù server chết hoặc treo mạng. Hãy sửa bằng `urllib.request` có `timeout=5` và bắt đúng `URLError`/`HTTPError`.",
+      "criteria": [
+        "Không dùng `except:` trần.",
+        "Đặt `timeout=5` và in thông báo lỗi rõ ràng."
+      ],
+      "hint1": "Nếu không có `timeout`, kết nối TCP treo sẽ làm script đứng vĩnh viễn.",
+      "hint2": "Bắt `(urllib.error.URLError, TimeoutError)`.",
+      "solutionMd": "```python\nimport urllib.request, urllib.error\n\ndef check_health(url: str) -> bool:\n    try:\n        with urllib.request.urlopen(url, timeout=5) as resp:\n            return resp.status == 200\n    except (urllib.error.URLError, TimeoutError) as exc:\n        print(f\"Healthcheck failed for {url}: {exc}\")\n        return False\n```",
+      "explanationMd": "Luôn đặt timeout cho mọi network call và chỉ bắt đúng loại exception dự kiến để không che giấu bug logic.",
+      "verifyMd": "Test với URL không tồn tại `http://127.0.0.1:59999` trả `False` ngay sau <1s.",
+      "pitfallsMd": "Dùng `except Exception: pass` khiến lỗi DNS hoặc cấu hình bị im lặng hoàn toàn.",
+      "alternativeMd": "Dùng `requests.Session()` kết hợp `HTTPAdapter(max_retries=...)`.",
+      "extensionMd": "Thêm retry 3 lần với exponential backoff (`1s`, `2s`, `4s`).",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -525,6 +565,84 @@
       "explanationMd": "`python3 -m pip` chạy module `pip` bên trong chính `python3` đang được gọi.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Vì sao khi gọi lệnh hệ thống bằng `subprocess.run(['ls', '-la'])`, ta nên tránh đặt `shell=True` nếu tham số có chứa input bên ngoài?",
+      "payload": {
+        "options": [
+          "Để ngăn chặn lỗ hổng Command Injection (chèn `; rm -rf /`)",
+          "Vì `shell=True` không hỗ trợ Linux",
+          "Vì `shell=True` không trả về `returncode`",
+          "Không có lý do bảo mật nào"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Truyền list với `shell=False` không khởi tạo shell thông dịch ký tự đặc biệt như `;`, `|`, `&&`."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong Python `logging`, mức độ log nào xếp theo thứ tự tăng dần mức độ nghiêm trọng đúng chuẩn?",
+      "payload": {
+        "options": [
+          "DEBUG < INFO < WARNING < ERROR < CRITICAL",
+          "INFO < DEBUG < ERROR < WARNING",
+          "ERROR < WARNING < INFO < CRITICAL",
+          "CRITICAL < ERROR < INFO"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Thứ tự chuẩn của Python logging: DEBUG (10) → INFO (20) → WARNING (30) → ERROR (40) → CRITICAL (50)."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "Viết `except:` (không chỉ rõ loại ngoại lệ) trong script tự động hóa DevOps là thực hành tốt vì bắt được mọi lỗi mà không làm dừng chương trình.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Bare `except:` nuốt cả `KeyboardInterrupt` và che giấu lỗi logic/bug nghiêm trọng khiến hệ thống âm thầm sai."
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi gọi HTTP API bằng `requests` hoặc `urllib`, tham số bắt buộc phải luôn cấu hình để script không bị treo vĩnh viễn là gì?",
+      "payload": {
+        "options": [
+          "timeout",
+          "cookies",
+          "verify=False",
+          "allow_redirects"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Luôn đặt `timeout` (ví dụ `timeout=5`)."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những thành phần nào có trong cấu trúc `try / except / else / finally` của Python?",
+      "payload": {
+        "options": [
+          "`except`: chạy khi có lỗi khớp kiểu ngoại lệ",
+          "`else`: chỉ chạy khi khối `try` không phát sinh lỗi",
+          "`finally`: luôn chạy dù có lỗi hay không (dùng đóng kết nối/xóa file tạm)",
+          "`finally`: chỉ chạy khi có lỗi"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "`finally` luôn thực thi trong mọi trường hợp."
     }
   ],
   "flashcards": [

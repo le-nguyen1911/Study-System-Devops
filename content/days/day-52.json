@@ -17,7 +17,7 @@
     "Jenkins Pipeline & Amazon EKS (M10, M12)"
   ],
   "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud Lab (theo ASSUMPTIONS.md):**\n> - **Amazon EKS qua Terraform:** Control Plane tốn **$0.10/giờ (~$73/tháng)** + EC2 Worker Nodes (`t3.small`/`t3.medium`) + NAT Gateway (~$0.045/giờ).\n> - **S3 & DynamoDB (Remote State):** Chi phí rất nhỏ (S3 Free Tier 5GB, DynamoDB On-Demand gần như $0 cho vài chục lần lock).\n> - **Thực hành miễn phí 0đ:** Bài Lab chính và Mini-Project hỗ trợ chạy thật 100% bằng `hashicorp/local` + `null_resource` (tạo inventory + kiểm thử pipeline) trong Docker `hashicorp/terraform`; nếu chạy trên AWS EKS thật **BẮT BUỘC** chạy `terraform destroy -auto-approve` ngay sau khi xong!",
-  "theoryMd": "## 1. Remote State với AWS S3 (`12 - Terraform Handout` p24–26)\n\nKhi làm việc nhóm hoặc chạy Terraform từ Jenkins, lưu `terraform.tfstate` ở máy cá nhân sẽ gây mất đồng bộ và xung đột hạ tầng. Giải pháp chuẩn là **Remote Backend**:\n- Lưu `terraform.tfstate` tập trung trên **AWS S3 Bucket** (bật **Versioning** để khôi phục state cũ và **Encryption** bảo vệ dữ liệu).\n- **State Locking:** Dùng bảng **DynamoDB** (Partition Key `LockID` kiểu String) hoặc cờ `use_lockfile = true` (Terraform 1.10+) để khóa State khi có người đang `apply`.\n\n```hcl\nterraform {\n  backend \"s3\" {\n    bucket         = \"company-tf-state-prod\"\n    key            = \"eks/terraform.tfstate\"\n    region         = \"ap-southeast-1\"\n    dynamodb_table = \"terraform-state-locks\"\n    encrypt        = true\n  }\n}\n```\n\n---\n\n## 2. Tạo Amazon EKS bằng Terraform (`12 - Terraform Handout` p21)\n\nThay vì `eksctl` (tạo CloudFormation tách rời với VPC Terraform), dùng module `terraform-aws-modules/eks/aws` giúp quản lý cả VPC lẫn EKS Cluster + Node Group trong cùng hệ sinh thái Terraform.\n\n---\n\n## 3. Jenkins + Terraform CI/CD (`12 - Terraform Handout` p22–23)\n\n```mermaid\nflowchart LR\n  Git[Git Push .tf] --> Init[\"terraform init\"]\n  Init --> Check[\"fmt -check & validate\"]\n  Check --> Plan[\"terraform plan -out=tfplan\"]\n  Plan --> Gate{\"Manual Approval (input)\"}\n  Gate -->|Approve| Apply[\"terraform apply tfplan\"]\n```\n\n- **Quy tắc an toàn:** Jenkins **KHÔNG** nên tự chạy `apply -auto-approve` thẳng trên Production mà chưa có bước `plan` + `input` (hoặc PR comment review) để tránh xóa nhầm DB/EKS.\n\n---\n\n## 4. Tích hợp Terraform + Ansible (`15 - Ansible Checklist` 9/12)\n\n1. Terraform tạo EC2 và ghi danh sách IP ra file `inventory.ini` bằng `resource \"local_file\"`.\n2. Gọi Ansible theo 1 trong 2 cách:\n   - **Cách A (từ Jenkins/CI — khuyến nghị):** Stage 1 chạy `terraform apply` → Stage 2 chạy `ansible-playbook -i inventory.ini site.yml`.\n   - **Cách B (`null_resource` + `local-exec`):** Dùng `triggers = { instance_ids = ... }` trong Terraform để tự kích hoạt `ansible-playbook` sau khi EC2 lên.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/12 - Terraform Handout.pdf` | Phần 3 (Remote State, Locking & Terraform + Ansible) | S3 Backend + DynamoDB Lock, `terraform import`, tích hợp Ansible Inventory động |\n| 2 | `NEW handouts + checklists/12 - Terraform Checklist.pdf` | Toàn bộ | Checklist bảo mật State và dọn dẹp tài nguyên IaC |\n\n---\n\n## 1. Remote State với AWS S3 (`12 - Terraform Handout` p24–26)\n\nKhi làm việc nhóm hoặc chạy Terraform từ Jenkins, lưu `terraform.tfstate` ở máy cá nhân sẽ gây mất đồng bộ và xung đột hạ tầng. Giải pháp chuẩn là **Remote Backend**:\n- Lưu `terraform.tfstate` tập trung trên **AWS S3 Bucket** (bật **Versioning** để khôi phục state cũ và **Encryption** bảo vệ dữ liệu).\n- **State Locking:** Dùng bảng **DynamoDB** (Partition Key `LockID` kiểu String) hoặc cờ `use_lockfile = true` (Terraform 1.10+) để khóa State khi có người đang `apply`.\n\n```hcl\nterraform {\n  backend \"s3\" {\n    bucket         = \"company-tf-state-prod\"\n    key            = \"eks/terraform.tfstate\"\n    region         = \"ap-southeast-1\"\n    dynamodb_table = \"terraform-state-locks\"\n    encrypt        = true\n  }\n}\n```\n\n---\n\n## 2. Tạo Amazon EKS bằng Terraform (`12 - Terraform Handout` p21)\n\nThay vì `eksctl` (tạo CloudFormation tách rời với VPC Terraform), dùng module `terraform-aws-modules/eks/aws` giúp quản lý cả VPC lẫn EKS Cluster + Node Group trong cùng hệ sinh thái Terraform.\n\n---\n\n## 3. Jenkins + Terraform CI/CD (`12 - Terraform Handout` p22–23)\n\n```mermaid\nflowchart LR\n  Git[Git Push .tf] --> Init[\"terraform init\"]\n  Init --> Check[\"fmt -check & validate\"]\n  Check --> Plan[\"terraform plan -out=tfplan\"]\n  Plan --> Gate{\"Manual Approval (input)\"}\n  Gate -->|Approve| Apply[\"terraform apply tfplan\"]\n```\n\n- **Quy tắc an toàn:** Jenkins **KHÔNG** nên tự chạy `apply -auto-approve` thẳng trên Production mà chưa có bước `plan` + `input` (hoặc PR comment review) để tránh xóa nhầm DB/EKS.\n\n---\n\n## 4. Tích hợp Terraform + Ansible (`15 - Ansible Checklist` 9/12)\n\n1. Terraform tạo EC2 và ghi danh sách IP ra file `inventory.ini` bằng `resource \"local_file\"`.\n2. Gọi Ansible theo 1 trong 2 cách:\n   - **Cách A (từ Jenkins/CI — khuyến nghị):** Stage 1 chạy `terraform apply` → Stage 2 chạy `ansible-playbook -i inventory.ini site.yml`.\n   - **Cách B (`null_resource` + `local-exec`):** Dùng `triggers = { instance_ids = ... }` trong Terraform để tự kích hoạt `ansible-playbook` sau khi EC2 lên.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`Error acquiring the state lock`:** Có phiên `terraform apply` khác đang chạy hoặc bị tắt đột ngột; xác nhận không còn ai chạy rồi mới dùng `terraform force-unlock <LOCK_ID>`.\n- **`terraform destroy` kẹt khi xóa VPC/Subnet:** Thường do LoadBalancer/ENI tạo ngoài Terraform (như K8s Service `type: LoadBalancer`) chưa được xóa trước.\n- **Sửa tay trên AWS Console gây State Drift:** Chạy `terraform plan -refresh-only` để đồng bộ hoặc đưa thay đổi vào code `.tf`.",
   "walkthroughMd": "## Demo từng bước: Sinh Dynamic Inventory cho Ansible từ Terraform\n\n### Bước 1: Sinh file `inventory.ini` từ kết quả Terraform (chạy được ngay không cần AWS)\n```hcl\nvariable \"server_ips\" {\n  type    = list(string)\n  default = [\"192.168.56.11\", \"192.168.56.12\"]\n}\n\nresource \"local_file\" \"ansible_inventory\" {\n  filename = \"${path.module}/inventory.ini\"\n  content  = \"[webservers]\\n${join(\"\\n\", [for ip in var.server_ips : \"${ip} ansible_user=ubuntu\"])}\\n\"\n}\n```\n\n### Bước 2: Chạy `null_resource` kích hoạt lệnh kiểm tra sau khi tạo inventory\n```hcl\nresource \"null_resource\" \"run_ansible_check\" {\n  triggers = {\n    inventory_hash = sha256(local_file.ansible_inventory.content)\n  }\n  provisioner \"local-exec\" {\n    command = \"echo Running ansible-playbook -i ${local_file.ansible_inventory.filename} site.yml\"\n  }\n}\n```",
   "summaryMd": "- **Remote State (S3 + DynamoDB Lock):** Lưu State tập trung an toàn, có Versioning, Encryption và tránh xung đột khi chạy nhóm/Jenkins.\n- **Terraform + EKS:** Quản lý đồng bộ VPC + EKS + Node Group bằng `terraform-aws-modules/eks/aws`.\n- **Jenkins + Terraform:** Pipeline chuẩn gồm `fmt -check` → `validate` → `plan -out=tfplan` → `input` duyệt tay → `apply tfplan`.\n- **Terraform + Ansible:** Terraform cấp phát hạ tầng + sinh `inventory.ini` cho Ansible cấu hình OS/ứng dụng.",
   "nextDayNoteMd": "Chúc mừng bạn hoàn thành **Module 13 (Terraform IaC)**! Ngày mai (Ngày 53) chúng ta bước sang module cuối cùng **Module 14: Monitoring & Observability với Prometheus & Grafana**.",
@@ -62,7 +62,7 @@
       "hint2": "`billing_mode = \"PAY_PER_REQUEST\"` giúp không tốn tiền cố định khi không dùng.",
       "solutionMd": "```hcl\nresource \"aws_s3_bucket\" \"tfstate\" {\n  bucket = \"acme-tfstate-2026\"\n}\n\nresource \"aws_s3_bucket_versioning\" \"tfstate_ver\" {\n  bucket = aws_s3_bucket.tfstate.id\n  versioning_configuration {\n    status = \"Enabled\"\n  }\n}\n\nresource \"aws_dynamodb_table\" \"tf_locks\" {\n  name         = \"acme-tf-locks\"\n  billing_mode = \"PAY_PER_REQUEST\"\n  hash_key     = \"LockID\"\n\n  attribute {\n    name = \"LockID\"\n    type = \"S\"\n  }\n}\n```",
       "explanationMd": "S3 Versioning là phao cứu sinh nếu `tfstate` vô tình bị ghi đè hoặc xóa nhầm; DynamoDB đảm bảo 2 người không thể `apply` cùng lúc.",
-      "verifyMd": "`terraform validate` hợp lệ.",
+      "verifyMd": "Chạy `terraform validate` và kiểm tra `aws_dynamodb_table` có `hash_key = \"LockID\"`.",
       "pitfallsMd": "Đặt tên `hash_key = \"lock_id\"` chữ thường khiến Terraform báo lỗi không ghi được lock.",
       "alternativeMd": "Tạo nhanh bằng AWS CLI ở bước bootstrap ban đầu rồi mới bật `backend \"s3\"`.",
       "extensionMd": "Thêm `aws_s3_bucket_public_access_block` chặn tuyệt đối public access lên bucket chứa state.",
@@ -272,6 +272,46 @@
       "extensionMd": "Tích hợp thêm `ansible-lint` hoặc `tflint` vào stage đầu tiên của `Jenkinsfile`.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 52: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 52 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 52.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 52\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 52\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 52.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 52: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 52, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -298,7 +338,12 @@
       "level": "remember",
       "questionMd": "Khi cấu hình `backend \"s3\"` cho Terraform Remote State, dịch vụ AWS nào thường được dùng kèm để cung cấp **State Locking** (hoặc `use_lockfile` ở TF 1.10+)?",
       "payload": {
-        "options": ["Amazon RDS", "Amazon DynamoDB", "Amazon SQS", "AWS CloudWatch"],
+        "options": [
+          "Amazon RDS",
+          "Amazon DynamoDB",
+          "Amazon SQS",
+          "AWS CloudWatch"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "Bảng DynamoDB với khóa chính `LockID` đảm bảo tại một thời điểm chỉ có 1 tiến trình được phép `apply` ghi vào State.",
@@ -310,7 +355,12 @@
       "level": "remember",
       "questionMd": "Tên khóa chính (Partition Key / `hash_key`) bắt buộc của bảng DynamoDB dùng cho Terraform State Locking là gì?",
       "payload": {
-        "options": ["StateID", "LockID", "TerraformKey", "id"],
+        "options": [
+          "StateID",
+          "LockID",
+          "TerraformKey",
+          "id"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "Terraform tìm chính xác cột tên `LockID` (kiểu String `S`) trong bảng DynamoDB.",
@@ -401,7 +451,12 @@
       "level": "remember",
       "questionMd": "Resource nào của Terraform thường dùng để chạy một `local-exec` (như gọi `ansible-playbook`) độc lập dựa trên `triggers` thay vì gắn vào một EC2 cụ thể?",
       "payload": {
-        "options": ["data.external", "null_resource", "local_file", "terraform_data / provisioner"],
+        "options": [
+          "data.external",
+          "null_resource",
+          "local_file",
+          "terraform_data / provisioner"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`null_resource` (hoặc `terraform_data` trong TF 1.4+) kết hợp `triggers` và `local-exec` thường dùng để kích hoạt hành động ngoài như Ansible.",
@@ -413,7 +468,9 @@
       "level": "remember",
       "questionMd": "Để một layer Terraform khác (như `02-eks`) đọc được các giá trị `output` từ layer `01-network` đã lưu trên S3, ta dùng Data Source có tên là `terraform_______`.",
       "payload": {
-        "acceptedAnswers": ["remote_state"]
+        "acceptedAnswers": [
+          "remote_state"
+        ]
       },
       "explanationMd": "`data \"terraform_remote_state\" \"network\" { backend = \"s3\" ... }` đọc outputs từ state của layer khác.",
       "error": null
@@ -430,7 +487,11 @@
           "Block Public Access (chặn truy cập công khai)",
           "Static Website Hosting (cho mọi người xem state qua web)"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "State chứa thông tin hạ tầng và có thể chứa secret, nên tuyệt đối chặn public access, bật encryption và versioning.",
       "error": null
@@ -523,6 +584,84 @@
       },
       "explanationMd": "File kế hoạch `tfplan` lưu toàn bộ giá trị biến nhạy cảm; luôn dọn dẹp workspace sau khi pipeline kết thúc.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 52] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 52] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 52] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 52] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 52] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

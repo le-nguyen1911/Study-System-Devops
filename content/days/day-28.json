@@ -14,8 +14,8 @@
     "Hoàn thành Ngày 22 đến Ngày 27."
   ],
   "costWarningMd": null,
-  "theoryMd": "## Tổng hợp kiến thức Tuần 4\n\n```mermaid\nflowchart LR\n    M06[\"M06 (N22-24): Python, requests, boto3, paramiko\"] --> M07[\"M07 (N25-26): Databases (6 loại DB, ACID, Backup/PITR, Cache)\"]\n    M07 --> M08[\"M08 (N27): Docker Core (Namespaces, cgroups, CLI, Debug)\"]\n```\n\n### Bảng rà soát nhanh Tuần 4\n| Chủ đề | Khái niệm & Lệnh trọng tâm |\n| --- | --- |\n| **Python Core & APIs (N22-23)** | PEP 8, `try/except`, `list/set/dict`, OOP, `venv`, `pip freeze`, `requests` (`timeout`, `raise_for_status`, `Retry`), `boto3.client` vs `resource` |\n| **Boto3 & Auto-Heal (N24)** | `describe_instance_status`, `Paginator`, EBS Snapshot backup/rotate (`OwnerIds=['self']`), restore cùng AZ + waiter, `smtplib`, `paramiko` (`recv_exit_status`) |\n| **Databases (N25-26)** | Externalize DB Configs, Replication (Primary/Replica), `pg_dump`/PITR, Index (`EXPLAIN`), Connection Pooling, 6 loại DB (SQL, Key-Value, Document, Wide-Column, Graph, Search-Engine), Polyglot Persistence, `SCAN` vs `KEYS` |\n| **Docker Core (N27)** | Container vs VM (Host Kernel), Namespaces & cgroups (`--memory`, `--cpus`), `run/ps/logs/exec/inspect/stop/rm`, ExitCode 137 (OOMKilled), PID 1 foreground |",
-  "walkthroughMd": "## Walkthrough Ôn tập: Kết hợp Python + Docker + PostgreSQL trong 1 kịch bản tự động\n1. Bật PostgreSQL container bằng `docker run -d` có giới hạn RAM `--memory=256m`.\n2. Dùng Python `subprocess` (hoặc `docker exec`) kiểm tra trạng thái `pg_isready`.\n3. Kiểm tra tài nguyên và log container bằng `docker stats --no-stream` và `docker logs`.\n4. Dọn sạch bằng `docker rm -f`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Ôn tập Tuần 4)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi ôn tập | Trọng tâm kiểm tra |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/13 - Programming Checklist.pdf` & `14 - Automation Checklist.pdf` | Toàn bộ | Python script, Exception handling, Boto3 |\n| 2 | `NEW handouts + checklists/Bonus - Databases Handout.pdf` | Toàn bộ | SQL, Index, Backup/Restore, Redis |\n| 3 | `NEW handouts + checklists/07 -Docker Checklist.pdf` | Mục Cơ bản | Docker CLI, `run -d -p -e`, `exec`, `logs` |\n\n---\n\n## Tổng hợp kiến thức Tuần 4\n\n```mermaid\nflowchart LR\n    M06[\"M06 (N22-24): Python, requests, boto3, paramiko\"] --> M07[\"M07 (N25-26): Databases (6 loại DB, ACID, Backup/PITR, Cache)\"]\n    M07 --> M08[\"M08 (N27): Docker Core (Namespaces, cgroups, CLI, Debug)\"]\n```\n\n### Bảng rà soát nhanh Tuần 4\n| Chủ đề | Khái niệm & Lệnh trọng tâm |\n| --- | --- |\n| **Python Core & APIs (N22-23)** | PEP 8, `try/except`, `list/set/dict`, OOP, `venv`, `pip freeze`, `requests` (`timeout`, `raise_for_status`, `Retry`), `boto3.client` vs `resource` |\n| **Boto3 & Auto-Heal (N24)** | `describe_instance_status`, `Paginator`, EBS Snapshot backup/rotate (`OwnerIds=['self']`), restore cùng AZ + waiter, `smtplib`, `paramiko` (`recv_exit_status`) |\n| **Databases (N25-26)** | Externalize DB Configs, Replication (Primary/Replica), `pg_dump`/PITR, Index (`EXPLAIN`), Connection Pooling, 6 loại DB (SQL, Key-Value, Document, Wide-Column, Graph, Search-Engine), Polyglot Persistence, `SCAN` vs `KEYS` |\n| **Docker Core (N27)** | Container vs VM (Host Kernel), Namespaces & cgroups (`--memory`, `--cpus`), `run/ps/logs/exec/inspect/stop/rm`, ExitCode 137 (OOMKilled), PID 1 foreground |\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`Bind for 0.0.0.0:8080 failed: port is already allocated`:** Đổi cổng host (`-p 8089:8080`) hoặc dừng container đang chiếm cổng đó.\n- **Container vừa chạy xong đã thoát ngay (`Exited (0)`):** Tiến trình chính trong `CMD`/`ENTRYPOINT` chạy nền (daemon) thay vì foreground; với Nginx phải chạy `nginx -g \"daemon off;\"`.\n- **Dữ liệu Database biến mất sau `docker compose down`:** Kiểm tra đường dẫn mount volume trong container (PostgreSQL là `/var/lib/postgresql/data`) và tránh dùng cờ `-v` khi không muốn xóa volume.",
+  "walkthroughMd": "### Walkthrough Ôn tập Tuần 4: Python + PostgreSQL + Docker thực chiến\n\n#### Bước 1: Kiểm tra PostgreSQL container & dump thử dữ liệu\n```bash\ndocker exec studysystem-db pg_isready -U studysystem\n```\n- **Output mong đợi:** `/var/run/postgresql:5432 - accepting connections`.\n\n#### Bước 2: Chạy nhanh một đoạn Python kiểm tra biến môi trường & JSON\n```bash\ndocker run --rm python:3.11-slim python3 -c \"import json, os; print(json.dumps({'home': os.getenv('HOME')}))\"\n```",
   "summaryMd": "## Tóm tắt Ôn tập Tuần 4\n- Bạn đã hoàn thành hai module bổ trợ cực kỳ quan trọng là **Python Automation** và **Databases**, đồng thời đặt chân vững chắc vào **Docker**.\n- Tuần 5 (từ Ngày 29) chúng ta sẽ đi sâu vào viết `Dockerfile`, Networking, Volumes, Docker Compose, Private Registry, Build Tools (Maven/Gradle/npm) và Sonatype Nexus.",
   "nextDayNoteMd": "Ngày mai (Ngày 29) chúng ta học chuyên sâu về **`Dockerfile`**, cơ chế **Image Layers & Caching**, **`CMD` vs `ENTRYPOINT`**, **Multi-stage Builds** và bảo mật Image.",
   "lab": {
@@ -183,6 +183,85 @@
       ],
       "verifyMd": "Chạy trên máy có Docker sẽ liệt kê chính xác trạng thái và cảnh báo các container crash.",
       "pitfallsMd": "Truyền chuỗi lệnh thô vào `subprocess.run(..., shell=True)` hoặc parse bảng text của `docker ps` bằng `.split()` dễ vỡ khi cột trống."
+    },
+    {
+      "orderIndex": 9,
+      "level": "weekly",
+      "title": "Tuần 4 - Bài 9: Python đọc Log & Ghi thống kê vào PostgreSQL/JSON",
+      "promptMd": "Viết script Python đọc một đoạn log text, đếm số lượng từng HTTP status code (`200`, `404`, `500`) bằng `collections.Counter` và xuất kết quả dạng JSON sắp xếp theo số lần xuất hiện.",
+      "criteria": [
+        "Dùng `collections.Counter`.",
+        "Xuất JSON hợp lệ."
+      ],
+      "hint1": "Tách dòng bằng `.splitlines()` và lấy phần tử cuối `.split()[-1]`.",
+      "hint2": "`Counter(statuses).most_common()` trả về danh sách theo tần suất giảm dần.",
+      "solutionMd": "```python\nimport json\nfrom collections import Counter\n\nlogs = \"GET / 200\\nPOST /pay 500\\nGET /a 200\\nGET /x 404\\nPOST /pay 500\"\ncounts = Counter(line.split()[-1] for line in logs.splitlines() if line.strip())\nprint(json.dumps(dict(counts.most_common()), indent=2))\n```",
+      "explanationMd": "`collections.Counter` giúp viết code thống kê log chỉ trong vài dòng, sạch và dễ đọc hơn vòng lặp thủ công.",
+      "verifyMd": "Chạy trong `python:3.11-slim` in ra `{\"200\": 2, \"500\": 2, \"404\": 1}`.",
+      "pitfallsMd": "Quên kiểm tra `if line.strip()` gây `IndexError` khi gặp dòng trống cuối file.",
+      "alternativeMd": "Dùng `awk '{c[$NF]++} END ...'` nếu chỉ xử lý nhanh trên shell.",
+      "extensionMd": "Lưu kết quả vào bảng PostgreSQL bằng `psycopg2`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 10,
+      "level": "weekly",
+      "title": "Tuần 4 - Bài 10: Viết SQL Transaction an toàn (`BEGIN / COMMIT / ROLLBACK`)",
+      "promptMd": "Khi chuyển 100.000đ từ tài khoản A sang tài khoản B trong PostgreSQL, viết khối Transaction đảm bảo nếu bước cộng tiền B bị lỗi thì bước trừ tiền A tự động hoàn tác (tính chất Atomicity trong ACID).",
+      "criteria": [
+        "Dùng `BEGIN;` ... `COMMIT;` (hoặc `ROLLBACK;`)."
+      ],
+      "hint1": "Không có transaction, nếu hệ thống sập giữa 2 câu `UPDATE` thì tiền bị mất khỏi A mà B không nhận được.",
+      "hint2": "Kết hợp `CHECK (balance >= 0)` ở bảng để DB tự chặn số dư âm.",
+      "solutionMd": "```sql\nBEGIN;\nUPDATE accounts SET balance = balance - 100000 WHERE id = 1 AND balance >= 100000;\nUPDATE accounts SET balance = balance + 100000 WHERE id = 2;\nCOMMIT;\n-- Nếu bước 2 lỗi hoặc số dòng bị ảnh hưởng = 0 -> chạy ROLLBACK;\n```",
+      "explanationMd": "Transaction là nền tảng đảm bảo toàn vẹn dữ liệu trong RDBMS.",
+      "verifyMd": "Thử `BEGIN; UPDATE ...; ROLLBACK;` trên PostgreSQL và kiểm tra số dư không đổi.",
+      "pitfallsMd": "Chạy ở chế độ autocommit cho các thao tác liên quan nhiều bảng.",
+      "alternativeMd": "Dùng `SAVEPOINT` khi muốn rollback một phần bên trong transaction lớn.",
+      "extensionMd": "Tìm hiểu mức cô lập `READ COMMITTED` vs `SERIALIZABLE` trong PostgreSQL.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 11,
+      "level": "weekly",
+      "title": "Tuần 4 - Bài 11: Docker CLI — Dọn dẹp Container dừng, Image mồ côi & Kiểm tra dung lượng",
+      "promptMd": "Server build bị đầy ổ đĩa vì Docker tích tụ nhiều container cũ và dangling images. Viết các lệnh: (1) xem chi tiết dung lượng Docker đang chiếm (`docker system df`), (2) xóa toàn bộ container đã dừng và dangling images an toàn (không xóa volume đang dùng).",
+      "criteria": [
+        "Dùng `docker system df`.",
+        "Dùng `docker container prune -f` và `docker image prune -f` (tránh `system prune --volumes`)."
+      ],
+      "hint1": "`docker system df` hiển thị dung lượng Images, Containers, Local Volumes, Build Cache.",
+      "hint2": "Tuyệt đối cẩn thận với `--volumes` vì có thể xóa volume DB chưa gắn vào container đang tắt.",
+      "solutionMd": "```bash\ndocker system df\ndocker container prune -f\ndocker image prune -f\ndocker builder prune -f --filter \"until=168h\"\n```",
+      "explanationMd": "Xóa có chọn lọc giữ an toàn cho dữ liệu volume và image đang gắn tag sử dụng.",
+      "verifyMd": "Chạy `docker system df` trước và sau để thấy dung lượng Reclaimable giảm xuống.",
+      "pitfallsMd": "Chạy `docker system prune -a --volumes -f` trên server production làm mất volume DB khi container đang bảo trì.",
+      "alternativeMd": "Đưa `docker builder prune` vào cron hàng tuần trên máy Jenkins agent.",
+      "extensionMd": "Thêm `--filter \"until=72h\"` để giữ lại cache build 3 ngày gần nhất.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 12,
+      "level": "weekly",
+      "title": "Tuần 4 - Bài 12: Mini-Project Ôn Tuần 4 — Container Python kiểm tra Health PostgreSQL",
+      "promptMd": "Kết hợp Docker + Python + Database: chạy container `python:3.11-slim` kiểm tra kết nối TCP tới PostgreSQL (`studysystem-db` cổng 5432 hoặc bất kỳ host/port nào truyền qua biến môi trường) bằng module chuẩn `socket`.",
+      "criteria": [
+        "Dùng `socket.create_connection((host, port), timeout=3)`.",
+        "Trả exit code `0` khi mở cổng thành công, `1` khi thất bại."
+      ],
+      "hint1": "Không cần cài `psycopg2` nếu chỉ kiểm tra cổng TCP sẵn sàng (readiness check).",
+      "hint2": "Đọc `DB_HOST` và `DB_PORT` từ `os.getenv`.",
+      "solutionMd": "```bash\ndocker run --rm -e DB_HOST=127.0.0.1 -e DB_PORT=5432 python:3.11-slim python3 -c '\nimport os, socket, sys\nhost = os.getenv(\"DB_HOST\", \"127.0.0.1\")\nport = int(os.getenv(\"DB_PORT\", \"5432\"))\ntry:\n    with socket.create_connection((host, port), timeout=3):\n        print(f\"TCP OK: {host}:{port}\")\nexcept OSError as e:\n    print(f\"TCP FAIL: {host}:{port} -> {e}\", file=sys.stderr)\n    sys.exit(1)\n'\n```",
+      "explanationMd": "Kỹ thuật này thường dùng trong `initContainers` của Kubernetes hoặc `entrypoint.sh` để chờ Database mở cổng trước khi chạy app.",
+      "verifyMd": "Chạy trong mạng Docker chung với `studysystem-db` (`DB_HOST=studysystem-db`) in ra `TCP OK`.",
+      "pitfallsMd": "Không đặt `timeout=3` khiến container chờ rất lâu khi firewall drop gói tin.",
+      "alternativeMd": "Dùng `pg_isready` nếu image có sẵn `postgresql-client`.",
+      "extensionMd": "Thêm vòng lặp retry 10 lần cách nhau 2 giây.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -469,6 +548,32 @@
       "explanationMd": "`--format '{{json .}}'` xuất mỗi đối tượng trên 1 dòng JSON hợp lệ.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 28] Khi kiểm tra cấu hình thực tế trên môi trường CI/Container, nguyên tắc nào đảm bảo kết quả build và chạy luôn nhất quán giữa máy Dev và Production?",
+      "payload": {
+        "options": [
+          "Ghim phiên bản phụ thuộc/image cụ thể (lockfile, tag bất biến) và dùng biến môi trường",
+          "Dùng tag `:latest` ở mọi nơi và cài gói thủ công",
+          "Chạy mọi dịch vụ dưới quyền `root`",
+          "Tắt toàn bộ log để chạy nhanh hơn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ghim phiên bản (immutable tag, `package-lock.json`, `pom.xml`) là nền tảng của reproducible build."
+    },
+    {
+      "orderIndex": 20,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 28] Trong môi trường Container/CI hiện đại, thông tin nhạy cảm (mật khẩu DB, token Registry) nên được truyền qua biến môi trường/Credentials Store lúc chạy thay vì ghi cứng vào Dockerfile hoặc mã nguồn Git.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Ghi cứng vào Dockerfile sẽ lưu vĩnh viễn secret trong lịch sử image layer (`docker history`)."
     }
   ],
   "flashcards": [

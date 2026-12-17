@@ -15,7 +15,7 @@
     "Hoàn thành Ngày 3-8: thành thạo CLI navigation, quản lý file, phân quyền, package manager (apt/dnf) và disk/mount."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Process Management (Quản lý tiến trình)\nMọi chương trình đang chạy trên Linux đều là một **process** (tiến trình) có **PID** (Process ID) duy nhất và **PPID** (Parent PID). Tiến trình đầu tiên khởi chạy khi boot là `systemd` (PID 1).\n\n### Vòng đời & Trạng thái Process\n```mermaid\nstateDiagram-v2\n    [*] --> Running : fork() + exec()\n    Running --> Sleeping : Chờ I/O (S / D)\n    Sleeping --> Running : Tài nguyên sẵn sàng\n    Running --> Stopped : SIGSTOP / Ctrl+Z\n    Stopped --> Running : SIGCONT / bg / fg\n    Running --> Zombie : Kết thúc nhưng cha chưa wait() (Z)\n    Zombie --> [*] : Cha thu dọn hoặc init nhận nuôi\n```\n\n### Bảng lệnh Process quan trọng\n| Lệnh | Công dụng | Ghi chú thực tế |\n| --- | --- | --- |\n| `ps aux` | Liệt kê mọi process (BSD style) | Cột `STAT`: `R` (running), `S` (interruptible sleep), `D` (uninterruptible I/O), `Z` (zombie), `T` (stopped) |\n| `ps -ef` | Liệt kê process kèm PPID (UNIX style) | Dùng `ps -ef --forest` hoặc `pstree` để xem cây cha-con |\n| `top` / `htop` | Theo dõi CPU, RAM, Load Average real-time | Trong `top`: nhấn `P` sort CPU, `M` sort RAM, `k` kill PID |\n| `kill -15 <PID>` | Gửi `SIGTERM` (mặc định) yêu cầu dừng êm | Cho phép app đóng DB connection, flush log trước khi thoát |\n| `kill -9 <PID>` | Gửi `SIGKILL` buộc kernel chấm dứt ngay | Không thể bị bắt/chặn; chỉ dùng khi `SIGTERM` thất bại |\n| `pkill -f <pattern>` | Gửi signal theo tên/command line | Nhanh gọn nhưng kiểm tra bằng `pgrep -a` trước khi kill |\n| `nice -n 10 <cmd>` | Chạy lệnh với độ ưu tiên thấp hơn | Giá trị `-20` (ưu tiên cao nhất) đến `+19` (thấp nhất) |\n| `renice -n 5 -p <PID>` | Đổi priority của process đang chạy | Giảm niceness (< 0) cần quyền `root` |\n| `cmd &`, `jobs`, `fg`, `bg` | Chạy nền và điều khiển job trong shell hiện tại | `nohup cmd &` giúp process sống tiếp khi đóng SSH |\n\n---\n\n## 2. Systemd & Journalctl\n**systemd** là init system và service manager chuẩn trên hầu hết distro hiện đại (Ubuntu, Debian, RHEL, Rocky, AlmaLinux).\n\n### Quản lý Service bằng `systemctl`\n- `systemctl status nginx`: xem trạng thái (`active (running)`), PID, memory, và vài dòng log gần nhất.\n- `systemctl start|stop|restart|reload nginx`: `reload` tải lại config (như `SIGHUP`) mà **không rớt kết nối** đang phục vụ; `restart` dừng hẳn rồi bật lại.\n- `systemctl enable --now nginx`: bật tự khởi động cùng hệ thống **và** khởi động ngay lập tức.\n- `systemctl is-active nginx` / `systemctl is-enabled nginx`: trả về exit code 0/non-zero, rất hữu ích trong script.\n- `systemctl daemon-reload`: **bắt buộc** chạy sau khi tạo mới hoặc sửa file unit trong `/etc/systemd/system/`.\n\n### Cấu trúc một file `.service` (`/etc/systemd/system/myapp.service`)\n```ini\n[Unit]\nDescription=My Python Web App\nAfter=network.target\n\n[Service]\nType=simple\nUser=appuser\nWorkingDirectory=/opt/myapp\nExecStart=/usr/bin/python3 /opt/myapp/app.py\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n```\n\n### Đọc Log với `journalctl`\n- `journalctl -u nginx -n 50 --no-pager`: xem 50 dòng log gần nhất của service `nginx`.\n- `journalctl -u nginx -f`: theo dõi log real-time (tương tự `tail -f`).\n- `journalctl -p err -b`: lọc log mức `err` trở lên từ lần boot hiện tại.\n- `journalctl --since \"1 hour ago\"`: lọc theo thời gian.\n\n---\n\n## 3. Lập lịch tự động với Cron\n**cron** (`crond` / `cron` daemon) chạy tác vụ theo lịch cố định.\n\n### Cú pháp Crontab (5 trường thời gian)\n```\n┌───────────── phút (0 - 59)\n│ ┌───────────── giờ (0 - 23)\n│ │ ┌───────────── ngày trong tháng (1 - 31)\n│ │ │ ┌───────────── tháng (1 - 12)\n│ │ │ │ ┌───────────── thứ trong tuần (0 - 6, 0 hoặc 7 là Chủ nhật)\n│ │ │ │ │\n* * * * *  /duong/dan/tuyet/doi/script.sh >> /var/log/myjob.log 2>&1\n```\n- `*/5 * * * *`: mỗi 5 phút.\n- `0 2 * * *`: 02:00 sáng mỗi ngày.\n- `30 3 * * 1-5`: 03:30 sáng thứ Hai đến thứ Sáu.\n- Lệnh quản lý: `crontab -e` (sửa), `crontab -l` (xem), `crontab -r` (xóa toàn bộ — cẩn thận!).\n- **Lưu ý thực chiến:** Cron chạy với môi trường `PATH` tối giản (`/usr/bin:/bin`), vì vậy luôn dùng **đường dẫn tuyệt đối** cho lệnh và file, đồng thời chuyển hướng stdout/stderr để debug khi job lỗi.\n\n---\n\n## 4. Linux Networking & Firewall cơ bản\n| Công cụ | Mục đích | Ví dụ thực tế |\n| --- | --- | --- |\n| `ip addr` (`ip a`) | Xem IP, MAC, trạng thái interface (`UP`/`DOWN`) | Thay thế `ifconfig` cũ |\n| `ip route` (`ip r`) | Xem bảng định tuyến & default gateway | Kiểm tra gói tin đi ra cổng nào |\n| `ss -tulpn` | Xem socket TCP/UDP đang lắng nghe (`LISTEN`) kèm PID | Thay thế `netstat -tulpn` |\n| `ping -c 4 8.8.8.8` | Kiểm tra kết nối ICMP lớp mạng | Phân biệt lỗi mạng vs lỗi DNS |\n| `dig` / `nslookup` | Truy vấn phân giải tên miền DNS | `dig +short example.com` |\n| `curl -I http://localhost:8080` | Kiểm tra HTTP header/status code từ CLI | Dùng `-v` để debug TLS/redirect |\n| `/etc/hosts` | Ánh xạ hostname → IP cục bộ (ưu tiên trước DNS) | Dùng test domain nội bộ |\n| `/etc/resolv.conf` | Khai báo DNS nameserver hệ thống sử dụng | VD: `nameserver 8.8.8.8` |\n| `ufw` (Ubuntu) / `firewall-cmd` (RHEL) | Quản lý tường lửa host | `ufw allow 22/tcp`, `firewall-cmd --add-service=http --permanent` |\n\n### Troubleshooting nhanh khi không truy cập được Web Service\n1. Kiểm tra process có sống không: `systemctl status nginx`.\n2. Kiểm tra có đang listen đúng IP/port không (`0.0.0.0:80` hay chỉ `127.0.0.1:80`): `ss -tulpn | grep 80`.\n3. Kiểm tra local curl: `curl -I http://127.0.0.1:80`.\n4. Kiểm tra firewall trên host: `sudo ufw status` hoặc `sudo firewall-cmd --list-all`.\n5. Kiểm tra DNS / routing từ client: `dig`, `ip route`, `traceroute`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 5. Ansible/Linux-Basics-Course-Study-Guide-1-1.pdf` | Chương 6 (Networking) & Chương 9 (systemd, Processes, Cron) | `ps`, `top`, `kill`, `nice`, `systemctl`, viết Unit File, `journalctl`, `crontab`, `ss`/`ip`/`dig`/`ufw` |\n| 2 | `Lesson 2. Do Lab Everything/Linux_Training/04_cp_remove/Transferring-and-Copying-Files.pdf` & `SCP-SFTP-Clients.pdf` | Toàn bộ | Truyền file qua mạng an toàn bằng `scp`, `sftp`, `rsync` |\n| 3 | `Lesson 3. Linux Server Administration/Linux Command.pdf` | Nhóm lệnh Process, Service & Networking | Cheat sheet lệnh chẩn đoán mạng và tiến trình |\n| 4 | `Lesson 4. Vagrant/LinuxCommands/10. linux commands.txt` & `11. linux commands.txt` | Toàn bộ | Lab `systemctl` (`httpd`, `sshd`), `ps`/`kill`/`xargs` |\n\n---\n\n## 1. Process Management (Quản lý tiến trình)\nMọi chương trình đang chạy trên Linux đều là một **process** (tiến trình) có **PID** (Process ID) duy nhất và **PPID** (Parent PID). Tiến trình đầu tiên khởi chạy khi boot là `systemd` (PID 1).\n\n### Vòng đời & Trạng thái Process\n```mermaid\nstateDiagram-v2\n    [*] --> Running : fork() + exec()\n    Running --> Sleeping : Chờ I/O (S / D)\n    Sleeping --> Running : Tài nguyên sẵn sàng\n    Running --> Stopped : SIGSTOP / Ctrl+Z\n    Stopped --> Running : SIGCONT / bg / fg\n    Running --> Zombie : Kết thúc nhưng cha chưa wait() (Z)\n    Zombie --> [*] : Cha thu dọn hoặc init nhận nuôi\n```\n\n### Bảng lệnh Process quan trọng\n| Lệnh | Công dụng | Ghi chú thực tế |\n| --- | --- | --- |\n| `ps aux` | Liệt kê mọi process (BSD style) | Cột `STAT`: `R` (running), `S` (interruptible sleep), `D` (uninterruptible I/O), `Z` (zombie), `T` (stopped) |\n| `ps -ef` | Liệt kê process kèm PPID (UNIX style) | Dùng `ps -ef --forest` hoặc `pstree` để xem cây cha-con |\n| `top` / `htop` | Theo dõi CPU, RAM, Load Average real-time | Trong `top`: nhấn `P` sort CPU, `M` sort RAM, `k` kill PID |\n| `kill -15 <PID>` | Gửi `SIGTERM` (mặc định) yêu cầu dừng êm | Cho phép app đóng DB connection, flush log trước khi thoát |\n| `kill -9 <PID>` | Gửi `SIGKILL` buộc kernel chấm dứt ngay | Không thể bị bắt/chặn; chỉ dùng khi `SIGTERM` thất bại |\n| `pkill -f <pattern>` | Gửi signal theo tên/command line | Nhanh gọn nhưng kiểm tra bằng `pgrep -a` trước khi kill |\n| `nice -n 10 <cmd>` | Chạy lệnh với độ ưu tiên thấp hơn | Giá trị `-20` (ưu tiên cao nhất) đến `+19` (thấp nhất) |\n| `renice -n 5 -p <PID>` | Đổi priority của process đang chạy | Giảm niceness (< 0) cần quyền `root` |\n| `cmd &`, `jobs`, `fg`, `bg` | Chạy nền và điều khiển job trong shell hiện tại | `nohup cmd &` giúp process sống tiếp khi đóng SSH |\n\n---\n\n## 2. Systemd & Journalctl\n**systemd** là init system và service manager chuẩn trên hầu hết distro hiện đại (Ubuntu, Debian, RHEL, Rocky, AlmaLinux).\n\n### Quản lý Service bằng `systemctl`\n- `systemctl status nginx`: xem trạng thái (`active (running)`), PID, memory, và vài dòng log gần nhất.\n- `systemctl start|stop|restart|reload nginx`: `reload` tải lại config (như `SIGHUP`) mà **không rớt kết nối** đang phục vụ; `restart` dừng hẳn rồi bật lại.\n- `systemctl enable --now nginx`: bật tự khởi động cùng hệ thống **và** khởi động ngay lập tức.\n- `systemctl is-active nginx` / `systemctl is-enabled nginx`: trả về exit code 0/non-zero, rất hữu ích trong script.\n- `systemctl daemon-reload`: **bắt buộc** chạy sau khi tạo mới hoặc sửa file unit trong `/etc/systemd/system/`.\n\n### Cấu trúc một file `.service` (`/etc/systemd/system/myapp.service`)\n```ini\n[Unit]\nDescription=My Python Web App\nAfter=network.target\n\n[Service]\nType=simple\nUser=appuser\nWorkingDirectory=/opt/myapp\nExecStart=/usr/bin/python3 /opt/myapp/app.py\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n```\n\n### Đọc Log với `journalctl`\n- `journalctl -u nginx -n 50 --no-pager`: xem 50 dòng log gần nhất của service `nginx`.\n- `journalctl -u nginx -f`: theo dõi log real-time (tương tự `tail -f`).\n- `journalctl -p err -b`: lọc log mức `err` trở lên từ lần boot hiện tại.\n- `journalctl --since \"1 hour ago\"`: lọc theo thời gian.\n\n---\n\n## 3. Lập lịch tự động với Cron\n**cron** (`crond` / `cron` daemon) chạy tác vụ theo lịch cố định.\n\n### Cú pháp Crontab (5 trường thời gian)\n```\n┌───────────── phút (0 - 59)\n│ ┌───────────── giờ (0 - 23)\n│ │ ┌───────────── ngày trong tháng (1 - 31)\n│ │ │ ┌───────────── tháng (1 - 12)\n│ │ │ │ ┌───────────── thứ trong tuần (0 - 6, 0 hoặc 7 là Chủ nhật)\n│ │ │ │ │\n* * * * *  /duong/dan/tuyet/doi/script.sh >> /var/log/myjob.log 2>&1\n```\n- `*/5 * * * *`: mỗi 5 phút.\n- `0 2 * * *`: 02:00 sáng mỗi ngày.\n- `30 3 * * 1-5`: 03:30 sáng thứ Hai đến thứ Sáu.\n- Lệnh quản lý: `crontab -e` (sửa), `crontab -l` (xem), `crontab -r` (xóa toàn bộ — cẩn thận!).\n- **Lưu ý thực chiến:** Cron chạy với môi trường `PATH` tối giản (`/usr/bin:/bin`), vì vậy luôn dùng **đường dẫn tuyệt đối** cho lệnh và file, đồng thời chuyển hướng stdout/stderr để debug khi job lỗi.\n\n---\n\n## 4. Linux Networking & Firewall cơ bản\n| Công cụ | Mục đích | Ví dụ thực tế |\n| --- | --- | --- |\n| `ip addr` (`ip a`) | Xem IP, MAC, trạng thái interface (`UP`/`DOWN`) | Thay thế `ifconfig` cũ |\n| `ip route` (`ip r`) | Xem bảng định tuyến & default gateway | Kiểm tra gói tin đi ra cổng nào |\n| `ss -tulpn` | Xem socket TCP/UDP đang lắng nghe (`LISTEN`) kèm PID | Thay thế `netstat -tulpn` |\n| `ping -c 4 8.8.8.8` | Kiểm tra kết nối ICMP lớp mạng | Phân biệt lỗi mạng vs lỗi DNS |\n| `dig` / `nslookup` | Truy vấn phân giải tên miền DNS | `dig +short example.com` |\n| `curl -I http://localhost:8080` | Kiểm tra HTTP header/status code từ CLI | Dùng `-v` để debug TLS/redirect |\n| `/etc/hosts` | Ánh xạ hostname → IP cục bộ (ưu tiên trước DNS) | Dùng test domain nội bộ |\n| `/etc/resolv.conf` | Khai báo DNS nameserver hệ thống sử dụng | VD: `nameserver 8.8.8.8` |\n| `ufw` (Ubuntu) / `firewall-cmd` (RHEL) | Quản lý tường lửa host | `ufw allow 22/tcp`, `firewall-cmd --add-service=http --permanent` |\n\n### Troubleshooting nhanh khi không truy cập được Web Service\n1. Kiểm tra process có sống không: `systemctl status nginx`.\n2. Kiểm tra có đang listen đúng IP/port không (`0.0.0.0:80` hay chỉ `127.0.0.1:80`): `ss -tulpn | grep 80`.\n3. Kiểm tra local curl: `curl -I http://127.0.0.1:80`.\n4. Kiểm tra firewall trên host: `sudo ufw status` hoặc `sudo firewall-cmd --list-all`.\n5. Kiểm tra DNS / routing từ client: `dig`, `ip route`, `traceroute`.",
   "walkthroughMd": "## Walkthrough: Đưa một HTTP service nhỏ lên systemd, theo dõi bằng journalctl và kiểm tra mạng\n\n### Bước 1: Tạo script HTTP server đơn giản bằng Python 3\n```bash\nsudo mkdir -p /opt/demo-web\nsudo tee /opt/demo-web/index.html > /dev/null <<'EOF'\n<h1>DevOps Study System - Systemd Demo</h1>\nEOF\n```\n\n### Bước 2: Tạo Systemd Unit file\n```bash\nsudo tee /etc/systemd/system/demo-web.service > /dev/null <<'EOF'\n[Unit]\nDescription=Simple Python HTTP Demo Service\nAfter=network.target\n\n[Service]\nType=simple\nWorkingDirectory=/opt/demo-web\nExecStart=/usr/bin/python3 -m http.server 8085 --bind 0.0.0.0\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=multi-user.target\nEOF\n```\n- `After=network.target`: chỉ khởi chạy sau khi stack mạng cơ bản sẵn sàng.\n- `Restart=always`: tự động khởi động lại sau 3 giây nếu tiến trình bị crash.\n\n### Bước 3: Nạp lại systemd, bật service và kiểm tra\n```bash\nsudo systemctl daemon-reload\nsudo systemctl enable --now demo-web.service\nsudo systemctl status demo-web.service --no-pager\n```\nOutput mong đợi:\n```\n● demo-web.service - Simple Python HTTP Demo Service\n     Loaded: loaded (/etc/systemd/system/demo-web.service; enabled)\n     Active: active (running)\n```\n\n### Bước 4: Kiểm tra socket mạng, curl và đọc log bằng journalctl\n```bash\nss -tulpn | grep 8085\ncurl -s http://127.0.0.1:8085/\nsudo journalctl -u demo-web.service -n 10 --no-pager\n```\nOutput mong đợi:\n- `ss` hiện `LISTEN ... 0.0.0.0:8085`.\n- `curl` trả về `<h1>DevOps Study System - Systemd Demo</h1>`.\n- `journalctl` ghi nhận request `\"GET / HTTP/1.1\" 200 -`.",
   "summaryMd": "## Tóm tắt Ngày 9\n- **Process:** `ps aux`, `top/htop` để quan sát; ưu tiên `kill -15` (SIGTERM) trước `kill -9` (SIGKILL); dùng `nice/renice` điều chỉnh độ ưu tiên CPU.\n- **Systemd:** Quản lý vòng đời service qua `systemctl` (`start`, `stop`, `reload`, `restart`, `enable --now`, `daemon-reload`) và truy vấn log tập trung qua `journalctl -u <service> -f`.\n- **Cron:** Cú pháp 5 trường `m h dom mon dow`; luôn dùng đường dẫn tuyệt đối và ghi log stdout/stderr.\n- **Networking:** Quy trình chẩn đoán từ trong ra ngoài: `systemctl status` → `ss -tulpn` → `curl localhost` → `ufw/firewall-cmd` → `ip route` / `dig`.",
   "nextDayNoteMd": "Ngày mai (Ngày 10) chúng ta sẽ tổng kết Module 2 bằng **Bash Shell Scripting**, quản lý biến môi trường, bảo mật **SSH** (key-based auth) và làm **Module 2 Mini-Project** tự động hóa triển khai dịch vụ web.",
@@ -41,7 +41,7 @@
       "alternativeMd": "Dùng `top -o %MEM -b -n 1 | head -n 12` trong script không tương tác.",
       "extensionMd": "Làm tương tự để tìm top 5 tiến trình tốn CPU (`-%cpu`).",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `ps` với tùy chọn xem toàn bộ process.",
         "Sắp xếp giảm dần theo `%mem`.",
@@ -62,7 +62,7 @@
       "alternativeMd": "Dùng `kill %1` trực tiếp khi job đang ở background.",
       "extensionMd": "Thử chạy `sleep 120` ở foreground, nhấn `Ctrl+Z` để suspend (`Stopped`), rồi dùng `bg %1` để nó chạy tiếp ở nền.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Chạy `sleep 120` với `&`.",
         "Dùng `jobs` để thấy `[1]+ Running`.",
@@ -83,7 +83,7 @@
       "alternativeMd": "Dùng `getent ahosts example.com` hoặc `nslookup example.com` nếu máy chưa cài `dig` (`dnsutils`/`bind-utils`).",
       "extensionMd": "Thử thêm `ss -s` để xem thống kê tổng số socket đang mở.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `ss` thay cho `netstat` cũ.",
         "Dùng `dig` hoặc `nslookup`."
@@ -103,7 +103,7 @@
       "alternativeMd": "Nhấn `r` trong `htop` hoặc `top` để renice tương tác.",
       "extensionMd": "Thử dùng `sudo renice -n -5 -p <PID>` để kiểm chứng chỉ `root` mới giảm được niceness.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Chạy `nice -n 15` ở nền và lưu PID (`$!`).",
         "Đổi sang `19` bằng `renice`.",
@@ -146,7 +146,7 @@
       "alternativeMd": "Dùng systemd `OnCalendar=*-*-* 02:30:00` trong file `.timer` thay cho cron.",
       "extensionMd": "Thêm kiểm tra dung lượng đĩa trống (`df -P /var/backups`) trước khi nén.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Script có `#!/bin/bash`, quyền thực thi `+x`.",
         "Dùng `tar -czf` với đường dẫn tuyệt đối.",
@@ -210,7 +210,7 @@
       "alternativeMd": "Dùng `systemd-analyze verify /etc/systemd/system/custom-web.service` để phát hiện lỗi cú pháp trước khi start.",
       "extensionMd": "Kiểm tra thêm trường hợp cổng `8080` đã bị process khác chiếm bằng `ss -tulpn | grep 8080`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Xác định lỗi cú pháp trong `ExecStart`.",
         "Nêu bước cần làm sau khi sửa file unit."
@@ -230,7 +230,7 @@
       "alternativeMd": "Khai báo `PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` ngay trên đầu file crontab.",
       "extensionMd": "Tạm chỉnh lịch thành `* * * * *` trong 1 phút để test nhanh rồi đổi lại `0 3 * * *`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Nêu ít nhất 3 nguyên nhân (PATH, stderr, quyền ghi `/var/log` hoặc quyền `+x`).",
         "Viết lại dòng crontab khắc phục hoàn toàn."
@@ -250,7 +250,7 @@
       "alternativeMd": "Nếu dùng UFW/Firewalld trên server, kiểm tra thêm `sudo ufw status` khi client từ ngoài không vào được port 80 (Connection Refused/Timeout).",
       "extensionMd": "Viết checklist kiểm tra nhanh (5 lệnh) lưu vào runbook cho team trực on-call.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Kiểm tra CPU/RAM/Disk trước khi kết luận.",
         "Kiểm tra trạng thái cả Nginx và backend port 3000.",
@@ -272,7 +272,7 @@
       "alternativeMd": "Dùng `systemd` timer (`OnUnitActiveSec=60s`) thay thế hoàn toàn cho `cron`.",
       "extensionMd": "Mở thêm port `8090/tcp` trên `ufw` nếu muốn truy cập từ máy ngoài và xem thử trên trình duyệt.",
       "isSupplement": true,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Thư mục `/var/www/mini-status` tồn tại.",
         "Cron job tạo/cập nhật `/var/www/mini-status/index.html` sạch sẽ.",
@@ -281,6 +281,45 @@
       ],
       "verifyMd": "`systemctl is-active mini-status` trả về `active`; `curl -s http://127.0.0.1:8090/` trả về HTML chứa `Server Status Report`, cổng `8090` xuất hiện trong mục `Listening TCP Ports`.",
       "pitfallsMd": "Không chạy thử `update-mini-status.sh` lần đầu trước khi đợi cron khiến `index.html` chưa tồn tại ở phút đầu tiên."
+    },
+    {
+      "orderIndex": 13,
+      "level": "basic",
+      "title": "Kiểm tra cấu hình kết nối mạng, DNS và bảng định tuyến trên Linux",
+      "promptMd": "Viết chuỗi lệnh hiện đại (dùng bộ `iproute2` thay thế `ifconfig`/`netstat` cũ) để: (1) xem địa chỉ IP các card mạng, (2) xem bảng định tuyến (default gateway), (3) xem file cấu hình DNS resolver đang dùng.",
+      "criteria": [
+        "Dùng `ip -br addr` (hoặc `ip a`), `ip route`, và `cat /etc/resolv.conf`."
+      ],
+      "hint1": "Cờ `-br` (`--brief`) giúp `ip addr` hiển thị gọn một dòng mỗi interface.",
+      "hint2": "File cấu hình DNS chuẩn trên Linux là `/etc/resolv.conf`.",
+      "solutionMd": "```bash\nip -br addr || cat /proc/net/fib_trie | head -n 10\nip route || true\ncat /etc/resolv.conf\ncat /etc/hosts\n```",
+      "explanationMd": "Bộ lệnh `ip` (`iproute2`) và `ss` là chuẩn mới trên mọi distro Linux hiện đại vì nhanh hơn và hiển thị nhiều thông tin hơn `ifconfig`/`netstat`.",
+      "verifyMd": "Chạy `cat /etc/resolv.conf` và `cat /etc/hosts` trên Ubuntu container.",
+      "pitfallsMd": "Sửa trực tiếp `/etc/resolv.conf` khi hệ thống đang dùng `systemd-resolved` hoặc Docker DNS sẽ bị ghi đè lại.",
+      "alternativeMd": "Dùng `resolvectl status` trên máy chủ có `systemd-resolved`.",
+      "extensionMd": "Dùng `getent hosts localhost` để kiểm tra cơ chế phân giải tên theo thứ tự `/etc/nsswitch.conf`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "medium",
+      "title": "Gửi tín hiệu (`kill -15` vs `kill -9` vs `kill -1`) an toàn cho tiến trình",
+      "promptMd": "Tạo một tiến trình chạy nền `sleep 300 &`, kiểm tra PID của nó, gửi tín hiệu `SIGTERM` (`-15`) để tắt lịch sự và giải thích khác biệt giữa `SIGTERM (15)`, `SIGKILL (9)` và `SIGHUP (1)`.",
+      "criteria": [
+        "Khởi chạy background process, lấy PID qua `$!` hoặc `pgrep`.",
+        "Phân biệt đúng: `15` cho phép app dọn dẹp (graceful shutdown), `9` cưỡng bức tắt ngay, `1` yêu cầu reload config."
+      ],
+      "hint1": "Trong Bash, `$!` lưu PID của tiến trình nền vừa tạo gần nhất.",
+      "hint2": "Dùng `kill -l` để xem bảng mã tín hiệu.",
+      "solutionMd": "```bash\nsleep 300 &\nPID=$!\necho \"Started PID=$PID\"\nps -p \"$PID\" -o pid,ppid,stat,cmd\nkill -15 \"$PID\"\nwait \"$PID\" 2>/dev/null || true\necho \"Terminated gracefully\"\n```\n- **`SIGTERM (15)`**: Tín hiệu mặc định của `kill`; tiến trình có thể bắt tín hiệu để đóng DB connection, ghi file đệm rồi mới thoát.\n- **`SIGKILL (9)`**: Kernel chấm dứt tiến trình ngay lập tức, không thể chặn — chỉ dùng làm phương án cuối cùng.\n- **`SIGHUP (1)`**: Nhiều daemon (Nginx, rsyslog) dùng để reload file cấu hình mà không tắt tiến trình.",
+      "explanationMd": "Hiểu `SIGTERM` vs `SIGKILL` giải thích trực tiếp cơ chế `docker stop` và Kubernetes Pod termination (`terminationGracePeriodSeconds`).",
+      "verifyMd": "Chạy đoạn script trên Ubuntu container, `ps -p` hiện tiến trình đang chạy và sau `kill -15` tiến trình kết thúc sạch.",
+      "pitfallsMd": "Lạm dụng `kill -9` cho Database (PostgreSQL/MySQL) có thể gây kẹt recovery hoặc hỏng dữ liệu chưa flush.",
+      "alternativeMd": "Dùng `pkill -SIGTERM -f <pattern>` để gửi tín hiệu theo tên lệnh.",
+      "extensionMd": "Viết `trap 'echo Caught SIGTERM; exit 0' SIGTERM` trong Bash script để xử lý graceful shutdown.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -550,6 +589,64 @@
       "explanationMd": "Trong `top`, nhấn `M` (viết hoa) sắp xếp theo `%MEM`, nhấn `P` sắp xếp theo `%CPU`, nhấn `k` để kill PID.",
       "type": "fill",
       "level": "remember"
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Lệnh `kill -15 <PID>` (`SIGTERM`) khác `kill -9 <PID>` (`SIGKILL`) ở điểm nào?",
+      "payload": {
+        "options": [
+          "`SIGTERM (15)` cho phép tiến trình bắt tín hiệu để dọn dẹp tài nguyên và thoát an toàn; `SIGKILL (9)` chấm dứt cưỡng bức ngay lập tức",
+          "`SIGTERM (15)` chỉ tạm dừng tiến trình, không tắt hẳn",
+          "`SIGKILL (9)` chỉ dùng được cho user thường",
+          "Không có sự khác biệt"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Luôn ưu tiên `SIGTERM` trước để tránh mất dữ liệu hoặc hỏng transaction."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong `crontab`, biểu thức thời gian `30 2 * * 1-5` có nghĩa là chạy lệnh vào lúc nào?",
+      "payload": {
+        "options": [
+          "02:30 sáng mỗi ngày từ thứ Hai đến thứ Sáu",
+          "Mỗi 30 phút vào thứ Hai và thứ Sáu",
+          "02:30 chiều ngày 1 đến ngày 5 hàng tháng",
+          "30 giây một lần"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "5 trường cron: `phút (30) giờ (2) ngày (*) tháng (*) thứ (1-5 = Mon-Fri)`."
+    },
+    {
+      "orderIndex": 19,
+      "type": "truefalse",
+      "level": "apply",
+      "questionMd": "Sau khi chỉnh sửa một file systemd unit trong `/etc/systemd/system/myapp.service`, bạn phải chạy `systemctl daemon-reload` trước khi `systemctl restart myapp`.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. `systemd` cache nội dung unit file trên RAM nên cần `daemon-reload` để nạp cấu hình mới."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Lệnh hiện đại nào kiểm tra tất cả cổng TCP/UDP đang lắng nghe (listening) kèm tên tiến trình?",
+      "payload": {
+        "options": [
+          "ss -tulpn",
+          "df -hT",
+          "lsblk -f",
+          "free -m"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`ss -tulpn` (`-t` TCP, `-u` UDP, `-l` listening, `-p` process, `-n` numeric port) thay thế `netstat -tulpn`."
     }
   ],
   "flashcards": [
@@ -594,14 +691,28 @@
   ],
   "resources": [
     {
-      "title": "Lesson 2: Linux - Managing Services, Cron, Processes & Networking",
-      "sourcePath": "Lesson 2/Linux",
-      "resourceType": "doc"
+      "title": "Linux Basics Study Guide (Ch 6 & Ch 9)",
+      "sourcePath": "Lesson 5. Ansible/Linux-Basics-Course-Study-Guide-1-1.pdf",
+      "resourceType": "guide",
+      "note": "Networking, systemd, Process, Cron"
     },
     {
-      "title": "Linux Complete Guide & Command Reference",
-      "sourcePath": "Lesson 2/Linux",
-      "resourceType": "doc"
+      "title": "Transferring Files & SCP/SFTP",
+      "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/04_cp_remove/Transferring-and-Copying-Files.pdf",
+      "resourceType": "slides",
+      "note": "scp, sftp, rsync"
+    },
+    {
+      "title": "Linux Commands Lab 10 & 11",
+      "sourcePath": "Lesson 4. Vagrant/LinuxCommands/10. linux commands.txt",
+      "resourceType": "lab",
+      "note": "systemctl, ps, kill, xargs"
+    },
+    {
+      "title": "Linux Command Reference",
+      "sourcePath": "Lesson 3. Linux Server Administration/Linux Command.pdf",
+      "resourceType": "cheatsheet",
+      "note": "Process & Network"
     }
   ]
 }

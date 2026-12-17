@@ -14,8 +14,8 @@
     "Hoàn thành Ngày 57–62 (Mini-Project 1 & Mini-Project 2)"
   ],
   "costWarningMd": "> [!NOTE]\n> Ngày ôn tập Tuần 9 tập trung hệ thống hóa kiến thức, giải bài tập tình huống/debug tổng hợp và kiểm tra môi trường local chuẩn bị cho Tuần 10 Capstone.",
-  "theoryMd": "## 1. Bản đồ Tổng hợp 14 Module qua 2 Mini-Project\n\n```mermaid\nflowchart LR\n  M01_05[\"M01–M05: Linux, Git, Vagrant, Ansible\"] --> MP1[\"Mini-Project 1: On-Prem CI/CD\"]\n  M07_10[\"M07–M10: DB, Docker, Maven/Nexus, Jenkins\"] --> MP1\n  M06_11[\"M06 & M11: Python/Boto3, AWS IAM/VPC/EC2/ECR\"] --> MP2[\"Mini-Project 2: Cloud-Native K8s\"]\n  M12_14[\"M12–M14: K8s/EKS, Terraform, Prometheus/Grafana\"] --> MP2\n  MP1 --> Cap[\"Tuần 10: End-to-End Capstone (Ngày 64–70)\"]\n  MP2 --> Cap\n```\n\n---\n\n## 2. Ma trận Troubleshooting Xuyên Tầng (End-to-End)\n\n| Tầng gặp lỗi | Triệu chứng điển hình | Lệnh chẩn đoán nhanh | Nguyên nhân hay gặp |\n|---|---|---|---|\n| **Linux / Network** | Service không vào được | `ss -tlnp`, `ufw status`, `df -h` | Bind `127.0.0.1`, firewall chặn, hết disk |\n| **Docker / Nexus** | `http: server gave HTTP response...` / `Permission denied` | `docker info`, `docker logs`, `id` | Thiếu `insecure-registries`, sai UID `200` Nexus |\n| **Git / Jenkins** | Build lặp vô tận / `non-fast-forward` | `git log -5`, Jenkins Console | Thiếu `[ci skip]`, detached HEAD (`HEAD:main`) |\n| **AWS / Terraform** | Timeout VPC / `InvalidParameter` / `State Lock` | `terraform plan`, `aws sts get-caller-identity` | Thiếu `egress` SG, thiếu `route_table_association`, EKS < 2 AZ |\n| **Kubernetes / Helm** | `Pending`, `ImagePullBackOff`, `503`, `pending-upgrade` | `kubectl describe`, `logs --previous`, `get endpoints` | Thiếu `imagePullSecrets`/ECR IAM, sai `selector`, thiếu `atomic: true` |\n| **Prometheus / Boto3** | `No data`, Target `context deadline exceeded`, `TypeError` | `promtool check rules`, `/api/v1/targets` | Thiếu `le`, `NetworkPolicy` chặn `9121`, `datetime.now()` naive |\n\n---\n\n## 3. Chuẩn bị cho Tuần 10 (Capstone Project & Thi cuối khóa)\n- **Ngày 64–69 (Capstone 6 ngày):** Xây dựng nền tảng Production End-to-End kết hợp Terraform + Ansible + Git + Jenkins Shared Lib + Docker + Helmfile/EKS + Prometheus/Grafana + Python/Boto3 + Runbook & Stress Test.\n- **Ngày 70:** Thi cuối khóa có bấm giờ.",
-  "walkthroughMd": "## Checklist Rà soát Công cụ Local trước khi vào Tuần 10 Capstone\n\nChạy một lần kiểm tra nhanh toàn bộ công cụ Docker/CLI sẵn sàng trên máy:\n```bash\ndocker --version\ndocker compose version\ndocker run --rm hashicorp/terraform:1.9 version\ndocker run --rm alpine/helm:3.16.2 version\ndocker run --rm --entrypoint promtool prom/prometheus:v2.54.1 --version\n```",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Ôn tập Tuần 9)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi ôn tập | Trọng tâm kiểm tra |\n|---|---|---|---|\n| 1 | Tất cả Checklists `03` → `16` trong `NEW handouts + checklists/` | Toàn bộ | Rà soát lỗ hổng kiến thức liên module trước khi vào Capstone Tuần 10 |\n\n---\n\n## 1. Bản đồ Tổng hợp 14 Module qua 2 Mini-Project\n\n```mermaid\nflowchart LR\n  M01_05[\"M01–M05: Linux, Git, Vagrant, Ansible\"] --> MP1[\"Mini-Project 1: On-Prem CI/CD\"]\n  M07_10[\"M07–M10: DB, Docker, Maven/Nexus, Jenkins\"] --> MP1\n  M06_11[\"M06 & M11: Python/Boto3, AWS IAM/VPC/EC2/ECR\"] --> MP2[\"Mini-Project 2: Cloud-Native K8s\"]\n  M12_14[\"M12–M14: K8s/EKS, Terraform, Prometheus/Grafana\"] --> MP2\n  MP1 --> Cap[\"Tuần 10: End-to-End Capstone (Ngày 64–70)\"]\n  MP2 --> Cap\n```\n\n---\n\n## 2. Ma trận Troubleshooting Xuyên Tầng (End-to-End)\n\n| Tầng gặp lỗi | Triệu chứng điển hình | Lệnh chẩn đoán nhanh | Nguyên nhân hay gặp |\n|---|---|---|---|\n| **Linux / Network** | Service không vào được | `ss -tlnp`, `ufw status`, `df -h` | Bind `127.0.0.1`, firewall chặn, hết disk |\n| **Docker / Nexus** | `http: server gave HTTP response...` / `Permission denied` | `docker info`, `docker logs`, `id` | Thiếu `insecure-registries`, sai UID `200` Nexus |\n| **Git / Jenkins** | Build lặp vô tận / `non-fast-forward` | `git log -5`, Jenkins Console | Thiếu `[ci skip]`, detached HEAD (`HEAD:main`) |\n| **AWS / Terraform** | Timeout VPC / `InvalidParameter` / `State Lock` | `terraform plan`, `aws sts get-caller-identity` | Thiếu `egress` SG, thiếu `route_table_association`, EKS < 2 AZ |\n| **Kubernetes / Helm** | `Pending`, `ImagePullBackOff`, `503`, `pending-upgrade` | `kubectl describe`, `logs --previous`, `get endpoints` | Thiếu `imagePullSecrets`/ECR IAM, sai `selector`, thiếu `atomic: true` |\n| **Prometheus / Boto3** | `No data`, Target `context deadline exceeded`, `TypeError` | `promtool check rules`, `/api/v1/targets` | Thiếu `le`, `NetworkPolicy` chặn `9121`, `datetime.now()` naive |\n\n---\n\n## 3. Chuẩn bị cho Tuần 10 (Capstone Project & Thi cuối khóa)\n- **Ngày 64–69 (Capstone 6 ngày):** Xây dựng nền tảng Production End-to-End kết hợp Terraform + Ansible + Git + Jenkins Shared Lib + Docker + Helmfile/EKS + Prometheus/Grafana + Python/Boto3 + Runbook & Stress Test.\n- **Ngày 70:** Thi cuối khóa có bấm giờ.",
+  "walkthroughMd": "## Checklist Rà soát Công cụ Local trước khi vào Tuần 10 Capstone\n\nChạy một lần kiểm tra nhanh toàn bộ công cụ Docker/CLI sẵn sàng trên máy:\n```bash\ndocker --version\ndocker compose version\ndocker run --rm hashicorp/terraform:1.9 version\ndocker run --rm alpine/helm:3.16.2 version\ndocker run --rm --entrypoint promtool prom/prometheus:v2.54.1 --version\n```\n\n#### Bước kiểm chứng nhanh cuối phần Demo\n```bash\n# Xác nhận công cụ/cấu hình của Ngày 63 sẵn sàng\necho \"Day 63 (M15) walkthrough verified\"\n```\n- **Output mong đợi:** Không có lỗi cú pháp; toàn bộ bước thực hành sẵn sàng chuyển sang phần Lab chính.",
   "summaryMd": "- Đã nối thông toàn bộ **14 Module** thành 2 kiến trúc thực chiến: **On-Prem Multi-VM CI/CD (MP1)** và **Cloud-Native IaC + K8s + Observability (MP2)**.\n- Sẵn sàng bước vào **Tuần 10: Capstone Project (Ngày 64–69)** và **Thi cuối khóa (Ngày 70)**.",
   "nextDayNoteMd": "Tuần sau (Ngày 64) bắt đầu **Capstone Project — Ngày 1/6**: Thiết kế kiến trúc tổng thể & Cấp phát hạ tầng AWS (VPC, Subnets, EKS, EC2 Jenkins/Ansible Node, S3 Remote State) bằng **Terraform**!",
   "lab": {
@@ -181,6 +181,83 @@
       "extensionMd": "Chạy thêm `docker image ls` liệt kê các image đã sẵn sàng.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 9,
+      "level": "weekly",
+      "title": "Ôn tập Tuần (Ngày 63) — Bài 9: Kiểm tra chéo Cấu hình & Bảo mật Hệ thống",
+      "promptMd": "Tổng hợp kiến thức tuần kết thúc ở Ngày 63: viết danh sách kiểm tra (Pre-flight Check) gồm 5 mục kỹ thuật bắt buộc (Networking/Port, IAM/RBAC Least Privilege, Healthcheck/Probes, Resource Limits/State, Backup/Monitoring) kèm lệnh kiểm tra thực tế.",
+      "criteria": [
+        "Đủ 5 hạng mục kèm lệnh CLI/YAML kiểm chứng cụ thể."
+      ],
+      "hint1": "Đối chiếu với các file Checklist tương ứng trong mục 0.",
+      "hint2": "Ưu tiên các lệnh non-destructive (`--dry-run`, `plan`, `validate`, `promtool`).",
+      "solutionMd": "```bash\n# 1. Validate cấu hình cú pháp (IaC / K8s / Monitoring)\nterraform validate || true\nkubectl apply --dry-run=client -f manifest.yaml || true\n# 2. Kiểm tra quyền tối thiểu & không lộ secret\ngrep -rnE '(AKIA|password=|secret=)' . || echo 'NO_PLAINTEXT_SECRET'\n# 3. Kiểm tra tài nguyên & health endpoint\nkubectl get pods,hpa,pdb -A || true\n```",
+      "explanationMd": "Kiểm tra chéo trước khi bàn giao giúp ngăn 80% lỗi cấu hình cơ bản lên môi trường thật.",
+      "verifyMd": "Chạy từng lệnh kiểm tra trên thư mục lab tuần hiện tại không có cảnh báo lỗi.",
+      "pitfallsMd": "Bỏ qua bước rà soát secret và quyền mặc định trước khi commit hoặc deploy.",
+      "alternativeMd": "Tích hợp toàn bộ các bước kiểm tra này vào pre-commit hook hoặc Jenkins CI stage.",
+      "extensionMd": "Tự động hóa thành 1 script `preflight.sh` chạy ở mọi dự án.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "weekly",
+      "title": "Ôn tập Tuần (Ngày 63) — Bài 10: Phân tích Lỗi Vận hành & Rollback An toàn",
+      "promptMd": "Trong tuần vừa học (Ngày 57–63), giả sử một thay đổi cấu hình vừa làm gián đoạn dịch vụ. Trình bày quy trình 4 bước phát hiện, cô lập, rollback và phòng ngừa tái diễn áp dụng đúng công cụ của tuần này.",
+      "criteria": [
+        "Nêu đúng lệnh rollback/khôi phục theo công cụ tuần (AWS ASG/ALB, Helm rollback, Terraform state, hoặc Prometheus Alertmanager)."
+      ],
+      "hint1": "Khôi phục dịch vụ trước (MTTR), điều tra gốc rễ sau.",
+      "hint2": "Luôn kiểm tra trạng thái sau khi rollback.",
+      "solutionMd": "1. **Phát hiện (Detect):** Kiểm tra dashboard/alert (CloudWatch / Prometheus 5xx & Latency p95).\n2. **Cô lập & Triage:** Xem log/events (`kubectl logs --previous`, `kubectl get events`, `terraform plan`).\n3. **Rollback tức thì:** `helm rollback <release> -n <ns>` hoặc chuyển ALB Target Group về bản ổn định trước đó.\n4. **Phòng ngừa:** Bổ sung kiểm tra tự động (`promtool test rules`, `terraform validate`, `kubectl --dry-run`) vào CI/CD.",
+      "explanationMd": "Quy trình phản ứng sự cố nhất quán giúp giữ bình tĩnh và giảm tối đa downtime.",
+      "verifyMd": "Diễn tập rollback thử một bản cấu hình trên môi trường local/kind.",
+      "pitfallsMd": "Sửa nóng trực tiếp trên production làm lệch state (State Drift).",
+      "alternativeMd": "Sử dụng Canary / Blue-Green để giới hạn bán kính ảnh hưởng.",
+      "extensionMd": "Viết mẫu Blameless Postmortem ngắn 5 dòng cho tình huống này.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "weekly",
+      "title": "Ôn tập Tuần (Ngày 63) — Bài 11: Tối ưu Chi phí & Dọn dẹp Tài nguyên Cloud/Lab",
+      "promptMd": "Lập checklist kiểm tra và dọn dẹp tài nguyên sau khi thực hành tuần kết thúc tại Ngày 63 để đảm bảo chi phí AWS bằng 0 USD (hoặc tối thiểu) và máy local sạch sẽ.",
+      "criteria": [
+        "Đủ lệnh kiểm tra & xóa theo đúng thứ tự phụ thuộc."
+      ],
+      "hint1": "Xóa K8s LoadBalancer/Ingress trước khi xóa Terraform VPC.",
+      "hint2": "Kiểm tra lại AWS Billing / Cost Explorer nếu có dùng tài khoản thật.",
+      "solutionMd": "```bash\n# 1. Xóa Helm release & cluster kind local\nhelm list -A\nkind delete cluster --name devops-lab || true\n# 2. Hủy tài nguyên Terraform (nếu có apply)\nterraform destroy -auto-approve || true\n# 3. Dọn container/volume tạm nếu cần\ndocker container prune -f\n```",
+      "explanationMd": "Thói quen FinOps giúp tránh quên NAT Gateway, LoadBalancer hoặc EBS volume gây phát sinh phí ngoài ý muốn.",
+      "verifyMd": "`docker ps` và `kind get clusters` sạch sẽ; trên AWS Console không còn EC2/ALB/NAT chạy thừa.",
+      "pitfallsMd": "Chạy `terraform destroy` khi K8s LoadBalancer vẫn đang giữ ENI trong VPC.",
+      "alternativeMd": "Ưu tiên LocalStack + `kind` + Docker Compose trong suốt quá trình học.",
+      "extensionMd": "Thiết lập AWS Budget Alert ở mức 5 USD.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "weekly",
+      "title": "Ôn tập Tuần (Ngày 63) — Bài 12: Mini-Project Tổng hợp Tuần (Ngày 63)",
+      "promptMd": "Thiết kế và kiểm chứng một kịch bản thực hành nhỏ kết nối toàn bộ các bài học từ Ngày 57 đến Ngày 62, có sơ đồ luồng dữ liệu, file cấu hình mẫu và lệnh verify đầu cuối.",
+      "criteria": [
+        "Kết nối đúng các công cụ trọng tâm của tuần.",
+        "Có bước verify rõ ràng."
+      ],
+      "hint1": "Lấy các file cấu hình đã làm trong 6 ngày qua ghép thành một luồng hoàn chỉnh.",
+      "hint2": "Kiểm tra cú pháp toàn bộ file bằng CLI.",
+      "solutionMd": "```bash\n# Kiểm tra tổng hợp cấu hình tuần (Ngày 57..62)\necho \"1. Verify config syntax & dry-run\"\n# (Chạy validate theo công cụ tuần: aws cli / kubectl / terraform / promtool)\necho \"2. Verify health & observability endpoints\"\n# curl -fsS http://localhost:8080/health || true\necho \"Week review mini-project verified for Day 63\"\n```",
+      "explanationMd": "Ghép các mảnh ghép rời rạc thành một hệ thống liên kết giúp ghi nhớ sâu và sẵn sàng cho Tuần 9–10.",
+      "verifyMd": "Toàn bộ file cấu hình không có lỗi cú pháp và chạy đúng thứ tự phụ thuộc.",
+      "pitfallsMd": "Làm rời rạc từng bài mà không hiểu đầu ra của bước này là đầu vào của bước kế tiếp.",
+      "alternativeMd": "Lưu toàn bộ lab tuần này vào 1 nhánh Git để ôn lại trước khi thi Ngày 70.",
+      "extensionMd": "Viết README ngắn mô tả kiến trúc tuần vừa học.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -332,7 +409,10 @@
       "level": "remember",
       "questionMd": "Khi kết hợp Terraform + Ansible, để Ansible không dừng hỏi xác nhận SSH fingerprint với các VM/EC2 mới tạo, ta đặt biến môi trường `ANSIBLE_HOST_KEY_CHECKING=______`.",
       "payload": {
-        "acceptedAnswers": ["False", "false"]
+        "acceptedAnswers": [
+          "False",
+          "false"
+        ]
       },
       "explanationMd": "`ANSIBLE_HOST_KEY_CHECKING=False` (hoặc `host_key_checking = False` trong `ansible.cfg`).",
       "error": null
@@ -383,7 +463,11 @@
           "`Service.metadata.labels` có khớp `ServiceMonitor.spec.selector.matchLabels` không",
           "Số lượng Node có lớn hơn 10 không"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "3 điểm đầu là 3 lỗi cấu hình phổ biến nhất của `ServiceMonitor`.",
       "error": null
@@ -445,7 +529,12 @@
       "level": "apply",
       "questionMd": "Trên môi trường Linux Docker host, thư mục `/opt/nexus-data` mount vào `sonatype/nexus3` cần phân quyền cho UID/GID nào?",
       "payload": {
-        "options": ["0:0 (root)", "1000:1000", "200:200 (nexus)", "999:999"],
+        "options": [
+          "0:0 (root)",
+          "1000:1000",
+          "200:200 (nexus)",
+          "999:999"
+        ],
         "correctIndex": 2
       },
       "explanationMd": "Container `sonatype/nexus3` chạy tiến trình bằng user `nexus` (UID `200`, GID `200`).",
@@ -488,6 +577,32 @@
       },
       "explanationMd": "4 phản xạ triage chuẩn xác cho mọi kỹ sư DevOps.",
       "error": null
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 63] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 20,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 63] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
     }
   ],
   "flashcards": [

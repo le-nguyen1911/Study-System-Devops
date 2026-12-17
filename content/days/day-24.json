@@ -15,7 +15,7 @@
     "Hoàn thành Ngày 22-23: Python OOP/Error Handling, `requests`, `boto3` basics và `venv`."
   ],
   "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí AWS:** Khi chạy thật các script `create_snapshot` và `create_volume` trên tài khoản AWS, EBS Snapshot và EBS Volume tính phí theo GB/tháng (Free Tier có 30GB EBS + 1GB Snapshot hạn mức). Hãy test trên **LocalStack** trước hoặc dọn sạch (`delete_volume`, `delete_snapshot`) ngay sau khi thực hành!",
-  "theoryMd": "## 1. Boto3 EC2 Health Checks & Tagging (`14 - Automation`)\n- `describe_instances()` chỉ cho biết trạng thái VM (`running`, `stopped`), chưa chắc hệ điều hành bên trong đã boot xong. Để biết **System Status Check** và **Instance Status Check** (2/2 checks passed), ta dùng `describe_instance_status(IncludeAllInstances=True)`.\n- Kết hợp thư viện **`schedule`** (`pip install schedule`) để chạy hàm kiểm tra mỗi 5 phút trong một vòng lặp nền.\n\n---\n\n## 2. EBS Snapshot Backup, Cleanup & Restore\nQuy trình bảo vệ dữ liệu Volume trên AWS EC2 bằng `boto3`:\n\n```mermaid\nflowchart LR\n    V[\"EC2 Volumes (Tag: env=prod)\"] -->|\"create_snapshot\"| S[\"EBS Snapshots\"]\n    S -->|\"Sắp xếp theo StartTime,\\ngiữ 2 bản mới nhất\"| C[\"delete_snapshot (Bản cũ)\"]\n    S -->|\"Khi sự cố: create_volume\\n(cùng AZ với EC2)\"| NV[\"New Volume\"]\n    NV -->|\"attach_volume\"| EC2[\"EC2 Instance\"]\n```\n\n- **Backup:** Lọc `describe_volumes(Filters=[{'Name': 'tag:env', 'Values': ['prod']}])` → gọi `create_snapshot(VolumeId=...)`.\n- **Cleanup:** Gọi `describe_snapshots(OwnerIds=['self'])`, sắp xếp theo `StartTime` giảm dần (`sorted(..., key=itemgetter('StartTime'), reverse=True)`), bỏ qua 2 bản đầu và xóa các bản cũ (`delete_snapshot`).\n- **Restore:** Chọn snapshot mới nhất → `create_volume(SnapshotId=..., AvailabilityZone=...)` (bắt buộc **cùng Availability Zone** với EC2 đích!) → chờ volume `available` bằng waiter → `attach_volume`.\n\n---\n\n## 3. Website Monitoring, Email (`smtplib`) & Auto-Heal qua SSH (`paramiko`)\n1. **Kiểm tra HTTP:** Gửi `requests.get(url, timeout=5)`. Nếu `status_code != 200` hoặc có `ConnectionError`: kích hoạt cảnh báo + tự phục hồi.\n2. **Gửi Email cảnh báo (`smtplib`):** Dùng `smtplib.SMTP(host, port)` với `smtp.starttls()` và `smtp.login(user, app_password)` (đọc từ `os.environ`, không hardcode).\n3. **Tự động khởi động lại qua SSH (`paramiko`):**\n```python\nimport paramiko\n\nssh = paramiko.SSHClient()\nssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())\nssh.connect(hostname=host, username=\"ubuntu\", key_filename=key_path, timeout=10)\nstdin, stdout, stderr = ssh.exec_command(\"docker restart my-app\")\nprint(stdout.read().decode())\nssh.close()\n```",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/14 - Automation Handout.pdf` | Phần 2 (AWS SDK - Boto3) | `boto3.client` vs `boto3.resource`, xử lý `ClientError`, Paginator, EC2/S3 automation |\n| 2 | `NEW handouts + checklists/14 - Automation Checklist.pdf` | Toàn bộ | Checklist hoàn thành Module Python & Automation |\n\n---\n\n## 1. Boto3 EC2 Health Checks & Tagging (`14 - Automation`)\n- `describe_instances()` chỉ cho biết trạng thái VM (`running`, `stopped`), chưa chắc hệ điều hành bên trong đã boot xong. Để biết **System Status Check** và **Instance Status Check** (2/2 checks passed), ta dùng `describe_instance_status(IncludeAllInstances=True)`.\n- Kết hợp thư viện **`schedule`** (`pip install schedule`) để chạy hàm kiểm tra mỗi 5 phút trong một vòng lặp nền.\n\n---\n\n## 2. EBS Snapshot Backup, Cleanup & Restore\nQuy trình bảo vệ dữ liệu Volume trên AWS EC2 bằng `boto3`:\n\n```mermaid\nflowchart LR\n    V[\"EC2 Volumes (Tag: env=prod)\"] -->|\"create_snapshot\"| S[\"EBS Snapshots\"]\n    S -->|\"Sắp xếp theo StartTime,\\ngiữ 2 bản mới nhất\"| C[\"delete_snapshot (Bản cũ)\"]\n    S -->|\"Khi sự cố: create_volume\\n(cùng AZ với EC2)\"| NV[\"New Volume\"]\n    NV -->|\"attach_volume\"| EC2[\"EC2 Instance\"]\n```\n\n- **Backup:** Lọc `describe_volumes(Filters=[{'Name': 'tag:env', 'Values': ['prod']}])` → gọi `create_snapshot(VolumeId=...)`.\n- **Cleanup:** Gọi `describe_snapshots(OwnerIds=['self'])`, sắp xếp theo `StartTime` giảm dần (`sorted(..., key=itemgetter('StartTime'), reverse=True)`), bỏ qua 2 bản đầu và xóa các bản cũ (`delete_snapshot`).\n- **Restore:** Chọn snapshot mới nhất → `create_volume(SnapshotId=..., AvailabilityZone=...)` (bắt buộc **cùng Availability Zone** với EC2 đích!) → chờ volume `available` bằng waiter → `attach_volume`.\n\n---\n\n## 3. Website Monitoring, Email (`smtplib`) & Auto-Heal qua SSH (`paramiko`)\n1. **Kiểm tra HTTP:** Gửi `requests.get(url, timeout=5)`. Nếu `status_code != 200` hoặc có `ConnectionError`: kích hoạt cảnh báo + tự phục hồi.\n2. **Gửi Email cảnh báo (`smtplib`):** Dùng `smtplib.SMTP(host, port)` với `smtp.starttls()` và `smtp.login(user, app_password)` (đọc từ `os.environ`, không hardcode).\n3. **Tự động khởi động lại qua SSH (`paramiko`):**\n```python\nimport paramiko\n\nssh = paramiko.SSHClient()\nssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())\nssh.connect(hostname=host, username=\"ubuntu\", key_filename=key_path, timeout=10)\nstdin, stdout, stderr = ssh.exec_command(\"docker restart my-app\")\nprint(stdout.read().decode())\nssh.close()\n```\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`ModuleNotFoundError` khi chạy script Python:** Kiểm tra bạn đã kích hoạt đúng `venv` chưa (`which python3`) và đã cài `pip install -r requirements.txt`.\n- **`botocore.exceptions.NoCredentialsError`:** Chưa cấu hình `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, `~/.aws/credentials`, IAM Role, hoặc quên `endpoint_url` khi chạy với LocalStack.\n- **`json.decoder.JSONDecodeError`:** Response trả về từ API không phải JSON (thường là trang HTML lỗi 502/404); luôn kiểm tra `resp.status_code` hoặc `resp.raise_for_status()` trước khi gọi `.json()`.",
   "walkthroughMd": "## Walkthrough: Script Boto3 Snapshot Rotation & Website Monitor với Paramiko\n\n### Bước 1: Viết hàm xoay vòng xóa Snapshot cũ (giữ lại 2 bản gần nhất)\n```python\nfrom operator import itemgetter\nimport boto3\n\ndef cleanup_old_snapshots(ec2_client, volume_id: str, keep: int = 2) -> list[str]:\n    snaps = ec2_client.describe_snapshots(\n        OwnerIds=[\"self\"],\n        Filters=[{\"Name\": \"volume-id\", \"Values\": [volume_id]}],\n    )[\"Snapshots\"]\n\n    sorted_snaps = sorted(snaps, key=itemgetter(\"StartTime\"), reverse=True)\n    deleted = []\n    for snap in sorted_snaps[keep:]:\n        ec2_client.delete_snapshot(SnapshotId=snap[\"SnapshotId\"])\n        deleted.append(snap[\"SnapshotId\"])\n    return deleted\n```\n\n### Bước 2: Viết hàm SSH Restart bằng `paramiko` khi Website lỗi\n```python\nimport os\nimport paramiko\n\ndef restart_remote_service(host: str, user: str, key_path: str, cmd: str) -> int:\n    client = paramiko.SSHClient()\n    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())\n    try:\n        client.connect(hostname=host, username=user, key_filename=key_path, timeout=10)\n        _, stdout, stderr = client.exec_command(cmd)\n        exit_code = stdout.channel.recv_exit_status()\n        print(stdout.read().decode(), stderr.read().decode())\n        return exit_code\n    finally:\n        client.close()\n```",
   "summaryMd": "## Tóm tắt Ngày 24\n- **Boto3 Operations:** Kiểm tra sức khỏe thực tế của EC2 (`describe_instance_status`), truy vấn cụm EKS (`list_clusters`/`describe_cluster`), và tự động hóa chu trình Backup → Cleanup → Restore cho EBS Volume.\n- **Website Monitoring & Auto-Heal:** Dùng `requests` phát hiện downtime, `smtplib` gửi cảnh báo email, và `paramiko` SSH vào server tự động restart dịch vụ/container.\n- **Kết thúc Module 6 (Python & Automation):** Bạn đã có đủ kỹ năng viết script tự động hóa hạ tầng và giám sát dịch vụ bằng Python.",
   "nextDayNoteMd": "Ngày mai (Ngày 25) chúng ta chuyển sang **Module 7: Databases Fundamentals for DevOps** — cách vận hành, cấu hình kết nối, replication, backup và tối ưu hiệu năng Database trong Dev/Test/Production.",
@@ -270,6 +270,46 @@
       ],
       "verifyMd": "`python3 -m devops_auto.cli monitor` và `python3 -m devops_auto.cli backup --dry-run` chạy sạch không lỗi.",
       "pitfallsMd": "Quên file `__init__.py` trong `devops_auto/` hoặc chạy sai đường dẫn import."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Sử dụng Boto3 Paginator khi liệt kê > 1000 object trên S3",
+      "promptMd": "`s3.list_objects_v2()` chỉ trả tối đa 1.000 object mỗi lần gọi. Viết hàm dùng `s3_client.get_paginator('list_objects_v2')` để đếm tổng số object và tổng dung lượng (bytes) của một bucket.",
+      "criteria": [
+        "Dùng `get_paginator('list_objects_v2')`.",
+        "Duyệt qua `page.get('Contents', [])`."
+      ],
+      "hint1": "`paginator.paginate(Bucket=bucket, Prefix=prefix)` tự động gửi `ContinuationToken`.",
+      "hint2": "Kiểm tra `page.get('Contents', [])` vì bucket rỗng không có key `Contents`.",
+      "solutionMd": "```python\ndef get_bucket_stats(s3_client, bucket: str, prefix: str = \"\") -> tuple[int, int]:\n    paginator = s3_client.get_paginator(\"list_objects_v2\")\n    count, total_bytes = 0, 0\n    for page in paginator.paginate(Bucket=bucket, Prefix=prefix):\n        for obj in page.get(\"Contents\", []):\n            count += 1\n            total_bytes += obj[\"Size\"]\n    return count, total_bytes\n```",
+      "explanationMd": "Dùng Paginator là bắt buộc trong automation AWS thực tế để không bỏ sót tài nguyên khi vượt ngưỡng 1.000 phần tử.",
+      "verifyMd": "Viết unit test mock `get_paginator` trả 2 page và xác nhận tổng `count` & `total_bytes`.",
+      "pitfallsMd": "Chỉ gọi `list_objects_v2` một lần làm mất dữ liệu từ object thứ 1.001 trở đi.",
+      "alternativeMd": "Với EC2, dùng `ec2_client.get_paginator('describe_instances')`.",
+      "extensionMd": "Đổi `total_bytes` sang GiB và ước tính chi phí S3 Standard (~0.023 USD/GB).",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi Boto3 `ClientError: AccessDenied` & kiểm tra caller identity bằng STS",
+      "promptMd": "Script Boto3 chạy trong CI báo `AccessDenied`. Trước khi sửa IAM Policy, bạn cần viết đoạn Python dùng `sts` (`get_caller_identity`) in ra `Account`, `Arn` hiện tại mà script đang dùng để xác định đúng IAM User/Role bị thiếu quyền.",
+      "criteria": [
+        "Dùng `boto3.client('sts').get_caller_identity()`.",
+        "In rõ `Account` và `Arn`."
+      ],
+      "hint1": "`aws sts get-caller-identity` cũng có API tương ứng trong `boto3`.",
+      "hint2": "API này luôn được phép gọi bởi mọi IAM identity hợp lệ.",
+      "solutionMd": "```python\nimport boto3\nfrom botocore.exceptions import ClientError\n\ndef whoami_aws():\n    try:\n        sts = boto3.client(\"sts\")\n        ident = sts.get_caller_identity()\n        print(f\"Account={ident['Account']} Arn={ident['Arn']}\")\n    except ClientError as exc:\n        print(f\"AWS auth error: {exc.response['Error']['Code']}\")\n```",
+      "explanationMd": "Rất nhiều lỗi `AccessDenied` xảy ra do CLI/script đang dùng nhầm profile (`AWS_PROFILE`) hoặc biến môi trường cũ.",
+      "verifyMd": "Kiểm tra mock `sts.get_caller_identity` bằng `unittest.mock`.",
+      "pitfallsMd": "Đoán mò IAM Role thay vì in `Arn` thực tế đang chạy.",
+      "alternativeMd": "Chạy `aws sts get-caller-identity` trên shell trước khi chạy script Python.",
+      "extensionMd": "Kết hợp `boto3.Session(profile_name=...)` để tách môi trường dev/prod.",
+      "isSupplement": false,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -523,6 +563,82 @@
       "explanationMd": "`smtp.starttls()` kích hoạt mã hóa TLS trên cổng submission `587`.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi danh sách object trong S3 bucket vượt quá 1.000 phần tử, vì sao chỉ gọi `s3.list_objects_v2()` một lần sẽ bị thiếu dữ liệu?",
+      "payload": {
+        "options": [
+          "Vì mỗi response của S3 API trả tối đa 1.000 object; phải dùng `get_paginator('list_objects_v2')` để duyệt hết các trang",
+          "Vì S3 chỉ lưu tối đa 1.000 file",
+          "Vì Boto3 tự động xóa file thứ 1.001",
+          "Vì thiếu quyền `s3:PutObject`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Paginator tự động xử lý `IsTruncated` và `NextContinuationToken`."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Lệnh/API nào trong Boto3 giúp kiểm tra nhanh script đang xác thực dưới tài khoản AWS và IAM Role/User ARN nào?",
+      "payload": {
+        "options": [
+          "boto3.client('sts').get_caller_identity()",
+          "boto3.client('iam').list_passwords()",
+          "boto3.client('s3').whoami()",
+          "boto3.client('ec2').get_user()"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`sts.get_caller_identity()` trả về `Account`, `UserId`, `Arn`."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "apply",
+      "questionMd": "Có thể dùng `endpoint_url='http://localhost:4566'` trong `boto3.client()` để test script Python AWS với LocalStack hoàn toàn miễn phí trên máy cá nhân.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. LocalStack giả lập các API AWS phổ biến ở cổng `4566`."
+    },
+    {
+      "orderIndex": 19,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trong Boto3, `ec2.describe_instances(Filters=[...])` thực hiện lọc dữ liệu ngay ở phía ____ (server-side hay client-side) để giảm băng thông và tốc độ.",
+      "payload": {
+        "acceptedAnswers": [
+          "server-side",
+          "server",
+          "AWS"
+        ]
+      },
+      "explanationMd": "`Filters` gửi lên AWS API lọc trước khi trả kết quả về."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "Các thực hành an toàn khi chạy script Boto3 trong sản xuất:",
+      "payload": {
+        "options": [
+          "Dùng IAM Role / Instance Profile / IRSA thay vì hardcode Access Key",
+          "Bắt `botocore.exceptions.ClientError` để xử lý mã lỗi cụ thể",
+          "Thêm chế độ `--dry-run` cho các script xóa tài nguyên (snapshot, EC2)",
+          "Commit file `~/.aws/credentials` vào Git repo"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Tuyệt đối không commit AWS credentials lên Git."
     }
   ],
   "flashcards": [

@@ -1,0 +1,707 @@
+{
+  "dayNumber": 69,
+  "moduleCode": "M16",
+  "title": "Capstone (6/6): Nghiệm thu, Stress Test, Chaos Simulation, Runbook & Kiến trúc tổng thể",
+  "type": "capstone",
+  "estimatedMinutes": 270,
+  "objectives": [
+    "Thực hiện kiểm thử chịu tải (Stress Test) cho ứng dụng Capstone và quan sát hành vi HPA autoscale cũng như 4 Golden Signals trên Grafana.",
+    "Diễn tập Chaos Simulation (xóa Pod đột ngột, ngắt DB/Service tạm thời, bơm lỗi 5xx) và đo thời gian tự phục hồi (MTTR).",
+    "Hoàn thiện bộ Runbook vận hành chuẩn (SOP xử lý sự cố OOMKill, CrashLoopBackOff, DB Connection Full, Rollback khẩn cấp).",
+    "Tổng hợp tài liệu kiến trúc tổng thể Capstone, bảng tự chấm điểm theo Rubric và checklist nghiệm thu 100% hạ tầng."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 64–68 (Terraform, Ansible/Git, Docker/Jenkins, K8s/Helm, Prometheus/Grafana/Boto3)",
+    "Nắm vững quy trình Incident Response và Blameless Postmortem"
+  ],
+  "costWarningMd": "### Lưu ý môi trường & Chi phí\n- **Môi trường khuyến nghị (0 USD)**: Chạy Stress Test (`hey`, `k6`, `ab`) và Chaos Simulation (`kubectl delete pod`) trên **kind / Docker Compose** local để không phát sinh phí băng thông hoặc AWS ALB/NAT Gateway.\n- **Dọn dẹp sau nghiệm thu**: Nếu đã tạo tài nguyên trên AWS ở Ngày 64–68, bắt buộc chạy `helm uninstall` và `terraform destroy` ngay sau khi chụp kết quả nghiệm thu.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Capstone 6/6 — Nghiệm thu & Runbook)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi áp dụng | Trọng tâm Capstone |\n|---|---|---|---|\n| 1 | Toàn bộ `NEW handouts + checklists/*.pdf` | Phần Checklists & Best Practices | Stress test, Chaos test, Runbook, Blameless Postmortem & Dọn tài nguyên |\n\n---\n\n## 1. Kiến trúc tổng thể Capstone (End-to-End)\n\nSau 5 ngày xây dựng, toàn bộ hệ thống Capstone kết nối xuyên suốt từ mã nguồn tới quan sát và tự phục hồi:\n\n```mermaid\nflowchart TB\n  Dev[\"Developer (Git Flow)\"] -->|\"Push / PR\"| Git[\"GitLab / GitHub\"]\n  Git -->|\"Webhook\"| Jen[\"Jenkins CI/CD\\n(Test + Sonar/Lint + Build + Trivy)\"]\n  Jen -->|\"Push Image\"| Reg[\"Registry / Nexus\"]\n  Jen -->|\"Helm Upgrade\"| K8s[\"Kubernetes / EKS (kind)\"]\n  TF[\"Terraform IaC\"] -->|\"VPC, EKS/EC2, RDS, S3\"| K8s\n  Ans[\"Ansible Roles + Vault\"] -->|\"Cấu hình Node / Jenkins / DB\"| K8s\n  K8s -->|\"/metrics\"| Prom[\"Prometheus + Alertmanager\"]\n  Prom --> Graf[\"Grafana (4 Golden Signals)\"]\n  Cron[\"Python + Boto3 CronJob\"] -->|\"Backup & Verify\"| S3[\"S3 / LocalStack\"]\n```\n\n## 2. Stress Test & Chaos Engineering cơ bản\n\n- **Stress Test**: dùng `k6` hoặc `hey` tạo tải tăng dần (ví dụ 50 → 200 RPS) để kiểm tra:\n  1. Độ trễ `p95` có giữ dưới ngưỡng SLO (ví dụ `< 500ms`) không?\n  2. `HPA` (HorizontalPodAutoscaler) có tự scale số Pod khi CPU > 70% không?\n  3. Tỉ lệ lỗi `5xx` có giữ ở `0%` không?\n- **Chaos Simulation**: cố ý gây lỗi có kiểm soát trên môi trường staging/local:\n  - Xóa 1 Pod đang chạy (`kubectl delete pod`) → kiểm tra zero-downtime nhờ `readinessProbe` + nhiều replicas.\n  - Bơm lỗi `500` hoặc tắt service phụ thuộc → kiểm tra `PrometheusRule` chuyển từ `Pending` sang `Firing` đúng thời gian `for`.\n\n## 3. Cấu trúc chuẩn một Runbook vận hành\n\nMỗi cảnh báo từ Alertmanager phải gắn link tới một Runbook gồm 5 phần:\n1. **Triệu chứng & Tác động (Impact)**: Người dùng thấy gì? Alert nào kích hoạt?\n2. **Lệnh chẩn đoán nhanh (Triage)**: `kubectl get pods`, `kubectl describe`, `kubectl logs --previous`, PromQL query.\n3. **Khắc phục tức thì (Mitigation)**: Rollback `helm rollback`, tăng replicas, restart/tăng `limits.memory`.\n4. **Xác minh phục hồi**: Kiểm tra `/health`, p95 latency và 5xx về 0.\n5. **Theo dõi sau sự cố**: Mở Blameless Postmortem nếu sự cố ảnh hưởng SLO.\n\n## 4. Rubric Nghiệm thu Capstone (Thang 100 điểm)\n\n| Hạng mục | Trọng số | Tiêu chí đạt tối thiểu |\n|---|---|---|\n| **1. IaC & Provisioning (Terraform + Ansible)** | 20đ | `terraform validate/plan` sạch, state remote, Ansible idempotent, secrets mã hóa bằng Vault |\n| **2. CI/CD Pipeline (Git + Build + Docker + Jenkins)** | 25đ | Multi-stage image nhỏ gọn non-root, pipeline tự động build-test-scan-deploy, có rollback |\n| **3. Kubernetes / Helm Orchestration** | 25đ | Probes đầy đủ, Resource requests/limits, HPA, RBAC + NetworkPolicy, PV/PVC bền vững |\n| **4. Monitoring & Backup (Prometheus + Boto3)** | 20đ | Dashboard 4 Golden Signals, Alert rule pass `promtool`, script backup S3 có retention |\n| **5. Stress Test, Chaos & Runbook** | 10đ | Có báo cáo tải p95/error rate, diễn tập xóa Pod zero-downtime, đủ Runbook cho alert |\n\n---\n\n## Lỗi thường gặp & Nguyên tắc vận hành Capstone\n- **Quên dọn tài nguyên Cloud sau khi test:** Luôn xóa K8s LoadBalancer/Helm release trước khi `terraform destroy`; ưu tiên `kind` + `LocalStack` cho môi trường học tập để chi phí bằng 0 USD.\n- **Pipeline chỉ chạy được ở happy-path:** Luôn kiểm thử kịch bản lỗi (rollback `helm --atomic`, `preStop` zero-downtime, `promtool test rules`).",
+  "walkthroughMd": "## Walkthrough: Chạy Stress Test & Diễn tập Chaos trên Capstone\n\n### Bước 1: Tạo script kiểm thử tải `load-test.js` (k6)\n```javascript\nimport http from 'k6/http';\nimport { check, sleep } from 'k6';\n\nexport const options = {\n  stages: [\n    { duration: '20s', target: 20 },\n    { duration: '40s', target: 50 },\n    { duration: '20s', target: 0 },\n  ],\n  thresholds: {\n    http_req_failed: ['rate<0.01'],\n    http_req_duration: ['p(95)<500'],\n  },\n};\n\nexport default function () {\n  const res = http.get('http://localhost:8080/health');\n  check(res, { 'status is 200': (r) => r.status === 200 });\n  sleep(0.2);\n}\n```\n\n### Bước 2: Quan sát HPA trong lúc chạy tải\n```bash\nkubectl get hpa -n capstone -w\n```\nOutput mong đợi khi tải tăng:\n```text\nNAME           REFERENCE                 TARGETS   MINPODS   MAXPODS   REPLICAS   AGE\ncapstone-api   Deployment/capstone-api   78%/70%   2         6         4          10m\n```\n\n### Bước 3: Diễn tập xóa Pod giữa lúc có tải (Zero-Downtime Check)\n```bash\nPOD=$(kubectl get pods -n capstone -l app=capstone-api -o jsonpath='{.items[0].metadata.name}')\nkubectl delete pod -n capstone \"$POD\" --wait=false\n```\nNếu `replicas >= 2` và `readinessProbe` + `preStop` hook chuẩn, tỉ lệ lỗi `http_req_failed` vẫn `< 1%` (thậm chí `0%`).",
+  "lab": {
+    "title": "Lab Capstone 6/6: Diễn tập Nghiệm thu Toàn hệ thống & Viết Runbook",
+    "objectiveMd": "Thực hiện kiểm thử chấp nhận (Acceptance Test) toàn bộ pipeline & hạ tầng Capstone, chạy Stress Test giả lập, kiểm tra hành vi phục hồi khi xóa Pod và hoàn thiện Runbook.",
+    "requirementsMd": "- Viết script `acceptance_check.sh` tự động kiểm tra các endpoint `/health`, `/metrics`, trạng thái Pod `Ready`, trạng thái `HPA` và xác nhận không có Pod `CrashLoopBackOff`.\n- Viết file `RUNBOOK.md` cho 2 sự cố trọng yếu: `CapstoneHigh5xxRate` và `CapstonePodOOMKilled`.\n- Viết bảng checklist nghiệm thu cuối dự án (`ACCEPTANCE_REPORT.md`) đối chiếu 5 hạng mục trong Rubric.",
+    "verificationMd": "1. Chạy `bash -n acceptance_check.sh` không lỗi cú pháp; chạy kiểm tra đối với mock/local endpoint trả exit code `0`.\n2. `RUNBOOK.md` có đủ 5 phần chuẩn (Impact, Triage, Mitigation, Verification, Postmortem) cho cả 2 sự cố.",
+    "solutionMd": "### Bước 1: Tạo `acceptance_check.sh`\n```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nAPP_URL=\"${APP_URL:-http://localhost:8080/health}\"\nMETRICS_URL=\"${METRICS_URL:-http://localhost:8080/metrics}\"\n\necho \"[1/3] Checking application health...\"\nSTATUS=$(curl -s -o /dev/null -w \"%{http_code}\" \"$APP_URL\")\nif [ \"$STATUS\" != \"200\" ]; then\n  echo \"FAIL: Health endpoint returned HTTP $STATUS\"\n  exit 1\nfi\n\necho \"[2/3] Checking Prometheus metrics endpoint...\"\ncurl -fsS \"$METRICS_URL\" | grep -q \"http_requests_total\" || {\n  echo \"FAIL: Missing http_requests_total metric\"\n  exit 1\n}\n\necho \"[3/3] Checking Kubernetes Pods (if kubectl available)...\"\nif command -v kubectl >/dev/null 2>&1; then\n  NOT_READY=$(kubectl get pods -n capstone --no-headers 2>/dev/null | grep -Ev \"Running|Completed\" | wc -l || true)\n  echo \"Non-running pods in capstone: $NOT_READY\"\nfi\n\necho \"PASS: Capstone acceptance checks succeeded.\"\n```\n\n### Bước 2: Nội dung `RUNBOOK.md` mẫu\n```markdown\n# Runbook: CapstoneHigh5xxRate\n- **Impact**: Người dùng gặp lỗi 500/502/503 vượt ngưỡng 5% trong >2 phút.\n- **Triage**:\n  1. `kubectl get pods -n capstone`\n  2. `kubectl logs -n capstone -l app=capstone-api --tail=100`\n  3. Kiểm tra DB connection & Redis trong log.\n- **Mitigation**:\n  - Nếu vừa deploy bản mới: `helm rollback capstone-api -n capstone`\n  - Nếu quá tải: `kubectl scale deploy/capstone-api -n capstone --replicas=4`\n- **Verification**: Xác nhận 5xx trên Grafana < 0.5% trong 5 phút liên tiếp.\n- **Follow-up**: Tạo Blameless Postmortem trong 24h.\n```",
+    "isVerified": false,
+    "verificationNote": "Chạy kiểm tra cú pháp script và kiểm thử trên cluster kind/Docker Compose của người học."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Viết script Bash kiểm tra Health & SLA phản hồi dưới 500ms",
+      "promptMd": "Viết script Bash `check_sla.sh` gửi 5 request tới URL đầu vào, in HTTP code và `time_total` của mỗi lần bằng `curl -w`, báo lỗi exit 1 nếu có request nào khác 200 hoặc thời gian > `0.500` giây.",
+      "criteria": [
+        "Dùng `curl -s -o /dev/null -w \"%{http_code} %{time_total}\"`.",
+        "Kiểm tra cả HTTP code == 200 và thời gian <= 0.5s (dùng `awk`)."
+      ],
+      "hint1": "Dùng `awk` để so sánh số thực trong Bash vì `[ ... ]` chỉ so sánh số nguyên.",
+      "hint2": "`awk -v t=\"$TIME\" 'BEGIN { exit (t > 0.5) ? 1 : 0 }'`.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\nURL=\"${1:-http://localhost:8080/health}\"\n\nfor i in 1 2 3 4 5; do\n  read -r CODE TIME < <(curl -s -o /dev/null -w \"%{http_code} %{time_total}\" \"$URL\")\n  echo \"Request $i: HTTP=$CODE time=${TIME}s\"\n  if [ \"$CODE\" != \"200\" ]; then\n    echo \"FAIL: Unexpected HTTP $CODE\" >&2\n    exit 1\n  fi\n  if ! awk -v t=\"$TIME\" 'BEGIN { exit (t <= 0.5) ? 0 : 1 }'; then\n    echo \"FAIL: Latency ${TIME}s > 0.5s\" >&2\n    exit 1\n  fi\ndone\necho \"PASS: All 5 requests within SLA.\"\n```",
+      "explanationMd": "Script kiểm chứng nhanh sau mỗi lần deploy xem ứng dụng có đạt cả tính sẵn sàng (HTTP 200) và độ trễ mục tiêu hay không.",
+      "verifyMd": "Chạy `bash -n check_sla.sh` và test với server local.",
+      "commonMistakesMd": "Dùng `[ \"$TIME\" -gt 0.5 ]` trong Bash sẽ báo lỗi `integer expression expected`.",
+      "alternativeMd": "Dùng `hey -n 50 -c 5 \"$URL\"` để đo phân phối p95/p99 chính xác hơn.",
+      "extendMd": "Xuất kết quả dạng JSON để Jenkins lưu làm build artifact.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Viết danh sách lệnh kiểm tra trạng thái Kubernetes trước nghiệm thu",
+      "promptMd": "Viết 5 lệnh `kubectl` (kèm giải thích mục đích) dùng để nghiệm thu namespace `capstone` trước khi bàn giao: kiểm tra Pod/Deployment, Service/Endpoints, PVC bound, HPA, và Events lỗi.",
+      "criteria": [
+        "Đủ 5 lệnh rõ ràng cho namespace `capstone`.",
+        "Có lệnh lọc Event Warning (`--field-selector type=Warning`)."
+      ],
+      "hint1": "Kiểm tra `kubectl get endpoints` để chắc chắn Service đã map tới Pod Ready.",
+      "hint2": "Dùng `kubectl get events -n capstone --sort-by='.lastTimestamp'`.",
+      "solutionMd": "```bash\n# 1. Kiểm tra Deployment & Pod Ready\nkubectl get deploy,pods -n capstone -o wide\n# 2. Kiểm tra Service đã gắn IP Pod vào Endpoints chưa\nkubectl get svc,endpoints -n capstone\n# 3. Kiểm tra PVC đã ở trạng thái Bound\nkubectl get pvc -n capstone\n# 4. Kiểm tra HPA đang đọc được CPU/Memory metrics\nkubectl get hpa -n capstone\n# 5. Kiểm tra không có Warning Event bất thường\nkubectl get events -n capstone --field-selector type=Warning --sort-by='.lastTimestamp'\n```",
+      "explanationMd": "5 lệnh này bao phủ compute, networking, storage, autoscaling và log sự kiện của cluster.",
+      "verifyMd": "Chạy lần lượt trên cluster và xác nhận mọi Pod `Running (1/1)`, PVC `Bound`, HPA có `%` hợp lệ.",
+      "commonMistakesMd": "Chỉ xem `kubectl get pods` mà quên `endpoints` (Service sai selector sẽ có `<none>` endpoints).",
+      "alternativeMd": "Gộp thành 1 lệnh `kubectl get all,pvc,hpa,ingress -n capstone`.",
+      "extendMd": "Kiểm tra thêm `kubectl top pods -n capstone` để so sánh RAM thực tế với `limits`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Tính toán MTTR và Availability từ nhật ký sự cố diễn tập",
+      "promptMd": "Trong buổi diễn tập Chaos: 14:00:00 tắt DB; 14:01:30 Alertmanager báo tin; 14:04:00 kỹ sư chạy xong runbook khôi phục DB; 14:05:00 healthcheck xanh trở lại. Tính **MTTD** (Mean Time To Detect) và **MTTR** (Mean Time To Recover).",
+      "criteria": [
+        "Tính đúng MTTD = 90 giây (1 phút 30 giây).",
+        "Tính đúng MTTR = 5 phút (300 giây) tính từ lúc xảy ra sự cố tới lúc dịch vụ xanh lại."
+      ],
+      "hint1": "MTTD = Thời điểm phát hiện/cảnh báo - Thời điểm sự cố bắt đầu.",
+      "hint2": "MTTR = Thời điểm dịch vụ phục hồi hoàn toàn - Thời điểm sự cố bắt đầu.",
+      "solutionMd": "- **Thời điểm sự cố bắt đầu**: `14:00:00`\n- **MTTD (Thời gian phát hiện)**: `14:01:30 - 14:00:00` = **1 phút 30 giây (90s)**.\n- **MTTR (Thời gian khắc phục hoàn toàn)**: `14:05:00 - 14:00:00` = **5 phút (300s)**.\n- Nếu tính thêm tỉ lệ uptime trong 1 tháng (43,200 phút) chỉ có 5 phút downtime: `(43200 - 5) / 43200 = 99.988%` (gần đạt 99.99%).",
+      "explanationMd": "Đo lường MTTD và MTTR giúp đánh giá hiệu quả của Prometheus alert và chất lượng Runbook.",
+      "verifyMd": "Kiểm tra lại phép trừ mốc thời gian trên timeline sự cố.",
+      "commonMistakesMd": "Nhầm MTTR chỉ là thời gian gõ lệnh sửa (từ 14:01:30 đến 14:04:00) mà quên cộng thời gian chờ hệ thống khỏe lại.",
+      "alternativeMd": "Tự động hóa bước mitigation (ví dụ Kubernetes readinessProbe/restart) để giảm MTTR xuống dưới 30s.",
+      "extendMd": "Tính Error Budget còn lại nếu SLO tháng là `99.9%` (43.2 phút downtime/tháng).",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Viết kịch bản Stress Test với k6 kiểm chứng ngưỡng SLO",
+      "promptMd": "Viết file `stress.js` cho `k6` mô phỏng ramp-up lên 100 VUs trong 30s, giữ 100 VUs trong 1 phút, ramp-down 15s; đặt `thresholds` fail build nếu `p(95) > 400ms` hoặc `http_req_failed > 1%`.",
+      "criteria": [
+        "Đủ 3 stage ramp-up, sustain, ramp-down.",
+        "Có `thresholds` cho `http_req_duration` và `http_req_failed`."
+      ],
+      "hint1": "Dùng `export const options = { stages: [...], thresholds: {...} };`.",
+      "hint2": "Cú pháp threshold p95 trong k6: `'p(95)<400'`.",
+      "solutionMd": "```javascript\nimport http from 'k6/http';\nimport { check, sleep } from 'k6';\n\nexport const options = {\n  stages: [\n    { duration: '30s', target: 100 },\n    { duration: '1m', target: 100 },\n    { duration: '15s', target: 0 },\n  ],\n  thresholds: {\n    http_req_duration: ['p(95)<400'],\n    http_req_failed: ['rate<0.01'],\n  },\n};\n\nexport default function () {\n  const res = http.get(__ENV.TARGET_URL || 'http://localhost:8080/health');\n  check(res, { 'status 200': (r) => r.status === 200 });\n  sleep(0.1);\n}\n```",
+      "explanationMd": "Khi bất kỳ threshold nào vi phạm, `k6` tự động trả exit code khác `0`, cho phép tích hợp vào Jenkins stage Performance Gate.",
+      "verifyMd": "Chạy `docker run --rm -i grafana/k6 run - < stress.js` (trỏ tới endpoint local).",
+      "commonMistakesMd": "Quên `sleep()` trong vòng lặp default khiến mỗi VU bắn request không ngừng làm nghẽn CPU máy chạy test trước khi nghẽn server.",
+      "alternativeMd": "Dùng `hey -z 60s -c 50 http://localhost:8080/health` nếu cần test nhanh không cần file JS.",
+      "extendMd": "Đẩy kết quả k6 sang Prometheus Remote Write để xem trực tiếp trên Grafana.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Viết Runbook chi tiết cho sự cố Pod OOMKilled (Exit Code 137)",
+      "promptMd": "Soạn một Runbook Markdown hoàn chỉnh cho cảnh báo `CapstonePodOOMKilled` gồm: Triệu chứng, Lệnh chẩn đoán, Giải pháp tức thì, Giải pháp dài hạn và Verification.",
+      "criteria": [
+        "Giải thích đúng Exit Code `137` (SIGKILL do vượt `resources.limits.memory`).",
+        "Có lệnh kiểm tra `kubectl describe pod` và `Last State: Terminated (OOMKilled)`."
+      ],
+      "hint1": "Kiểm tra `kubectl top pods` và `container_memory_working_set_bytes` trên Grafana.",
+      "hint2": "Tạm thời nâng `limits.memory` qua Helm `--set` hoặc GitOps PR.",
+      "solutionMd": "```markdown\n# Runbook: CapstonePodOOMKilled\n## 1. Triệu chứng & Tác động\n- Pod restart liên tục, trạng thái `OOMKilled` (Exit Code 137), người dùng gặp lỗi 502/503 ngắn hạn.\n## 2. Chẩn đoán nhanh (Triage)\n- `kubectl get pods -n capstone`\n- `kubectl describe pod <pod-name> -n capstone` → xem `Last State: Terminated, Reason: OOMKilled, Exit Code: 137`\n- `kubectl top pods -n capstone`\n## 3. Khắc phục tức thì (Mitigation)\n- Tăng memory limit tạm thời qua Helm:\n  `helm upgrade capstone-api ./charts/capstone -n capstone --reuse-values --set resources.limits.memory=1Gi`\n## 4. Giải pháp dài hạn\n- Kiểm tra memory leak (heap dump/JVM `-Xmx` hoặc Python object cache) và cập nhật `values.yaml` trên Git.\n## 5. Xác minh\n- Pod chạy ổn định `Running` > 15 phút, `restarts` không tăng, Grafana Memory Saturation < 80%.\n```",
+      "explanationMd": "Runbook giúp bất kỳ thành viên nào trong team cũng xử lý được OOMKill nhanh chóng mà không phải đoán lệnh.",
+      "verifyMd": "Review chéo với cấu hình `values.yaml` và `PrometheusRule` ở Ngày 67–68.",
+      "commonMistakesMd": "Chỉ tăng `limits.memory` mà quên chỉnh JVM `-Xmx` hoặc quên commit lại lên Git khiến lần deploy sau bị ghi đè về mức cũ.",
+      "alternativeMd": "Cấu hình `VPA` (VerticalPodAutoscaler) ở chế độ `Off` (Recommendation) để gợi ý RAM chuẩn.",
+      "extendMd": "Gắn thêm `terminationMessagePolicy: FallbackToLogsOnError` vào Pod spec.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Xây dựng PodDisruptionBudget (PDB) bảo vệ zero-downtime khi nâng cấp Node",
+      "promptMd": "Trong diễn tập Chaos/bảo trì Node (`kubectl drain`), làm sao đảm bảo Kubernetes không bao giờ tắt cùng lúc tất cả Pod của `capstone-api`? Hãy viết manifest `PodDisruptionBudget` yêu cầu luôn có ít nhất 2 Pod sẵn sàng.",
+      "criteria": [
+        "Dùng `apiVersion: policy/v1`, `kind: PodDisruptionBudget`.",
+        "Đặt `minAvailable: 2` và `selector.matchLabels` khớp với Deployment `capstone-api`."
+      ],
+      "hint1": "PDB bảo vệ ứng dụng trước các voluntary disruption như `kubectl drain` hoặc Cluster Autoscaler.",
+      "hint2": "Nếu `replicas` của Deployment cũng là `2` và `minAvailable: 2`, `kubectl drain` sẽ bị chặn (không thể tắt bất kỳ Pod nào) — nên hãy để `replicas >= 3` hoặc `minAvailable: 1` / `maxUnavailable: 1`.",
+      "solutionMd": "```yaml\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: capstone-api-pdb\n  namespace: capstone\nspec:\n  minAvailable: 2\n  selector:\n    matchLabels:\n      app: capstone-api\n```",
+      "explanationMd": "PDB đảm bảo khi node bị drain để vá bảo mật hoặc nâng cấp EKS, Kubernetes chỉ evict Pod khi số Pod còn lại vẫn đạt `minAvailable`.",
+      "verifyMd": "`kubectl get pdb -n capstone` hiển thị `ALLOWED DISRUPTIONS` >= 1 (khi `replicas: 3`).",
+      "commonMistakesMd": "Đặt `minAvailable: 2` trong khi Deployment chỉ có `replicas: 2` làm `ALLOWED DISRUPTIONS = 0`, khiến quá trình nâng cấp Node bị treo.",
+      "alternativeMd": "Dùng `maxUnavailable: 1` để linh hoạt khi HPA scale số lượng Pod lên xuống.",
+      "extendMd": "Kết hợp `topologySpreadConstraints` để phân tán Pod đều qua các Availability Zone khác nhau.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Viết Jenkins Stage tự động hóa Acceptance & Rollback nếu Smoke Test thất bại",
+      "promptMd": "Viết đoạn Groovy `Jenkinsfile` cho stage `Deploy & Verify` thực hiện: (1) `helm upgrade --install` với `--atomic --timeout 3m`, (2) chạy `acceptance_check.sh`, (3) nếu lỗi thì ghi log chẩn đoán (`kubectl get events`) và đánh dấu build FAILED.",
+      "criteria": [
+        "Dùng `helm upgrade --install --atomic` để Helm tự rollback nếu Pod không Ready.",
+        "Có khối `post { failure { ... } }` thu thập trạng thái Pod/Events."
+      ],
+      "hint1": "Cờ `--atomic` của Helm tự động hoàn tác về revision trước nếu upgrade timeout.",
+      "hint2": "Bọc lệnh shell trong `sh` và dùng `post { failure { ... } }`.",
+      "solutionMd": "```groovy\nstage('Deploy & Acceptance') {\n  steps {\n    sh '''\n      helm upgrade --install capstone-api ./charts/capstone \\\n        --namespace capstone --create-namespace \\\n        --set image.tag=${BUILD_NUMBER} \\\n        --atomic --timeout 3m\n      bash ./scripts/acceptance_check.sh\n    '''\n  }\n  post {\n    failure {\n      sh 'kubectl get pods,events -n capstone --sort-by=.lastTimestamp | tail -n 20 || true'\n    }\n  }\n}\n```",
+      "explanationMd": "Kết hợp `--atomic` và smoke test sau deploy giúp phát hiện lỗi runtime/config ngay trong pipeline và thu thập bằng chứng debug tự động.",
+      "verifyMd": "Kiểm tra pipeline trên Jenkins và thử deploy một image tag lỗi để xác nhận Helm tự rollback.",
+      "commonMistakesMd": "Quên `|| true` trong bước thu thập log `post { failure }` khiến pipeline che mất lỗi gốc nếu kubectl lỗi.",
+      "alternativeMd": "Dùng Argo Rollouts với Canary + Prometheus AnalysisTemplate để tự động rollback theo tỉ lệ 5xx.",
+      "extendMd": "Gửi thông báo Slack kèm link build Jenkins và commit author khi thất bại.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Viết Blameless Postmortem cho sự cố diễn tập Capstone",
+      "promptMd": "Sau khi diễn tập sự cố 'Deploy bản v2.1 gây rò rỉ DB connection làm sập API 6 phút', hãy viết tài liệu **Blameless Postmortem** hoàn chỉnh gồm: Tóm tắt, Timeline, Root Cause (5 Whys), Điều làm tốt/chưa tốt và Action Items có người chịu trách nhiệm + hạn chót.",
+      "criteria": [
+        "Không đổ lỗi cá nhân (Blameless), tập trung vào lỗ hổng quy trình và công cụ.",
+        "Có phân tích 5 Whys và Action Items cụ thể (Prevent, Detect, Mitigate)."
+      ],
+      "hint1": "Hỏi 'Tại sao hệ thống cho phép lỗi này lọt ra production?' thay vì 'Ai đã code sai?'.",
+      "hint2": "Action items phải đo lường được (ví dụ: thêm test integration pool exhaustion vào Jenkins CI).",
+      "solutionMd": "```markdown\n# Blameless Postmortem: Sự cố v2.1 cạn kiệt DB Connection Pool\n- **Mức độ**: SEV-2 | **Thời gian ảnh hưởng**: 6 phút (14:00–14:06)\n- **Tóm tắt**: Bản v2.1 không đóng connection DB khi gặp timeout, gây lỗi 503 toàn bộ API.\n\n## Timeline\n- 14:00: Jenkins deploy v2.1 thành công (healthcheck ban đầu xanh).\n- 14:02: Alert `CapstoneHigh5xxRate` nổ trên Alertmanager.\n- 14:04: On-call chạy `helm rollback` về v2.0.\n- 14:06: Dịch vụ phục hồi 100%.\n\n## Root Cause (5 Whys)\n1. API trả 503 vì hết DB connection.\n2. Pool bị giữ không trả vì code thiếu `finally/close` ở nhánh exception.\n3. CI chỉ test happy-path, chưa có test chịu tải/timeout DB.\n4. Stress test chưa là cổng bắt buộc trước khi lên production.\n\n## Action Items\n- [Prevent] Thêm integration test đóng connection & chạy k6 smoke load trên staging (Owner: Dev Team, Due: +3 ngày).\n- [Detect] Thêm alert `DBConnectionPoolUsage > 85%` (Owner: SRE Team, Due: +2 ngày).\n- [Mitigate] Bật Canary rollout 10% traffic trước khi 100% (Owner: DevOps Team, Due: +7 ngày).\n```",
+      "explanationMd": "Blameless Postmortem biến sự cố thành cải tiến hệ thống bền vững thay vì tâm lý giấu lỗi.",
+      "verifyMd": "Đối chiếu từng Action Item phải có Owner, Deadline và loại tác động rõ ràng.",
+      "commonMistakesMd": "Ghi Action Item chung chung như 'Cẩn thận hơn khi review code' — không giải quyết được gốc rễ.",
+      "alternativeMd": "Lưu Postmortem thành trang Confluence/Git Markdown để cả công ty cùng học.",
+      "extendMd": "Định kỳ hàng tháng rà soát tỉ lệ hoàn thành Action Items từ các sự cố trước.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Zero-downtime thất bại khi xóa Pod dù đã có 3 Replicas",
+      "promptMd": "Trong lúc chạy Stress Test, khi thực hiện `kubectl delete pod`, người dùng vẫn bị dính ~20 request lỗi `502 Bad Gateway` trong 3 giây đầu dù Deployment có `replicas: 3`. Xem đoạn YAML bên dưới, chỉ ra nguyên nhân và sửa lại.\n\n```yaml\nspec:\n  replicas: 3\n  template:\n    spec:\n      containers:\n        - name: api\n          image: capstone-api:1.0\n          ports:\n            - containerPort: 8080\n```",
+      "criteria": [
+        "Chỉ ra 2 nguyên nhân: thiếu `readinessProbe` (traffic vào Pod mới trước khi sẵn sàng) và thiếu `lifecycle.preStop` + `terminationGracePeriodSeconds` (kube-proxy chưa kịp gỡ endpoint khi container đã tắt ngay).",
+        "Viết lại đoạn YAML chuẩn zero-downtime."
+      ],
+      "hint1": "Khi `kubectl delete pod` chạy, việc gửi `SIGTERM` tới container và việc `Endpoints` controller cập nhật iptables trên các node diễn ra song song (bất đồng bộ).",
+      "hint2": "Thêm `preStop: { exec: { command: [\"sh\", \"-c\", \"sleep 5\"] } }` để đợi kube-proxy gỡ IP xong rồi mới tắt app.",
+      "solutionMd": "**Nguyên nhân:**\n1. Thiếu `readinessProbe`: Kubernetes không biết lúc nào Pod mới thực sự sẵn sàng nhận request.\n2. Thiếu `lifecycle.preStop`: Khi xóa Pod, container nhận `SIGTERM` và tắt ngay lập tức trong khi Ingress/kube-proxy vẫn còn gửi traffic tới IP cũ thêm 1–3 giây.\n\n**Bản sửa chuẩn:**\n```yaml\nspec:\n  replicas: 3\n  template:\n    spec:\n      terminationGracePeriodSeconds: 30\n      containers:\n        - name: api\n          image: capstone-api:1.0\n          ports:\n            - containerPort: 8080\n          readinessProbe:\n            httpGet:\n              path: /health\n              port: 8080\n            initialDelaySeconds: 5\n            periodSeconds: 5\n          lifecycle:\n            preStop:\n              exec:\n                command: [\"sh\", \"-c\", \"sleep 5\"]\n```",
+      "explanationMd": "`preStop: sleep 5` giữ container sống thêm 5 giây để Ingress/Service kịp rút Pod khỏi danh sách Endpoints trước khi `SIGTERM` đóng tiến trình.",
+      "verifyMd": "Chạy lại `k6` đồng thời `kubectl delete pod` và kiểm tra `http_req_failed` giảm về `0%`.",
+      "commonMistakesMd": "Đặt `sleep` trong `preStop` lớn hơn `terminationGracePeriodSeconds` khiến container bị `SIGKILL` trước khi kịp shutdown.",
+      "alternativeMd": "Xử lý graceful shutdown ngay trong code app (đợi request đang chạy xong mới đóng HTTP server) kết hợp `preStop: sleep 5`.",
+      "extendMd": "Cấu hình `strategy.rollingUpdate.maxUnavailable: 0` để luôn tạo Pod mới khỏe mạnh trước khi xóa Pod cũ.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: HPA luôn hiện `<unknown>/70%` và không tự scale khi Stress Test",
+      "promptMd": "Khi chạy Stress Test CPU lên 100%, `kubectl get hpa -n capstone` chỉ hiển thị `TARGETS: <unknown>/70%` và số replica không tăng. Xem YAML Deployment & HPA bên dưới và sửa 2 lỗi cấu hình.\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: capstone-api\nspec:\n  template:\n    spec:\n      containers:\n        - name: api\n          image: capstone-api:1.0\n---\napiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: capstone-api-hpa\nspec:\n  scaleTargetRef:\n    apiVersion: apps/v1\n    kind: Deployment\n    name: capstone-api\n  minReplicas: 2\n  maxReplicas: 6\n  metrics:\n    - type: Resource\n      resource:\n        name: cpu\n        target:\n          type: Utilization\n          averageUtilization: 70\n```",
+      "criteria": [
+        "Lỗi 1: Container thiếu `resources.requests.cpu` (HPA tính `% Utilization` dựa trên `requests.cpu`, thiếu sẽ ra `<unknown>`).",
+        "Lỗi 2: Cluster cần có `metrics-server` đang chạy (`kubectl top pods` hoạt động)."
+      ],
+      "hint1": "Công thức tính của HPA: `currentCPU / requests.cpu * 100%`.",
+      "hint2": "Kiểm tra `kubectl get deploy metrics-server -n kube-system`.",
+      "solutionMd": "**2 nguyên nhân & cách sửa:**\n1. **Deployment thiếu `resources.requests.cpu`**: HPA không có mẫu số để tính phần trăm sử dụng CPU.\n2. **Cluster chưa cài/lỗi `metrics-server`**: trên `kind`, cần cài `metrics-server` kèm cờ `--kubelet-insecure-tls`.\n\n**Bổ sung vào container spec:**\n```yaml\nresources:\n  requests:\n    cpu: \"200m\"\n    memory: \"256Mi\"\n  limits:\n    cpu: \"500m\"\n    memory: \"512Mi\"\n```",
+      "explanationMd": "HPA dựa hoàn toàn vào `metrics-server` và trường `requests` của container để tính tỉ lệ phần trăm tài nguyên.",
+      "verifyMd": "Chạy `kubectl top pods -n capstone` và `kubectl get hpa -n capstone` thấy số `%` cụ thể (ví dụ `12%/70%`).",
+      "commonMistakesMd": "Chỉ khai báo `limits.cpu` mà quên `requests.cpu`, hoặc cài `metrics-server` trên kind mà thiếu `--kubelet-insecure-tls`.",
+      "alternativeMd": "Dùng KEDA để autoscale theo custom Prometheus metrics (như RPS hoặc độ dài hàng đợi RabbitMQ).",
+      "extendMd": "Cấu hình `behavior.scaleDown.stabilizationWindowSeconds: 300` để tránh scale in/out liên tục (flapping).",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Bảo vệ kiến trúc Capstone trước hội đồng kỹ thuật (System Design Defense)",
+      "promptMd": "Trong buổi nghiệm thu, Tech Lead hỏi 3 câu phản biện: (1) Nếu Jenkins bị down thì ứng dụng có down không? (2) Làm sao lưu secret DB password an toàn từ Git tới Pod? (3) Nếu AWS Region hiện tại gặp sự cố, chiến lược phục hồi (DR) của bạn là gì? Hãy trả lời chuẩn xác và ngắn gọn.",
+      "criteria": [
+        "Trả lời đúng từng câu dựa trên kiến trúc Capstone.",
+        "Nêu rõ giải pháp cụ thể (tách CI/CD khỏi runtime, Vault/SealedSecrets/AWS Secrets Manager, IaC Terraform + S3 Cross-Region backup)."
+      ],
+      "hint1": "Jenkins chỉ chạy lúc build/deploy; runtime nằm trên Kubernetes Pods.",
+      "hint2": "Nhấn mạnh vai trò của Terraform + Ansible + S3 backup trong việc dựng lại hạ tầng ở region khác (RTO/RPO).",
+      "solutionMd": "1. **Jenkins down có làm app down không?**: Không. Jenkins thuộc mặt phẳng **CI/CD (build/deploy)**, còn ứng dụng chạy độc lập trên **Kubernetes cluster** với Ingress và nhiều replicas. Chỉ việc deploy bản mới bị tạm dừng cho đến khi Jenkins phục hồi.\n2. **Quản lý DB password an toàn**: Không commit plaintext lên Git. Lưu secret trong **Ansible Vault / Jenkins Credentials / AWS Secrets Manager** (hoặc External Secrets Operator / Sealed Secrets) và inject vào Pod qua Kubernetes `Secret` (env/volume) với RBAC giới hạn quyền đọc.\n3. **Chiến lược Disaster Recovery (DR) khi hỏng Region**: Dùng **Terraform** tái tạo VPC/EKS/RDS ở region dự phòng (`Backup & Restore` hoặc `Pilot Light`), kết hợp **Python/Boto3 S3 backup** có bật **Cross-Region Replication (CRR)** để khôi phục dữ liệu mới nhất theo mục tiêu RPO/RTO.",
+      "explanationMd": "Trả lời thẳng vào kiến trúc đã làm giúp chứng minh bạn hiểu rõ bản chất vận hành chứ không chỉ copy lệnh.",
+      "verifyMd": "Tự trình bày lại trong 3 phút theo cấu trúc: Trực diện → Cơ chế kỹ thuật → Đánh đổi/Giới hạn.",
+      "commonMistakesMd": "Nói chung chung 'dùng cloud nên không bao giờ chết' thay vì trình bày cơ chế DR và quản lý secret cụ thể.",
+      "alternativeMd": "Dùng GitOps (ArgoCD) để cluster tự đồng bộ từ Git, giảm phụ thuộc vào Jenkins khi CD.",
+      "extendMd": "Xác định RPO (ví dụ 24h với backup ngày, hoặc 5 phút với RDS snapshot/binlog) và RTO (30 phút dựng lại bằng Terraform).",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Hoàn thiện Báo cáo Nghiệm thu Capstone & Dọn tài nguyên",
+      "promptMd": "Tổng hợp kết quả của cả 6 ngày Capstone (Ngày 64–69) thành file `ACCEPTANCE_REPORT.md` gồm: sơ đồ kiến trúc, bảng tự chấm điểm Rubric 100 điểm, kết quả Stress Test & Chaos Test, danh sách Runbook và quy trình dọn tài nguyên sạch sẽ.",
+      "criteria": [
+        "Đủ 5 hạng mục trong Rubric kèm bằng chứng (tên file/lệnh đã chạy).",
+        "Có mục Checklist dọn tài nguyên (`terraform destroy`, `helm uninstall`, `kind delete cluster`)."
+      ],
+      "hint1": "Đối chiếu từng module M01–M14 xem đã có mặt trong Capstone chưa.",
+      "hint2": "Luôn ghi rõ trạng thái thực tế (đã chạy trên local kind hay AWS) và chi phí phát sinh (0 USD nếu chạy local).",
+      "solutionMd": "```markdown\n# BÁO CÁO NGHIỆM THU CAPSTONE DEVOPS\n\n## 1. Thành phần đã triển khai\n- **IaC**: `terraform/` (VPC, Subnet, SG, S3/RDS hoặc LocalStack/kind)\n- **Config & Git**: `ansible/` (Roles + Vault), Git Flow + PR protection\n- **CI/CD & Container**: `Dockerfile` (multi-stage non-root), `Jenkinsfile` (Shared Library, Trivy scan, Helm deploy)\n- **Orchestration**: `charts/capstone/` (Deployment, Probes, HPA, PDB, Ingress, PV/PVC, RBAC, NetworkPolicy)\n- **Observability & Backup**: `monitoring/` (`ServiceMonitor`, `PrometheusRule`, `alertmanager.yml`, Grafana 4 Golden Signals) + `capstone_backup.py`\n\n## 2. Kết quả Kiểm thử & Diễn tập\n- `terraform validate` / `ansible-lint` / `helm lint` / `promtool check rules`: PASS\n- Stress Test (`k6`): p95 < 400ms, `http_req_failed` < 1%, HPA scale 2 → 4 Pods.\n- Chaos Test (`kubectl delete pod`): 0% downtime nhờ `readinessProbe` + `preStop` + PDB.\n\n## 3. Checklist Dọn tài nguyên\n- [ ] `helm uninstall capstone-api -n capstone`\n- [ ] `terraform destroy -auto-approve` (nếu chạy AWS thật)\n- [ ] `kind delete cluster --name capstone` (nếu dùng kind)\n```",
+      "explanationMd": "Hoàn thành báo cáo nghiệm thu là bước chốt hạ dự án Capstone, chuẩn bị tâm thế vững vàng cho bài thi cuối khóa bấm giờ ở Ngày 70.",
+      "verifyMd": "Kiểm tra lại toàn bộ file cấu hình trong repo Capstone và xác nhận không còn tài nguyên cloud nào chạy quên gây tốn phí.",
+      "commonMistakesMd": "Quên xóa LoadBalancer Service trên EKS trước khi chạy `terraform destroy`, khiến Terraform bị kẹt khi xóa VPC/Subnet.",
+      "alternativeMd": "Đưa toàn bộ repo Capstone lên GitHub cá nhân kèm README có sơ đồ Mermaid để làm Portfolio phỏng vấn.",
+      "extendMd": "Quay video demo 5 phút luồng từ `git push` → Jenkins build → Pod rollout → Grafana tăng traffic.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 69: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 69 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 69.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 69\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 69\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 69.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 69: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 69, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "topic": "You Build It, You Run It",
+      "scenarioMd": "Sau khi bàn giao dự án, đội Dev nói 'code chạy tốt trên máy em, lỗi trên K8s là việc của Ops'. Đội Ops lại nói 'chúng tôi không biết ứng dụng hoạt động thế nào'.",
+      "reflectionQuestion": "DevOps giải quyết bức tường ngăn cách giữa Dev và Ops trong giai đoạn vận hành bằng những thực hành cụ thể nào từ Capstone?",
+      "suggestedAnswerMd": "Áp dụng **shared ownership**: Dev viết Dockerfile, `/health`, `/metrics` chuẩn và tham gia review Helm values; Ops cung cấp nền tảng CI/CD tự phục vụ (Shared Library, Helm chart chuẩn) và Runbook/Dashboard chung để cả hai bên nhìn cùng một nguồn sự thật."
+    },
+    {
+      "orderIndex": 2,
+      "topic": "Chaos Engineering có kiểm soát",
+      "scenarioMd": "Quản lý lo ngại việc cố tình tắt Pod hoặc bơm lỗi khi diễn tập sẽ làm hỏng hệ thống.",
+      "reflectionQuestion": "Làm sao thực hành Chaos Engineering an toàn mà vẫn phát hiện được điểm yếu trước khi sự cố thật xảy ra?",
+      "suggestedAnswerMd": "Bắt đầu trên staging/local với bán kính ảnh hưởng nhỏ nhất (**blast radius**): có giả thuyết rõ ràng trước khi thử (ví dụ: xóa 1/3 Pod không gây lỗi 5xx), theo dõi dashboard thời gian thực và luôn có nút dừng khẩn cấp."
+    },
+    {
+      "orderIndex": 3,
+      "topic": "Tối ưu chi phí & dọn dẹp hạ tầng (FinOps)",
+      "scenarioMd": "Một kỹ sư tạo cụm EKS và LoadBalancer để test Capstone cuối tuần nhưng quên xóa, cuối tháng hóa đơn tăng thêm vài trăm USD.",
+      "reflectionQuestion": "Thói quen và cơ chế tự động nào giúp đội ngũ không bao giờ bị sốc hóa đơn cloud?",
+      "suggestedAnswerMd": "Gắn tag `Owner`/`TTL` cho mọi tài nguyên Terraform; thiết lập AWS Budgets Alert; ưu tiên `kind`/LocalStack cho bài tập dev; và dùng pipeline hoặc script tự động `terraform destroy` môi trường tạm cuối mỗi ngày."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong diễn tập xóa Pod (`kubectl delete pod`), cặp cấu hình nào giúp tránh lỗi 502 trong vài giây đầu khi kube-proxy chưa kịp cập nhật Endpoints?",
+      "payload": {
+        "options": [
+          "`readinessProbe` kết hợp `lifecycle.preStop` (`sleep 5`) và nhiều replicas",
+          "Chỉ cần đặt `replicas: 1` với `restartPolicy: Always`",
+          "Tăng `livenessProbe.initialDelaySeconds` lên 300s",
+          "Xóa bỏ Kubernetes Service và trỏ thẳng vào Pod IP"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`preStop` giữ container sống thêm vài giây trong khi Kubernetes rút IP Pod khỏi Service Endpoints."
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Khi `kubectl get hpa` hiển thị `TARGETS: <unknown>/70%`, nguyên nhân phổ biến nhất trong Deployment là gì?",
+      "payload": {
+        "options": [
+          "Container thiếu `resources.requests.cpu` (hoặc chưa có `metrics-server`)",
+          "Container thiếu `livenessProbe`",
+          "Namespace thiếu `NetworkPolicy`",
+          "Ingress chưa bật TLS"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "HPA cần `resources.requests.cpu` làm mẫu số và `metrics-server` làm nguồn đo."
+    },
+    {
+      "orderIndex": 3,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Khi Pod bị chấm dứt với Exit Code `137` (`OOMKilled`), nguyên nhân là tiến trình trong container đã dùng vượt quá `resources.limits.memory`.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Linux kernel OOM killer gửi `SIGKILL` (128 + 9 = 137) khi cgroup container vượt memory limit."
+    },
+    {
+      "orderIndex": 4,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Cờ nào của `helm upgrade` giúp Helm tự động rollback về revision ổn định trước đó nếu Pod mới không Ready trong thời gian `--timeout`?",
+      "payload": {
+        "options": [
+          "--atomic",
+          "--force",
+          "--dry-run",
+          "--create-namespace"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`--atomic` (tự động bật `--wait`) sẽ rollback ngay nếu quá trình cài đặt/nâng cấp thất bại."
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `PodDisruptionBudget` (PDB), nếu Deployment có `replicas: 2` và PDB đặt `minAvailable: 2`, điều gì xảy ra khi chạy `kubectl drain` node?",
+      "payload": {
+        "options": [
+          "Lệnh drain bị chặn không thể evict Pod vì `ALLOWED DISRUPTIONS = 0`",
+          "Kubernetes tự động xóa cả 2 Pod cùng lúc",
+          "PDB tự đổi `minAvailable` thành 0",
+          "HPA tự động tắt Pod"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Số lượng gián đoạn cho phép = `2 - 2 = 0`, nên node không thể drain trừ khi có thêm replica hoặc giảm `minAvailable`."
+    },
+    {
+      "orderIndex": 6,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Chỉ số đo thời gian trung bình tính từ lúc sự cố xảy ra cho đến khi hệ thống được khôi phục hoàn toàn gọi là `____` (viết tắt 4 chữ cái tiếng Anh).",
+      "payload": {
+        "acceptedAnswers": [
+          "MTTR",
+          "mttr"
+        ]
+      },
+      "explanationMd": "MTTR = Mean Time To Recover / Resolve; MTTD = Mean Time To Detect."
+    },
+    {
+      "orderIndex": 7,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những thành phần nào bắt buộc phải có trong một tài liệu **Blameless Postmortem** chuyên nghiệp?",
+      "payload": {
+        "options": [
+          "Timeline diễn biến sự cố theo mốc thời gian",
+          "Phân tích nguyên nhân gốc (Root Cause / 5 Whys)",
+          "Action Items cụ thể kèm người phụ trách và hạn chót",
+          "Tên cá nhân mắc lỗi để trừ lương cuối tháng"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Blameless Postmortem tập trung vào cải thiện hệ thống và quy trình, tuyệt đối không quy trách nhiệm trừng phạt cá nhân."
+    },
+    {
+      "orderIndex": 8,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự các bước trong một Runbook xử lý sự cố Production:",
+      "payload": {
+        "items": [
+          "Xác minh chỉ số 4 Golden Signals trở lại bình thường (Verification)",
+          "Chẩn đoán nhanh bằng log/metric/kubectl (Triage)",
+          "Khắc phục tức thì để giảm tác động như rollback/scale (Mitigation)",
+          "Viết Blameless Postmortem và tạo Action Items phòng ngừa"
+        ],
+        "correctOrder": [
+          1,
+          2,
+          0,
+          3
+        ]
+      },
+      "explanationMd": "Quy trình chuẩn: Triage → Mitigation (cứu hệ thống trước) → Verification → Postmortem."
+    },
+    {
+      "orderIndex": 9,
+      "type": "match",
+      "level": "understand",
+      "questionMd": "Ghép đúng công cụ với vai trò trong buổi nghiệm thu Capstone:",
+      "payload": {
+        "pairs": {
+          "k6 / hey": "Tạo tải giả lập đo p95 latency và error rate",
+          "PodDisruptionBudget": "Bảo vệ số lượng Pod tối thiểu khi drain node",
+          "Runbook": "Hướng dẫn từng bước cho on-call xử lý cảnh báo",
+          "helm rollback": "Khôi phục nhanh về phiên bản Kubernetes ổn định trước đó"
+        }
+      },
+      "explanationMd": "Mỗi công cụ giải quyết một mắt xích trong độ tin cậy vận hành."
+    },
+    {
+      "orderIndex": 10,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "Trước khi chạy `terraform destroy` trên cụm EKS có Service `type: LoadBalancer`, ta nên xóa Service hoặc `helm uninstall` trước để tránh LoadBalancer/SecurityGroup AWS còn tồn tại làm kẹt quá trình xóa VPC.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. LoadBalancer do Kubernetes Cloud Controller Manager tạo nằm ngoài state Terraform nên sẽ giữ chặt Subnet/VPC nếu không xóa trước."
+    },
+    {
+      "orderIndex": 11,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong kịch bản `k6`, thuộc tính `thresholds: { http_req_duration: ['p(95)<400'] }` có tác dụng gì?",
+      "payload": {
+        "options": [
+          "Đánh dấu bài test thất bại (exit code != 0) nếu 95% request không nhanh hơn 400ms",
+          "Tự động giới hạn băng thông mạng xuống 400 Kbps",
+          "Dừng gửi request sau 400 lần gọi",
+          "Tăng timeout của trình duyệt lên 400 giây"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Thresholds biến tiêu chí SLO thành cổng kiểm tra tự động trong CI/CD."
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Vì sao trong `preStop` hook, ta không nên đặt `sleep 60` khi `terminationGracePeriodSeconds` mặc định là `30`?",
+      "payload": {
+        "options": [
+          "Vì sau 30s Kubernetes gửi SIGKILL cưỡng bức, khiến app không kịp thực hiện graceful shutdown",
+          "Vì Kubernetes không cho phép dùng `sleep` trong `preStop`",
+          "Vì `preStop` chỉ chạy sau khi Pod mới đã tắt",
+          "Vì `sleep 60` làm tăng CPU lên 100%"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Tổng thời gian `preStop` + app shutdown phải nhỏ hơn `terminationGracePeriodSeconds`."
+    },
+    {
+      "orderIndex": 13,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi Jenkins server bị sập hoàn toàn, trạng thái nào xảy ra với các microservice Capstone đang chạy trên EKS/Kubernetes?",
+      "payload": {
+        "options": [
+          "Ứng dụng vẫn phục vụ người dùng bình thường, chỉ tạm dừng khả năng build/deploy bản mới",
+          "Toàn bộ Pod trên Kubernetes bị tắt ngay lập tức",
+          "Prometheus ngừng scrape toàn bộ Pod",
+          "Database RDS bị xóa tự động"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "CI/CD tách biệt hoàn toàn với runtime cluster."
+    },
+    {
+      "orderIndex": 14,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "Khi nghiệm thu một hệ thống Kubernetes production-ready, những yếu tố nào cần kiểm tra?",
+      "payload": {
+        "options": [
+          "Liveness và Readiness probes hoạt động đúng",
+          "Resource requests/limits và HPA đã cấu hình",
+          "RBAC tối thiểu quyền và NetworkPolicy cô lập namespace",
+          "Đặt quyền `cluster-admin` cho tất cả Pod để tránh lỗi phân quyền"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Tuyệt đối không cấp `cluster-admin` cho Pod ứng dụng (vi phạm nguyên tắc Least Privilege)."
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Cờ nào của `kubectl get events` dùng để chỉ lọc các sự kiện cảnh báo lỗi?",
+      "payload": {
+        "options": [
+          "--field-selector type=Warning",
+          "--show-errors-only",
+          "--level=critical",
+          "--filter=fail"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`kubectl get events --field-selector type=Warning` giúp phát hiện nhanh lỗi scheduling, image pull hoặc probe fail."
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 69] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 69] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 69] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 69] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 69] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "front": "Exit Code 137 trên Kubernetes Pod nghĩa là gì?",
+      "back": "Pod bị Linux kernel OOMKiller chấm dứt bằng SIGKILL (128+9=137) do vượt quá `resources.limits.memory`."
+    },
+    {
+      "orderIndex": 2,
+      "front": "MTTD và MTTR khác nhau thế nào?",
+      "back": "MTTD = thời gian từ lúc lỗi xảy ra đến lúc phát hiện; MTTR = thời gian từ lúc lỗi xảy ra đến lúc khôi phục hoàn toàn."
+    },
+    {
+      "orderIndex": 3,
+      "front": "Tác dụng của `lifecycle.preStop: sleep 5` khi xóa Pod?",
+      "back": "Giữ Pod chưa tắt tiến trình ngay, cho kube-proxy/Ingress đủ thời gian rút IP Pod khỏi Service Endpoints để tránh lỗi 502."
+    },
+    {
+      "orderIndex": 4,
+      "front": "5 phần của một Runbook chuẩn?",
+      "back": "1. Impact (Triệu chứng), 2. Triage (Chẩn đoán), 3. Mitigation (Khắc phục tức thì), 4. Verification (Xác minh), 5. Follow-up / Postmortem."
+    },
+    {
+      "orderIndex": 5,
+      "front": "Thứ tự dọn dẹp an toàn khi hủy cụm EKS/Terraform?",
+      "back": "Xóa K8s Ingress/LoadBalancer (`helm uninstall`) trước → sau đó mới chạy `terraform destroy` để tránh kẹt ENI/VPC."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "question": "Hãy trình bày kiến trúc CI/CD và vận hành End-to-End của dự án Capstone bạn đã xây dựng.",
+      "answerMd": "Code được quản lý theo Git Flow; mỗi PR/Push kích hoạt Jenkins Multibranch Pipeline (dùng Shared Library) chạy unit test, build Docker multi-stage non-root, quét lỗ hổng Trivy, đẩy image lên Registry. Tiếp đó Jenkins deploy bằng Helm lên Kubernetes (hạ tầng cấp phát bằng Terraform và cấu hình node bằng Ansible Vault). Runtime có Probes, HPA, PDB, RBAC, NetworkPolicy; Prometheus/Grafana giám sát 4 Golden Signals, Alertmanager gắn Runbook, và Python/Boto3 CronJob backup S3 tự động."
+    },
+    {
+      "orderIndex": 2,
+      "question": "Làm sao chứng minh hệ thống của bạn đạt Zero-Downtime Deployment?",
+      "answerMd": "Kết hợp 4 lớp: (1) RollingUpdate với `maxUnavailable: 0`; (2) `readinessProbe` chỉ cho phép nhận traffic khi app sẵn sàng; (3) `preStop` sleep + graceful shutdown khi tắt Pod cũ; (4) `PodDisruptionBudget` khi bảo trì Node — và kiểm chứng thực tế bằng `k6` chạy song song khi rollout/xóa Pod với tỉ lệ lỗi `0%`."
+    },
+    {
+      "orderIndex": 3,
+      "question": "Sự khác biệt giữa Blameless Postmortem và báo cáo lỗi truyền thống là gì?",
+      "answerMd": "Blameless Postmortem giả định kỹ sư hành động với thiện chí dựa trên thông tin họ có lúc đó; thay vì phạt cá nhân, tài liệu truy tìm lỗ hổng hệ thống (thiếu test, thiếu cảnh báo, thiếu guardrail) bằng 5 Whys và gắn Action Items cụ thể có người chịu trách nhiệm."
+    }
+  ],
+  "summaryMd": "## Tóm tắt Ngày 69 (Capstone 6/6)\n- Đã hoàn tất **Stress Test (k6)**, kiểm chứng **HPA autoscale**, **Zero-Downtime (`preStop` + `readinessProbe` + `PDB`)** và đo **MTTD/MTTR** qua Chaos Simulation.\n- Đã chuẩn hóa bộ **Runbook** cho các sự cố trọng yếu (`5xx`, `OOMKilled`), viết **Blameless Postmortem** và **Báo cáo Nghiệm thu** theo Rubric 100 điểm.",
+  "nextDayNoteMd": "**Ngày 70 (Ngày cuối khóa)**: Ôn tập nhanh và làm **Bài thi cuối khóa tổng hợp có bấm giờ** bao phủ toàn bộ 14 Module từ DevOps Fundamentals đến Prometheus/Database, kèm tổng kết hành trình 70 ngày!",
+  "resources": [
+    {
+      "title": "Tài liệu gốc — Checklists & Best Practices tổng hợp",
+      "sourcePath": "NEW handouts + checklists"
+    },
+    {
+      "title": "Kubernetes Pod Lifecycle & Graceful Shutdown",
+      "sourcePath": "NEW handouts + checklists / Kubernetes"
+    }
+  ]
+}

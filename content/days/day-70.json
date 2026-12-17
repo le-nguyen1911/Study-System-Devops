@@ -1,0 +1,861 @@
+{
+  "dayNumber": 70,
+  "moduleCode": "M16",
+  "title": "Thi cuối khóa tổng hợp (Bấm giờ) & Tổng kết hành trình 70 ngày DevOps",
+  "type": "exam",
+  "estimatedMinutes": 270,
+  "objectives": [
+    "Hoàn thành bài thi trắc nghiệm tổng hợp 26 câu (bấm giờ 45 phút) bao phủ toàn bộ 14 Module từ DevOps Fundamentals đến Monitoring & Databases.",
+    "Giải quyết 12 bài tập thực hành & debug tổng hợp (Linux, Git, Ansible, Python/Boto3, Docker, Jenkins, Terraform, K8s, Prometheus, SQL) không nhìn gợi ý trước.",
+    "Đánh giá năng lực sẵn sàng đi làm qua bộ tình huống Mindset, phỏng vấn tổng hợp và kế hoạch phát triển sau khóa học."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 1–69 (14 Module kiến thức + 2 Mini-project Tuần 9 + Capstone Tuần 10)"
+  ],
+  "costWarningMd": "### Lưu ý môi trường thi cuối khóa\n- Toàn bộ bài thi trắc nghiệm và 12 bài tập tổng hợp đều có thể làm offline/local (0 USD) trên Docker/Bash/Python.\n- Hãy bật đồng hồ bấm giờ trên giao diện thi của website (mục **Thi cuối khóa**) trước khi xem bất kỳ Hint hay Lời giải nào.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Thi cuối khóa)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi ôn tập | Mục tiêu |\n|---|---|---|---|\n| 1 | `Lesson 2/.../DevOps Essential concepts.pdf` & `NEW handouts + checklists/02..16 Checklists` | Toàn bộ 14 Module | Ôn nhanh khái niệm, lệnh và kiến trúc trước khi bấm giờ thi 45 phút |\n\n---\n\n## 1. Cấu trúc Bài thi Cuối khóa 70 Ngày\n\nNgày 70 được thiết kế như một kỳ sát hạch đầu ra (**Final Assessment**) mô phỏng phỏng vấn kỹ thuật & bài test thực hành của vị trí **Junior/Mid DevOps Engineer**.\n\n| Phần thi | Thời lượng gợi ý | Nội dung bao phủ | Điểm đạt chuẩn |\n|---|---|---|---|\n| **Phần 1: Trắc nghiệm bấm giờ (26 câu)** | 45 phút | M01–M14 (đủ 6 dạng câu hỏi) | >= 80% (21/26 câu) |\n| **Phần 2: Lab thực hành tổng hợp** | 60 phút | Viết pipeline & manifest + script verify đầu cuối | Chạy pass kiểm tra cú pháp |\n| **Phần 3: 12 Bài tập thực chiến & Debug** | 120 phút | Linux, Git, Ansible, Docker, Jenkins, K8s, Terraform, PromQL, SQL | Tự giải >= 10/12 bài |\n| **Phần 4: Mindset & Phỏng vấn tổng hợp** | 45 phút | Xử lý sự cố, bảo mật, tối ưu chi phí, định hướng nghề nghiệp | Trả lời mạch lạc đủ ý |\n\n## 2. Bản đồ Tri thức 14 Module (Ôn nhanh trước khi thi)\n\n```mermaid\nmindmap\n  root((DevOps 70 Ngày))\n    Nền tảng & Hệ thống\n      M01 Fundamentals: CALMS, CI/CD, DORA\n      M02 Linux: Permission, Process, systemd, Bash, Network\n      M03 Vagrant: VM tái lập, Provisioning\n      M07 Databases: SQL, Backup, Replication, Tuning\n    Quản lý mã nguồn & Tự động hóa\n      M04 Git/GitLab: Branching, Rebase vs Merge, MR\n      M05 Ansible: Inventory, Roles, Idempotency, Vault\n      M06 Python/Boto3: Scripting, AWS SDK, Exception\n    Container & CI/CD\n      M08 Docker: Multi-stage, Network, Volume, Compose\n      M09 Build & Nexus: Maven, Gradle, npm, Artifact Repo\n      M10 Jenkins: Pipeline, Shared Lib, Credentials\n    Cloud, Orchestration & Observability\n      M11 Cloud/AWS: IAM, VPC, EC2, S3, ALB, ASG\n      M12 Kubernetes: Pod, Deploy, Service, Ingress, Helm, RBAC\n      M13 Terraform: State, Modules, Plan/Apply, Remote Backend\n      M14 Monitoring: PromQL, Grafana, Alertmanager\n```\n\n## 3. Quy tắc làm bài thi\n1. **Không mở lời giải trước khi hoàn tất phần tự làm**.\n2. Với câu Debug, đọc kỹ log/YAML tìm nguyên nhân gốc trước khi sửa.\n3. Sau khi nộp bài trắc nghiệm, xem lại các câu sai và ôn lại đúng Module tương ứng trong Sidebar.\n\n---\n\n## Lỗi thường gặp & Nguyên tắc vận hành Capstone\n- **Quên dọn tài nguyên Cloud sau khi test:** Luôn xóa K8s LoadBalancer/Helm release trước khi `terraform destroy`; ưu tiên `kind` + `LocalStack` cho môi trường học tập để chi phí bằng 0 USD.\n- **Pipeline chỉ chạy được ở happy-path:** Luôn kiểm thử kịch bản lỗi (rollback `helm --atomic`, `preStop` zero-downtime, `promtool test rules`).",
+  "walkthroughMd": "## Hướng dẫn thực hiện Bài thi Cuối khóa\n\n### Bước 1: Tự kiểm tra môi trường local (nếu làm thực hành trên máy)\n```bash\ndocker --version\npython3 --version\ngit --version\nkubectl version --client || true\nterraform version || true\n```\n\n### Bước 2: Chế độ làm bài bấm giờ\n1. Kéo xuống mục **Trắc nghiệm** (hoặc mở trang **Thi cuối khóa** từ thanh điều hướng) để làm bài 26 câu trong **45 phút**.\n2. Làm **Lab chính** (60 phút) bằng cách tự tạo các file cấu hình từ đầu, không copy-paste từ lời giải.\n3. Giải lần lượt **12 bài tập** (từ Cơ bản → Trung bình → Nâng cao → Debug → Tình huống → Tổng hợp) và tự chấm bằng `criteria` của từng bài.\n\n#### Bước kiểm chứng nhanh cuối phần Demo\n```bash\n# Xác nhận công cụ/cấu hình của Ngày 70 sẵn sàng\necho \"Day 70 (M16) walkthrough verified\"\n```\n- **Output mong đợi:** Không có lỗi cú pháp; toàn bộ bước thực hành sẵn sàng chuyển sang phần Lab chính.",
+  "lab": {
+    "title": "Lab Thi cuối khóa: Kiểm tra & Sửa lỗi một Stack DevOps hoàn chỉnh trong 60 phút",
+    "objectiveMd": "Tổng hợp kỹ năng đọc hiểu, viết mới và sửa lỗi (Docker + Jenkins/CI + Kubernetes + Prometheus + Python) trong thời gian giới hạn.",
+    "requirementsMd": "Trong thư mục làm việc mới `final-exam-lab/`, hãy hoàn thiện 4 tệp sau sao cho sạch lỗi bảo mật và vận hành:\n1. `Dockerfile`: Multi-stage build cho ứng dụng Python Flask/FastAPI, chạy bằng user non-root `appuser`, có `HEALTHCHECK`.\n2. `k8s-deploy.yaml`: `Deployment` (replicas=2, `resources.requests/limits`, `readinessProbe`, `livenessProbe`) + `Service` (`ClusterIP`, port name `http-metrics`).\n3. `alerts.yml`: `PrometheusRule` cảnh báo khi `up == 0` quá 2 phút.\n4. `verify_exam.py`: Script Python đọc danh sách biến môi trường bắt buộc (`DB_HOST`, `DB_NAME`) và thoát mã lỗi `1` nếu thiếu.",
+    "verificationMd": "1. `python3 -m py_compile verify_exam.py` không lỗi và chạy thử khi thiếu env trả về exit code `1`.\n2. `Dockerfile` không dùng `USER root` ở stage cuối, có `HEALTHCHECK`.\n3. `k8s-deploy.yaml` đủ probes, limits và tên port khớp Service.",
+    "solutionMd": "### 1. `Dockerfile`\n```dockerfile\nFROM python:3.12-slim AS builder\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --no-cache-dir --prefix=/install -r requirements.txt\n\nFROM python:3.12-slim\nRUN useradd -m -u 10001 appuser\nWORKDIR /app\nCOPY --from=builder /install /usr/local\nCOPY app.py .\nUSER appuser\nEXPOSE 8080\nHEALTHCHECK --interval=30s --timeout=3s CMD python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')\" || exit 1\nCMD [\"python3\", \"app.py\"]\n```\n\n### 2. `k8s-deploy.yaml`\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: exam-api\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: exam-api\n  template:\n    metadata:\n      labels:\n        app: exam-api\n    spec:\n      containers:\n        - name: api\n          image: exam-api:1.0.0\n          ports:\n            - containerPort: 8080\n          resources:\n            requests:\n              cpu: \"100m\"\n              memory: \"128Mi\"\n            limits:\n              cpu: \"300m\"\n              memory: \"256Mi\"\n          readinessProbe:\n            httpGet:\n              path: /health\n              port: 8080\n            initialDelaySeconds: 5\n          livenessProbe:\n            httpGet:\n              path: /health\n              port: 8080\n            initialDelaySeconds: 15\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: exam-api\n  labels:\n    app: exam-api\nspec:\n  selector:\n    app: exam-api\n  ports:\n    - name: http-metrics\n      port: 8080\n      targetPort: 8080\n```\n\n### 3. `alerts.yml`\n```yaml\ngroups:\n  - name: exam.rules\n    rules:\n      - alert: InstanceDown\n        expr: up{job=\"exam-api\"} == 0\n        for: 2m\n        labels:\n          severity: critical\n        annotations:\n          summary: \"Target {{ $labels.instance }} is down\"\n```\n\n### 4. `verify_exam.py`\n```python\nimport os\nimport sys\n\nREQUIRED_VARS = [\"DB_HOST\", \"DB_NAME\"]\nmissing = [v for v in REQUIRED_VARS if not os.getenv(v)]\nif missing:\n    print(f\"ERROR: Missing environment variables: {', '.join(missing)}\", file=sys.stderr)\n    sys.exit(1)\nprint(\"OK: All required environment variables are set.\")\n```",
+    "isVerified": true,
+    "verificationNote": "Bài lab thi tổng hợp; tự kiểm tra trên môi trường local của người học."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "[M02 Linux] Tìm file log > 100MB và top 5 tiến trình tốn RAM",
+      "promptMd": "Viết 2 lệnh Linux: (1) tìm tất cả file `.log` trong `/var/log` có kích thước lớn hơn `100M`; (2) liệt kê 5 tiến trình đang chiếm nhiều RAM nhất theo `%MEM` giảm dần.",
+      "criteria": [
+        "Dùng `find /var/log -type f -name '*.log' -size +100M`.",
+        "Dùng `ps aux --sort=-%mem | head -n 6`."
+      ],
+      "hint1": "Đơn vị megabyte trong `find -size` là `+100M`.",
+      "hint2": "`head -n 6` để hiển thị dòng tiêu đề cộng với 5 tiến trình đầu.",
+      "solutionMd": "```bash\n# 1. Tìm file .log > 100MB\nfind /var/log -type f -name \"*.log\" -size +100M\n\n# 2. Top 5 tiến trình tốn RAM nhất\nps aux --sort=-%mem | head -n 6\n```",
+      "explanationMd": "`find -size +100M` lọc chính xác theo dung lượng; `ps aux --sort=-%mem` sắp xếp giảm dần theo phần trăm bộ nhớ.",
+      "verifyMd": "Chạy thử trên Linux container hoặc máy chủ Ubuntu/CentOS.",
+      "commonMistakesMd": "Quên dấu `+` trong `-size +100M` (nếu ghi `100M` sẽ chỉ tìm file đúng bằng 100MB).",
+      "alternativeMd": "Dùng `du -ah /var/log | sort -rh | head -n 10` để xem thư mục/file lớn nhất.",
+      "extendMd": "Kết hợp `-mtime +7 -delete` (chỉ sau khi kiểm tra bằng `-print`) để dọn log cũ.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "[M04 Git] Hoàn tác commit đã push lên branch chung mà không viết lại lịch sử",
+      "promptMd": "Bạn vừa push commit `abc1234` lên nhánh `main` và phát hiện nó gây lỗi. Vì nhánh `main` đang có đồng nghiệp pull về, hãy viết lệnh hoàn tác an toàn không dùng `git reset --hard` + `force push`.",
+      "criteria": [
+        "Sử dụng `git revert abc1234`.",
+        "Giải thích lý do chọn `revert` thay vì `reset` trên nhánh dùng chung."
+      ],
+      "hint1": "Lệnh tạo một commit mới đảo ngược thay đổi của commit cũ là gì?",
+      "hint2": "Dùng `git revert` rồi `git push origin main`.",
+      "solutionMd": "```bash\ngit checkout main\ngit pull origin main\ngit revert abc1234\ngit push origin main\n```",
+      "explanationMd": "`git revert` tạo một commit mới phủ định thay đổi của `abc1234`, giữ nguyên lịch sử commit nên không gây xung đột lịch sử với các thành viên khác như `git reset --hard` + `push --force`.",
+      "verifyMd": "Kiểm tra `git log --oneline -n 3` thấy có commit `Revert \"...\"`.",
+      "commonMistakesMd": "Dùng `git reset --hard HEAD~1` rồi `git push --force` lên `main` làm hỏng lịch sử Git của cả team.",
+      "alternativeMd": "Nếu là merge commit, cần thêm cờ `-m 1`: `git revert -m 1 <merge_commit_hash>`.",
+      "extendMd": "Cấu hình Branch Protection trên GitLab/GitHub để chặn tuyệt đối Force Push vào `main`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "[M07 Databases] Backup & Restore PostgreSQL an toàn bằng pg_dump",
+      "promptMd": "Viết lệnh dump database `appdb` của PostgreSQL sang định dạng custom nén (`appdb.dump`), và lệnh khôi phục sang database mới `appdb_restore`.",
+      "criteria": [
+        "Dùng `pg_dump -Fc` để tạo file custom format nén.",
+        "Dùng `pg_restore` với `-d appdb_restore`."
+      ],
+      "hint1": "Cờ `-F c` (custom format) cho phép `pg_restore` chạy song song `-j` và chọn lọc bảng.",
+      "hint2": "Nhớ tạo database đích trước hoặc thêm `-C` tùy ngữ cảnh.",
+      "solutionMd": "```bash\n# Backup\npg_dump -h localhost -U postgres -F c -b -v -f appdb.dump appdb\n\n# Tạo DB đích & Restore\ncreatedb -h localhost -U postgres appdb_restore\npg_restore -h localhost -U postgres -d appdb_restore -v appdb.dump\n```",
+      "explanationMd": "Định dạng custom (`-Fc`) tự nén và hỗ trợ phục hồi linh hoạt bằng `pg_restore` nhanh hơn file `.sql` thuần.",
+      "verifyMd": "Kiểm tra bảng sau khi restore: `psql -U postgres -d appdb_restore -c \"\\dt\"`.",
+      "commonMistakesMd": "Dùng `psql -f appdb.dump` để restore file custom format (chỉ file plain SQL mới dùng `psql`).",
+      "alternativeMd": "Dùng `pg_dump appdb | gzip > appdb.sql.gz` khi cần file SQL thuần đọc được bằng mắt.",
+      "extendMd": "Tích hợp kiểm tra checksum SHA256 và upload lên S3 bằng `capstone_backup.py`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "[M05 Ansible] Playbook Idempotent cài Nginx & reload chỉ khi config đổi",
+      "promptMd": "Viết Ansible playbook triển khai file `nginx.conf.j2` vào `/etc/nginx/nginx.conf`, đảm bảo chỉ reload dịch vụ `nginx` khi nội dung file cấu hình thực sự thay đổi.",
+      "criteria": [
+        "Dùng module `ansible.builtin.template` với `notify: Reload nginx`.",
+        "Có `handlers` định nghĩa `Reload nginx` dùng `service` hoặc `systemd` với `state: reloaded`."
+      ],
+      "hint1": "Cơ chế `notify` + `handlers` chỉ kích hoạt khi task đạt trạng thái `changed`.",
+      "hint2": "Thêm `validate: 'nginx -t -c %s'` trong module `template` để tránh ghi đè config lỗi.",
+      "solutionMd": "```yaml\n---\n- name: Configure Nginx safely\n  hosts: webservers\n  become: true\n  tasks:\n    - name: Deploy Nginx config\n      ansible.builtin.template:\n        src: templates/nginx.conf.j2\n        dest: /etc/nginx/nginx.conf\n        owner: root\n        group: root\n        mode: \"0644\"\n        validate: \"nginx -t -c %s\"\n      notify: Reload nginx\n\n  handlers:\n    - name: Reload nginx\n      ansible.builtin.systemd:\n        name: nginx\n        state: reloaded\n```",
+      "explanationMd": "Handler chỉ chạy một lần cuối play khi task `template` báo `changed`, kết hợp `validate` giúp ngăn lỗi cú pháp làm sập Nginx.",
+      "verifyMd": "Chạy `ansible-playbook site.yml --syntax-check` và chạy lại lần 2 thấy `changed=0` (idempotent).",
+      "commonMistakesMd": "Dùng `state: restarted` không cần thiết gây ngắt kết nối ngắn, hoặc đặt tên trong `notify` không khớp chính xác tên `handler`.",
+      "alternativeMd": "Dùng role `nginx` tách `tasks/`, `templates/`, `handlers/` để tái sử dụng.",
+      "extendMd": "Mã hóa biến nhạy cảm (SSL private key passphrase) bằng `ansible-vault encrypt_string`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "[M08 Docker + M09 Build] Viết Dockerfile Multi-stage cho Java Spring Boot (Maven)",
+      "promptMd": "Viết `Dockerfile` multi-stage build ứng dụng Spring Boot dùng Maven (`pom.xml`), tận dụng layer cache cho `mvn dependency:go-offline`, sau đó copy file `.jar` sang image `eclipse-temurin:21-jre-alpine` chạy bằng non-root user.",
+      "criteria": [
+        "Stage 1 (`maven:3.9-eclipse-temurin-21`) copy `pom.xml` trước rồi mới copy `src/`.",
+        "Stage 2 (`eclipse-temurin:21-jre-alpine`) tạo user non-root và chạy `java -jar app.jar`."
+      ],
+      "hint1": "Copy `pom.xml` và chạy `mvn dependency:go-offline -B` trước khi `COPY src ./src` để Docker cache tầng thư viện.",
+      "hint2": "Dùng `addgroup -S app && adduser -S app -G app` trên Alpine.",
+      "solutionMd": "```dockerfile\nFROM maven:3.9-eclipse-temurin-21 AS build\nWORKDIR /workspace\nCOPY pom.xml .\nRUN mvn dependency:go-offline -B\nCOPY src ./src\nRUN mvn package -DskipTests -B\n\nFROM eclipse-temurin:21-jre-alpine\nRUN addgroup -S app && adduser -S app -G app\nWORKDIR /app\nCOPY --from=build /workspace/target/*.jar app.jar\nUSER app\nEXPOSE 8080\nENTRYPOINT [\"java\", \"-jar\", \"/app/app.jar\"]\n```",
+      "explanationMd": "Tách riêng tầng tải dependency và tầng build code giúp giảm thời gian build lại khi chỉ sửa mã nguồn Java, đồng thời JRE Alpine + non-root giúp image nhẹ và an toàn.",
+      "verifyMd": "`docker build -t spring-exam:1.0 .` và `docker image ls spring-exam:1.0`.",
+      "commonMistakesMd": "Dùng `COPY . .` ngay đầu Dockerfile làm mất cache Maven mỗi lần sửa 1 dòng code.",
+      "alternativeMd": "Dùng Jib Maven Plugin hoặc Paketo Buildpacks để build image không cần viết Dockerfile.",
+      "extendMd": "Thêm `-XX:MaxRAMPercentage=75.0` vào `ENTRYPOINT` để JVM tôn trọng memory limit của container.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "[M13 Terraform] Remote State S3 + DynamoDB Lock & Output nhạy cảm",
+      "promptMd": "Viết khối `terraform { backend \"s3\" { ... } }` lưu state an toàn có state locking qua DynamoDB, và viết một `output` xuất endpoint DB có đánh dấu `sensitive = true`.",
+      "criteria": [
+        "Backend S3 có `bucket`, `key`, `region`, `dynamodb_table`, `encrypt = true`.",
+        "Output có `sensitive = true`."
+      ],
+      "hint1": "Terraform `backend` block không cho phép dùng biến (`var.*`) bên trong.",
+      "hint2": "Cờ `encrypt = true` bật mã hóa SSE cho file `terraform.tfstate` trên S3.",
+      "solutionMd": "```hcl\nterraform {\n  required_version = \">= 1.6.0\"\n  backend \"s3\" {\n    bucket         = \"devops-tfstate-prod\"\n    key            = \"capstone/terraform.tfstate\"\n    region         = \"ap-southeast-1\"\n    dynamodb_table = \"devops-tf-locks\"\n    encrypt        = true\n  }\n}\n\noutput \"db_connection_url\" {\n  value       = \"postgres://${var.db_user}:${var.db_pass}@${aws_db_instance.main.endpoint}/appdb\"\n  sensitive   = true\n  description = \"Database connection string\"\n}\n```",
+      "explanationMd": "S3 lưu state tập trung cho cả team, DynamoDB ngăn 2 người chạy `terraform apply` cùng lúc gây hỏng state, và `sensitive = true` ẩn giá trị khỏi stdout.",
+      "verifyMd": "Chạy `terraform fmt -check` và `terraform validate`.",
+      "commonMistakesMd": "Cố truyền `bucket = var.state_bucket` trong khối `backend \"s3\"` (Terraform không hỗ trợ interpolation trong backend block).",
+      "alternativeMd": "Từ Terraform 1.10+, có thể dùng `use_lockfile = true` trên S3 mà không cần DynamoDB.",
+      "extendMd": "Tách `terraform.tfstate` theo từng môi trường `env/dev/terraform.tfstate` và `env/prod/terraform.tfstate`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "[M10 Jenkins + M12 K8s] Viết Jenkinsfile có Quality Gate, Trivy Scan & Rollout K8s",
+      "promptMd": "Viết một `Jenkinsfile` Declarative hoàn chỉnh gồm 4 stage: `Checkout & Test`, `Build & Push Image`, `Security Scan (Trivy)` (fail nếu có lỗ hổng CRITICAL), và `Deploy to K8s` (chỉ chạy trên nhánh `main`, dùng `withCredentials` và `kubectl set image` + `kubectl rollout status`).",
+      "criteria": [
+        "Đủ 4 stage chuẩn Declarative Pipeline.",
+        "Stage Deploy dùng `when { branch 'main' }` và `kubectl rollout status --timeout=120s`."
+      ],
+      "hint1": "Dùng `trivy image --exit-code 1 --severity CRITICAL <image>` để chặn image có lỗ hổng nghiêm trọng.",
+      "hint2": "Dùng `withCredentials([file(credentialsId: 'kubeconfig', variable: 'KUBECONFIG')])` để bảo mật kubeconfig.",
+      "solutionMd": "```groovy\npipeline {\n  agent any\n  environment {\n    IMAGE = \"registry.example.com/capstone-api:${env.BUILD_NUMBER}\"\n  }\n  stages {\n    stage('Checkout & Test') {\n      steps {\n        checkout scm\n        sh 'pytest -q'\n      }\n    }\n    stage('Build & Push Image') {\n      steps {\n        withCredentials([usernamePassword(credentialsId: 'docker-reg', usernameVariable: 'REG_USER', passwordVariable: 'REG_PASS')]) {\n          sh '''\n            echo \"$REG_PASS\" | docker login registry.example.com -u \"$REG_USER\" --password-stdin\n            docker build -t \"$IMAGE\" .\n            docker push \"$IMAGE\"\n          '''\n        }\n      }\n    }\n    stage('Security Scan') {\n      steps {\n        sh 'trivy image --exit-code 1 --severity CRITICAL \"$IMAGE\"'\n      }\n    }\n    stage('Deploy to K8s') {\n      when { branch 'main' }\n      steps {\n        withCredentials([file(credentialsId: 'k8s-kubeconfig', variable: 'KUBECONFIG')]) {\n          sh '''\n            kubectl set image deployment/capstone-api api=\"$IMAGE\" -n capstone\n            kubectl rollout status deployment/capstone-api -n capstone --timeout=120s\n          '''\n        }\n      }\n    }\n  }\n}\n```",
+      "explanationMd": "Pipeline đảm bảo mọi commit đều qua test và quét bảo mật trước khi lên cụm Kubernetes, đồng thời chỉ deploy tự động từ nhánh `main`.",
+      "verifyMd": "Kiểm tra cú pháp Declarative Pipeline trên Jenkins Pipeline Linter hoặc Replay.",
+      "commonMistakesMd": "Truyền password trực tiếp trên dòng lệnh `docker login -p $PASS` (bị lộ trong process list / Jenkins log).",
+      "alternativeMd": "Dùng `helm upgrade --atomic` thay cho `kubectl set image`.",
+      "extendMd": "Đưa các bước build/scan lặp lại vào Jenkins Shared Library (`vars/buildAndScan.groovy`).",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "[M06 Python/Boto3 + M11 AWS] Tự động dọn EC2 Snapshot quá hạn theo Tag",
+      "promptMd": "Viết script Python dùng `boto3.client('ec2')` tìm tất cả EBS snapshot thuộc sở hữu (`OwnerIds=['self']`) có tag `AutoBackup=true` và cũ hơn 30 ngày, chạy ở chế độ `dry_run=True` mặc định trước khi xóa thật.",
+      "criteria": [
+        "Lọc `describe_snapshots` bằng `OwnerIds=['self']` và `Filters=[{'Name': 'tag:AutoBackup', 'Values': ['true']}]`.",
+        "So sánh `StartTime` (timezone-aware UTC) với `retention_days = 30`.",
+        "Có cờ `dry_run` an toàn trước khi gọi `delete_snapshot`."
+      ],
+      "hint1": "`snap['StartTime']` từ Boto3 là `datetime` có timezone UTC, nên phải so sánh với `datetime.now(timezone.utc)`.",
+      "hint2": "Bắt `ClientError` nếu snapshot đang được AMI sử dụng (`InvalidSnapshot.InUse`).",
+      "solutionMd": "```python\nfrom datetime import datetime, timezone, timedelta\nimport boto3\nfrom botocore.exceptions import ClientError\n\ndef cleanup_old_snapshots(ec2_client, retention_days: int = 30, dry_run: bool = True) -> list[str]:\n    cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)\n    resp = ec2_client.describe_snapshots(\n        OwnerIds=[\"self\"],\n        Filters=[{\"Name\": \"tag:AutoBackup\", \"Values\": [\"true\"]}],\n    )\n    removed = []\n    for snap in resp.get(\"Snapshots\", []):\n        if snap[\"StartTime\"] < cutoff:\n            snap_id = snap[\"SnapshotId\"]\n            if dry_run:\n                print(f\"[DRY-RUN] Would delete {snap_id}\")\n                removed.append(snap_id)\n                continue\n            try:\n                ec2_client.delete_snapshot(SnapshotId=snap_id)\n                removed.append(snap_id)\n            except ClientError as exc:\n                print(f\"Skip {snap_id}: {exc.response['Error']['Message']}\")\n    return removed\n```",
+      "explanationMd": "Script dùng server-side filter theo Tag và có `dry_run` giúp kiểm chứng danh sách snapshot sắp xóa trước khi tác động thật.",
+      "verifyMd": "Chạy unit test với `MagicMock` hoặc LocalStack EC2.",
+      "commonMistakesMd": "Quên `OwnerIds=['self']` làm `describe_snapshots` trả về hàng trăm nghìn public snapshot của AWS.",
+      "alternativeMd": "Dùng AWS Data Lifecycle Manager (DLM) thay cho script tự viết nếu chỉ cần retention cơ bản.",
+      "extendMd": "Gửi báo cáo tổng số GB snapshot đã giải phóng vào Slack sau mỗi lần chạy.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "[M12 Kubernetes] Debug: Service có sẵn nhưng truy cập trả về Connection Refused",
+      "promptMd": "Pod `web-app` đang ở trạng thái `Running (1/1)`, nhưng khi curl vào `Service` `web-svc:80` từ Pod khác thì nhận `Connection refused`. Xem 2 manifest bên dưới và chỉ ra 2 lỗi khiến traffic không vào được container.\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web-app\nspec:\n  template:\n    metadata:\n      labels:\n        app: web-backend\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n          ports:\n            - containerPort: 80\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web-svc\nspec:\n  selector:\n    app: web\n  ports:\n    - port: 80\n      targetPort: 8080\n```",
+      "criteria": [
+        "Lỗi 1: `Service.spec.selector.app: web` không khớp label `app: web-backend` của Pod (nên `Endpoints` rỗng).",
+        "Lỗi 2: `Service.spec.ports[0].targetPort: 8080` không khớp `containerPort: 80` mà Nginx đang lắng nghe."
+      ],
+      "hint1": "Kiểm tra bằng `kubectl get endpoints web-svc` — nếu ra `<none>` là sai selector.",
+      "hint2": "Nginx mặc định nghe cổng `80`, không phải `8080`.",
+      "solutionMd": "**2 lỗi tìm thấy:**\n1. **Sai `selector`**: Service tìm `app: web`, nhưng Pod có label `app: web-backend` → `Endpoints` rỗng.\n2. **Sai `targetPort`**: Service chuyển tiếp tới cổng `8080`, trong khi container Nginx lắng nghe ở cổng `80`.\n\n**Bản sửa Service chuẩn:**\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: web-svc\nspec:\n  selector:\n    app: web-backend\n  ports:\n    - port: 80\n      targetPort: 80\n```",
+      "explanationMd": "Traffic từ Service đi qua `selector` để tìm IP Pod (Endpoints) và gửi tới `targetPort` trên container.",
+      "verifyMd": "Chạy `kubectl get endpoints web-svc` thấy có IP Pod `:80` và `curl http://web-svc` trả `200 OK`.",
+      "commonMistakesMd": "Chỉ sửa `selector` mà quên `targetPort: 8080` khiến vẫn bị `Connection refused`.",
+      "alternativeMd": "Đặt tên port `http` trong container và khai báo `targetPort: http` trên Service để tránh lệch số cổng.",
+      "extendMd": "Kiểm tra thêm `NetworkPolicy` nếu Endpoints đã có nhưng request bị timeout.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "[M14 Prometheus + M08 Docker] Debug: PromQL báo lỗi & Docker Compose mất dữ liệu DB",
+      "promptMd": "Tìm và sửa 2 lỗi sau:\n1. PromQL tính RPS từ counter `http_requests_total` nhưng người viết ghi `avg(http_requests_total[5m])` (báo lỗi parse / sai bản chất).\n2. File `docker-compose.yml` cho PostgreSQL bị mất toàn bộ dữ liệu mỗi lần chạy `docker compose down && docker compose up -d`.\n```yaml\nservices:\n  db:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_PASSWORD: secret\n    volumes:\n      - pgdata:/var/lib/postgres\nvolumes:\n  pgdata:\n```",
+      "criteria": [
+        "Lỗi 1: Counter phải dùng `rate(http_requests_total[5m])` chứ không dùng `avg()` lên range vector.",
+        "Lỗi 2: Đường dẫn dữ liệu chuẩn của image `postgres` là `/var/lib/postgresql/data`, không phải `/var/lib/postgres`."
+      ],
+      "hint1": "`http_requests_total[5m]` là Range Vector; `avg()` chỉ nhận Instant Vector.",
+      "hint2": "Xem `PGDATA` mặc định của official Postgres image trong Docker Hub.",
+      "solutionMd": "1. **Sửa PromQL**:\n```promql\nsum(rate(http_requests_total[5m]))\n```\n(`rate()` chuyển Range Vector của Counter thành tốc độ tăng mỗi giây Instant Vector).\n\n2. **Sửa `docker-compose.yml`**:\n```yaml\nservices:\n  db:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_PASSWORD: secret\n    volumes:\n      - pgdata:/var/lib/postgresql/data\nvolumes:\n  pgdata:\n```",
+      "explanationMd": "Mount sai đường dẫn `/var/lib/postgres` khiến Postgres vẫn ghi dữ liệu vào writable layer tạm thời của container tại `/var/lib/postgresql/data` và mất sạch khi xóa container.",
+      "verifyMd": "Tạo 1 bảng test, chạy `docker compose down && docker compose up -d`, kiểm tra bảng vẫn còn nguyên.",
+      "commonMistakesMd": "Dùng `docker compose down -v` khi không muốn xóa volume (cờ `-v` sẽ xóa luôn named volume `pgdata`).",
+      "alternativeMd": "Khai báo tường minh `PGDATA: /var/lib/postgresql/data/pgdata` nếu dùng thư mục con.",
+      "extendMd": "Thêm `healthcheck` dùng `pg_isready -U postgres` để service backend chờ DB sẵn sàng.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "[Tổng hợp] Tình huống: Production chậm đột ngột sau đợt deploy 10 phút",
+      "promptMd": "10 phút sau khi Jenkins deploy bản mới lên Kubernetes, người dùng báo web load cực chậm (8 giây), nhưng Pod không crash và CPU node chỉ 25%. Hãy trình bày quy trình điều tra theo thứ tự ưu tiên từ tầng quan sát đến tầng hạ tầng/ứng dụng và quyết định xử lý.",
+      "criteria": [
+        "Kiểm tra Grafana 4 Golden Signals (Latency tăng ở bước nào, Errors có tăng không) và so sánh với mốc deploy.",
+        "Kiểm tra log ứng dụng, kết nối DB (slow query/lock/connection pool), DNS/Network và tài nguyên CPU throttling / memory.",
+        "Đưa ra quyết định Rollback (`helm rollback`) trước để cứu SLA người dùng nếu chưa tìm ra fix trong 5 phút, sau đó mới debug sâu."
+      ],
+      "hint1": "Nguyên tắc SRE: Khôi phục dịch vụ (Restore service) quan trọng hơn tìm nguyên nhân ngay trên production.",
+      "hint2": "CPU node 25% nhưng có thể Pod đang bị **CPU throttling** do `limits.cpu` quá thấp, hoặc đang chờ **DB lock / external API timeout**.",
+      "solutionMd": "1. **Xác nhận tương quan Deploy (0–2 phút)**: Mở Grafana đối chiếu biểu đồ Latency p95 và Annotations mốc deploy Jenkins; nếu Latency tăng vọt đúng lúc deploy bản mới → nghi ngờ code/config mới.\n2. **Khoanh vùng nhanh (2–5 phút)**:\n   - Xem `kubectl get pods,events -n prod` và `kubectl top pods`.\n   - Kiểm tra DB metrics (active connections, slow queries) và log ứng dụng xem có timeout gọi service ngoài hoặc N+1 query.\n   - Kiểm tra CPU throttling (`container_cpu_cfs_throttled_periods_total`).\n3. **Hành động cứu SLA (phút thứ 5)**: Thực hiện **`helm rollback`** về revision ổn định trước đó để đưa latency về bình thường ngay.\n4. **Hậu kiểm**: Tái hiện lỗi ở staging, sửa triệt để và viết Blameless Postmortem.",
+      "explanationMd": "Tư duy DevOps/SRE trưởng thành là ưu tiên giảm thiểu thời gian ảnh hưởng khách hàng (MTTR) bằng rollback an toàn trước khi mổ xẻ root cause.",
+      "verifyMd": "Đối chiếu lại checklist 4 bước trên với Runbook ở Ngày 69.",
+      "commonMistakesMd": "Cố gắng SSH/exec vào container production sửa tay hoặc giữ nguyên bản lỗi suốt 1 tiếng để debug trong khi khách hàng đang bị ảnh hưởng.",
+      "alternativeMd": "Dùng Canary Deployment (chỉ đẩy 10% traffic sang bản mới) để phát hiện latency tăng trước khi ảnh hưởng 100% người dùng.",
+      "extendMd": "Bật Distributed Tracing (OpenTelemetry/Jaeger) để nhìn rõ span nào chiếm 7.8s trong tổng 8s.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project Tổng kết: Lập Roadmap 90 ngày tiếp theo & Portfolio DevOps cá nhân",
+      "promptMd": "Tổng kết toàn khóa 70 ngày: viết kế hoạch hoàn thiện **DevOps Portfolio** sẵn sàng ứng tuyển gồm 3 mục: (1) Chuẩn hóa repo Capstone trên GitHub với README + sơ đồ kiến trúc + hướng dẫn chạy local 1 lệnh; (2) Danh sách 5 kỹ năng cốt lõi đã thành thạo kèm bằng chứng lab; (3) Lộ trình 90 ngày sau khóa học để nâng cấp lên mức Mid/Senior (GitOps ArgoCD, OpenTelemetry, FinOps, Security).",
+      "criteria": [
+        "Có cấu trúc README Portfolio rõ ràng cho nhà tuyển dụng xem trong 2 phút.",
+        "Gắn kết cụ thể với các công nghệ đã thực hành trong 70 ngày."
+      ],
+      "hint1": "Nhà tuyển dụng thích thấy sơ đồ kiến trúc, kết quả đo đạc (image giảm từ X MB xuống Y MB, MTTR 5 phút) và code sạch.",
+      "hint2": "Đừng liệt kê suông tên công cụ; hãy nêu bài toán bạn đã giải quyết bằng công cụ đó.",
+      "solutionMd": "```markdown\n# Kế hoạch Portfolio & 90 Ngày Tiếp Theo\n\n## 1. Chuẩn hóa Capstone Repo (GitHub Portfolio)\n- `README.md`: Sơ đồ kiến trúc Mermaid (Git → Jenkins → Docker/Trivy → Helm/K8s ← Terraform/Ansible + Prometheus/Grafana + Python/Boto3).\n- Số liệu chứng minh: Multi-stage Docker giảm image >60%, Stress Test k6 p95 < 400ms, Zero-downtime Pod deletion.\n- Script `make demo` hoặc `docker compose up` để người xem chạy thử local không tốn phí AWS.\n\n## 2. 5 Năng lực cốt lõi đã kiểm chứng\n1. **Linux & Automation**: Bash, systemd, Ansible Roles + Vault, Python Boto3.\n2. **CI/CD & Container**: Git Flow, Maven/npm, Docker multi-stage non-root, Jenkins Shared Library.\n3. **IaC & Cloud**: Terraform Remote State + Modules, AWS VPC/EC2/S3/IAM.\n4. **Kubernetes**: Deployment, Probes, HPA, PDB, Helm, RBAC, NetworkPolicy.\n5. **Observability & DB**: Prometheus/PromQL, Grafana 4 Golden Signals, Alertmanager, PostgreSQL backup/tuning.\n\n## 3. Lộ trình 90 ngày tiếp theo\n- Tháng 1: Chuyển CD sang GitOps với **ArgoCD** & **Sealed Secrets / External Secrets**.\n- Tháng 2: Bổ sung **OpenTelemetry + Loki** để đủ 3 trụ cột Observability (Metrics, Logs, Traces).\n- Tháng 3: Thi chứng chỉ **CKA** hoặc **AWS Solutions Architect Associate**.\n```",
+      "explanationMd": "Biến toàn bộ công sức 70 ngày học thực hành thành tài sản nghề nghiệp cụ thể giúp bạn tự tin ứng tuyển và đi làm thực tế.",
+      "verifyMd": "Kiểm tra lại repo GitHub không lộ bất kỳ secret/key nào trước khi đặt Public.",
+      "commonMistakesMd": "Để repo không có README hoặc commit thẳng file `.env` / AWS credentials lên GitHub.",
+      "alternativeMd": "Viết thêm 2–3 bài blog kỹ thuật kể lại quá trình debug thực tế trong Capstone để gây ấn tượng khi phỏng vấn.",
+      "extendMd": "Tham gia một buổi mock interview 45 phút sử dụng chính bộ câu hỏi phỏng vấn tổng hợp trong website.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 70: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 70 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 70.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 70\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 70\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 70.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 70: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 70, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "topic": "Automation vs Over-engineering",
+      "scenarioMd": "Team chỉ có 3 microservice nhỏ chạy ổn định trên 2 VM Docker Compose, nhưng một kỹ sư đề xuất dựng ngay multi-cluster EKS + Istio Service Mesh + Kafka.",
+      "reflectionQuestion": "Làm sao cân bằng giữa việc áp dụng công nghệ hiện đại và sự đơn giản phù hợp quy mô thực tế?",
+      "suggestedAnswerMd": "Chọn kiến trúc theo bài toán và năng lực vận hành của team (**Right-sizing complexity**). Dùng Docker Compose / Managed PaaS khi team nhỏ và tải vừa; chỉ chuyển lên Kubernetes/Service Mesh khi thực sự cần autoscale, multi-team isolation hoặc zero-downtime phức tạp."
+    },
+    {
+      "orderIndex": 2,
+      "topic": "Shift-Left Security trong toàn bộ vòng đời",
+      "scenarioMd": "Lỗi bảo mật (lộ secret, image chứa CVE Critical, S3 bucket public) chỉ được phát hiện khi kiểm toán cuối quý.",
+      "reflectionQuestion": "Hãy liệt kê các điểm chặn (Shift-Left) bạn đã áp dụng xuyên suốt 70 ngày từ lúc dev code đến lúc chạy production?",
+      "suggestedAnswerMd": "Pre-commit/CI quét secret → Sonar/Lint + Unit test → Trivy scan Docker image trong Jenkins → `terraform validate`/tfsec + Ansible Vault → K8s non-root container + RBAC + NetworkPolicy."
+    },
+    {
+      "orderIndex": 3,
+      "topic": "Học tập liên tục của kỹ sư DevOps",
+      "scenarioMd": "Công cụ DevOps thay đổi nhanh (hôm nay Jenkins, ngày mai GitHub Actions/ArgoCD).",
+      "reflectionQuestion": "Sau 70 ngày, đâu là kiến thức nền tảng bất biến giúp bạn học công cụ mới chỉ trong vài ngày?",
+      "suggestedAnswerMd": "Nền tảng Linux (process, network, cgroup), HTTP/DNS/TLS, Git, nguyên lý Container, tư duy Declarative/Idempotent và 4 Golden Signals của Observability. Công cụ chỉ là giao diện; nguyên lý bên dưới mới là thứ đi lâu dài."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[M01] Trong mô hình CALMS của DevOps, 5 chữ cái viết tắt của những yếu tố nào?",
+      "payload": {
+        "options": [
+          "Culture, Automation, Lean, Measurement, Sharing",
+          "Cloud, Agile, Linux, Monitoring, Security",
+          "Code, Artifact, Load-balancer, Microservice, Scale",
+          "Container, Ansible, Logging, Metrics, Storage"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "CALMS gồm Culture, Automation, Lean, Measurement, Sharing."
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[M02] Lệnh Linux nào xem log của một dịch vụ systemd (ví dụ `nginx`) theo thời gian thực?",
+      "payload": {
+        "options": [
+          "journalctl -u nginx -f",
+          "systemctl status nginx --tail",
+          "dmesg -u nginx",
+          "cat /etc/systemd/nginx.log"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`journalctl -u <unit> -f` theo dõi log systemd realtime tương tự `tail -f`."
+    },
+    {
+      "orderIndex": 3,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[M02] Quyền file `chmod 640 secret.conf` cấp quyền gì cho Owner, Group và Others?",
+      "payload": {
+        "options": [
+          "Owner: rw-, Group: r--, Others: ---",
+          "Owner: rwx, Group: r-x, Others: ---",
+          "Owner: r--, Group: rw-, Others: ---",
+          "Owner: rw-, Group: rw-, Others: r--"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "6 = 4+2 (`rw-`), 4 = `r--`, 0 = `---`."
+    },
+    {
+      "orderIndex": 4,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "[M03] Vagrant giúp đồng bộ môi trường phát triển giống nhau giữa các máy thành viên thông qua file cấu hình `Vagrantfile` viết bằng Ruby DSL.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. `Vagrantfile` định nghĩa box, mạng, synced folder và provisioner để dựng VM nhất quán."
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[M04] Sự khác biệt chính giữa `git merge` và `git rebase` khi tích hợp nhánh feature vào `main`?",
+      "payload": {
+        "options": [
+          "`git merge` giữ lịch sử nhánh và tạo merge commit; `git rebase` viết lại commit tạo lịch sử tuyến tính",
+          "`git merge` xóa toàn bộ commit cũ của nhánh feature",
+          "`git rebase` chỉ chạy được khi chưa từng commit",
+          "Cả hai đều bắt buộc phải force push lên `main`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`rebase` tái áp dụng commit lên đỉnh nhánh mới tạo lịch sử thẳng; không nên rebase nhánh đã chia sẻ công khai."
+    },
+    {
+      "orderIndex": 6,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[M05] Khái niệm **Idempotency** (tính lũy đẳng) trong Ansible có nghĩa là gì?",
+      "payload": {
+        "options": [
+          "Chạy playbook nhiều lần liên tiếp trên cùng một máy chủ vẫn cho ra trạng thái đích giống nhau và không báo thay đổi dư thừa",
+          "Playbook chỉ chạy được duy nhất một lần trong đời máy chủ",
+          "Ansible tự động xóa máy chủ sau khi chạy xong",
+          "Playbook luôn chạy song song trên mọi port"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Idempotency đảm bảo chạy lại playbook an toàn, chỉ sửa những gì lệch khỏi trạng thái mong muốn."
+    },
+    {
+      "orderIndex": 7,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "[M05] Công cụ đi kèm Ansible dùng để mã hóa file chứa mật khẩu/API key trước khi lưu lên Git là `____`.",
+      "payload": {
+        "acceptedAnswers": [
+          "ansible-vault",
+          "Ansible Vault"
+        ]
+      },
+      "explanationMd": "`ansible-vault` mã hóa file hoặc chuỗi biến bằng AES256."
+    },
+    {
+      "orderIndex": 8,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[M06] Trong Python `boto3`, sự khác nhau giữa `boto3.client('s3')` và `boto3.resource('s3')` là gì?",
+      "payload": {
+        "options": [
+          "`client` ánh xạ trực tiếp 1-1 với AWS low-level API; `resource` cung cấp giao diện hướng đối tượng (high-level)",
+          "`client` chỉ đọc được dữ liệu, `resource` mới ghi được",
+          "`resource` nhanh hơn `client` gấp 10 lần và hỗ trợ mọi dịch vụ mới nhất",
+          "Không có sự khác nhau nào"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`client` hỗ trợ đầy đủ mọi API mới nhất của AWS; `resource` là lớp bọc OOP tiện lợi cho một số dịch vụ cũ như S3/EC2."
+    },
+    {
+      "orderIndex": 9,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[M07] Loại Index nào trong PostgreSQL phù hợp nhất cho truy vấn so sánh khoảng (`WHERE created_at >= '2026-01-01' AND created_at < '2026-02-01'`) và sắp xếp `ORDER BY`?",
+      "payload": {
+        "options": [
+          "B-Tree Index",
+          "Hash Index",
+          "GIN Index",
+          "BRIN Index không hỗ trợ range"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "B-Tree là index mặc định và tối ưu cho so sánh bằng, khoảng (`<`, `>`, `BETWEEN`) và `ORDER BY`."
+    },
+    {
+      "orderIndex": 10,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[M08] Lợi ích lớn nhất của **Multi-stage Docker Build** là gì?",
+      "payload": {
+        "options": [
+          "Tách môi trường biên dịch nặng (compiler/SDK) khỏi image runtime cuối, giúp image nhẹ và giảm bề mặt tấn công",
+          "Tự động nhân bản container ra nhiều server",
+          "Thay thế hoàn toàn Kubernetes",
+          "Cho phép chạy container Windows trên Linux kernel"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Image cuối chỉ chứa binary/artifact và runtime tối thiểu, không mang theo mã nguồn hay công cụ build."
+    },
+    {
+      "orderIndex": 11,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[M08] Khi chạy `docker compose down -v`, các named volume khai báo trong `docker-compose.yml` sẽ được giữ nguyên an toàn.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Cờ `-v` (`--volumes`) sẽ xóa cả các named volume và anonymous volume gắn với service."
+    },
+    {
+      "orderIndex": 12,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[M09] Trong Maven (`pom.xml`), lệnh nào vừa biên dịch, chạy unit test, đóng gói artifact `.jar/.war` và cài vào thư mục `~/.m2` local?",
+      "payload": {
+        "options": [
+          "mvn clean install",
+          "mvn compile",
+          "mvn validate",
+          "mvn dependency:tree"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Vòng đời `install` chạy qua validate → compile → test → package → install vào local repository."
+    },
+    {
+      "orderIndex": 13,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[M09] Vai trò của **Nexus Repository Manager** trong chuỗi CI/CD là gì?",
+      "payload": {
+        "options": [
+          "Lưu trữ tập trung artifact nội bộ (JAR, npm, Docker image) và làm proxy cache cho kho công cộng",
+          "Thay thế Git server để quản lý commit",
+          "Giám sát CPU/RAM của Kubernetes Node",
+          "Cấp phát chứng chỉ TLS tự động"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Nexus quản lý artifact đã build (Releases/Snapshots) và cache thư viện ngoài để tăng tốc build & kiểm soát bảo mật."
+    },
+    {
+      "orderIndex": 14,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[M10] Trong Jenkins, mục đích của **Jenkins Shared Library** là gì?",
+      "payload": {
+        "options": [
+          "Tái sử dụng logic pipeline Groovy (build, scan, deploy) dùng chung cho nhiều repo thay vì copy-paste Jenkinsfile",
+          "Lưu trữ Docker image thay cho Docker Hub",
+          "Tự động tạo máy ảo VirtualBox",
+          "Chạy thay thế cơ sở dữ liệu PostgreSQL"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Shared Library giúp chuẩn hóa pipeline toàn công ty và dễ bảo trì tại một nơi."
+    },
+    {
+      "orderIndex": 15,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[M11] Trên AWS VPC, một EC2 nằm trong **Private Subnet** cần tải gói phần mềm từ Internet mà không nhận kết nối từ ngoài vào thì cần đi qua thành phần nào đặt ở Public Subnet?",
+      "payload": {
+        "options": [
+          "NAT Gateway",
+          "Internet Gateway nối thẳng vào Private Subnet",
+          "Security Group mở cổng 0.0.0.0/0",
+          "Route53 Hosted Zone"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "NAT Gateway (đặt ở Public Subnet) cho phép Private Subnet gọi ra Internet (outbound) nhưng chặn kết nối khởi tạo từ Internet vào."
+    },
+    {
+      "orderIndex": 16,
+      "type": "multi",
+      "level": "remember",
+      "questionMd": "[M11] Chọn các đặc điểm đúng của **IAM Role** trên AWS:",
+      "payload": {
+        "options": [
+          "Cấp quyền tạm thời qua STS mà không cần lưu Access Key tĩnh trên EC2/Pod",
+          "Có thể gắn vào EC2 Instance Profile hoặc ServiceAccount (IRSA) trên EKS",
+          "Dùng chung cho con người đăng nhập bằng username/password cố định",
+          "Tuân theo nguyên tắc Least Privilege qua IAM Policy"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
+      },
+      "explanationMd": "IAM Role cấp credential tạm thời an toàn cho dịch vụ/ứng dụng, khác với IAM User."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[M12] Trong Kubernetes, **Readiness Probe** khác **Liveness Probe** ở điểm nào?",
+      "payload": {
+        "options": [
+          "`readinessProbe` thất bại sẽ rút Pod khỏi Service Endpoints; `livenessProbe` thất bại sẽ khởi động lại container",
+          "`readinessProbe` khởi động lại container; `livenessProbe` xóa Deployment",
+          "Cả hai đều có hành vi giống hệt nhau",
+          "`livenessProbe` chỉ chạy một lần duy nhất lúc tạo Pod"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Readiness kiểm tra khả năng nhận traffic; Liveness kiểm tra tiến trình còn sống hay bị deadlock để restart."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[M12] Khi muốn lưu dữ liệu bền vững cho Pod Database trên Kubernetes và tự động cấp phát đĩa động từ Cloud/Cluster, bạn khai báo đối tượng nào trong Deployment/StatefulSet?",
+      "payload": {
+        "options": [
+          "PersistentVolumeClaim (PVC) gắn với StorageClass",
+          "emptyDir volume",
+          "ConfigMap",
+          "hostPath trỏ tới /tmp"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "PVC yêu cầu dung lượng từ StorageClass để Dynamic Provisioning tự tạo PV bền vững."
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[M12] Đối tượng Kubernetes nào dùng để chặn mặc định mọi lưu lượng mạng vào một namespace và chỉ cho phép Pod có label cụ thể kết nối tới cổng 5432?",
+      "payload": {
+        "options": [
+          "NetworkPolicy",
+          "Ingress",
+          "ServiceAccount",
+          "ResourceQuota"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "NetworkPolicy kiểm soát lưu lượng L3/L4 (Ingress/Egress) giữa các Pod/Namespace."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[M13] Lệnh nào của Terraform đọc cấu hình `.tf`, so sánh với `terraform.tfstate` và tài nguyên thực tế để cho xem trước những gì sẽ tạo/sửa/xóa mà chưa thay đổi hạ tầng?",
+      "payload": {
+        "options": [
+          "terraform plan",
+          "terraform init",
+          "terraform apply",
+          "terraform import"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`terraform plan` tạo execution plan để review an toàn trước khi `apply`."
+    },
+    {
+      "orderIndex": 21,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[M13] Nên commit file `terraform.tfstate` lên Git repository công khai để mọi thành viên cùng tải về.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. `terraform.tfstate` thường chứa plaintext secret (DB password, private key) và dễ gây xung đột; phải dùng Remote Backend (S3 + mã hóa + Lock)."
+    },
+    {
+      "orderIndex": 22,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[M14] Câu truy vấn PromQL nào đúng để tính mức sử dụng CPU theo tỷ lệ từ counter `node_cpu_seconds_total`?",
+      "payload": {
+        "options": [
+          "100 - (avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)",
+          "avg(node_cpu_seconds_total{mode=\"idle\"})",
+          "sum(node_cpu_seconds_total) / 100",
+          "histogram_quantile(0.95, node_cpu_seconds_total)"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Lấy 100% trừ đi tỷ lệ thời gian CPU ở trạng thái `idle` tính bằng `rate(...[5m])`."
+    },
+    {
+      "orderIndex": 23,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "[Tổng hợp] Sắp xếp đúng thứ tự chuẩn của một luồng CI/CD từ lúc developer push code đến lúc lên Kubernetes:",
+      "payload": {
+        "items": [
+          "Triển khai lên Kubernetes bằng Helm (`helm upgrade --atomic`)",
+          "Quét lỗ hổng container image bằng Trivy và push lên Registry",
+          "Developer push code & mở Pull/Merge Request trên Git",
+          "Jenkins chạy Unit Test & Build Docker image"
+        ],
+        "correctOrder": [
+          2,
+          3,
+          1,
+          0
+        ]
+      },
+      "explanationMd": "Git Push/PR → CI Test & Build Image → Security Scan & Push Registry → CD Deploy bằng Helm."
+    },
+    {
+      "orderIndex": 24,
+      "type": "match",
+      "level": "understand",
+      "questionMd": "[Tổng hợp] Ghép đúng công cụ với chức năng chính trong kiến trúc DevOps:",
+      "payload": {
+        "pairs": {
+          "Terraform": "Provisioning hạ tầng Cloud dưới dạng code (IaC)",
+          "Ansible": "Configuration Management & triển khai phần mềm lên OS",
+          "Jenkins": "Điều phối pipeline CI/CD tự động",
+          "Prometheus": "Thu thập time-series metrics và đánh giá cảnh báo"
+        }
+      },
+      "explanationMd": "Mỗi công cụ giải quyết đúng tầng sở trường của mình trong hệ sinh thái DevOps."
+    },
+    {
+      "orderIndex": 25,
+      "type": "multi",
+      "level": "analyze",
+      "questionMd": "[Tổng hợp] Khi một Pod Kubernetes liên tục rơi vào trạng thái `CrashLoopBackOff`, những bước nào giúp tìm ra nguyên nhân chính xác?",
+      "payload": {
+        "options": [
+          "Chạy `kubectl logs <pod> --previous` để xem log ngay trước khi container chết",
+          "Chạy `kubectl describe pod <pod>` kiểm tra `Exit Code` và `Events`",
+          "Kiểm tra `livenessProbe` có timeout/initialDelaySeconds quá ngắn không",
+          "Xóa bỏ toàn bộ cluster và cài lại từ đầu ngay lập tức"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "`logs --previous`, `describe pod` và kiểm tra probe/env/memory limit là 3 bước triage chuẩn cho CrashLoopBackOff."
+    },
+    {
+      "orderIndex": 26,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "[Tổng hợp] Trong 4 chỉ số DORA Metrics đo hiệu năng đội ngũ DevOps, chỉ số nào đo tốc độ phục hồi khi hệ thống gặp sự cố trên production?",
+      "payload": {
+        "options": [
+          "Mean Time to Recovery (MTTR)",
+          "Deployment Frequency",
+          "Lead Time for Changes",
+          "Change Failure Rate"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "4 DORA Metrics gồm: Deployment Frequency, Lead Time for Changes, Change Failure Rate, và MTTR (Time to Restore Service)."
+    },
+    {
+      "orderIndex": 27,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 70] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 28,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 70] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 29,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 70] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 30,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 70] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "front": "4 DORA Metrics là gì?",
+      "back": "Deployment Frequency, Lead Time for Changes, Change Failure Rate, và Mean Time to Recovery (MTTR)."
+    },
+    {
+      "orderIndex": 2,
+      "front": "Phân biệt Terraform và Ansible ngắn gọn?",
+      "back": "Terraform thiên về Provisioning hạ tầng (VPC, EKS, RDS) với State; Ansible thiên về Configuration Management trên OS/VM (không cần agent, không giữ state file)."
+    },
+    {
+      "orderIndex": 3,
+      "front": "Khác biệt giữa `readinessProbe` và `livenessProbe`?",
+      "back": "Readiness fail → cắt traffic khỏi Pod; Liveness fail → kubelet restart container."
+    },
+    {
+      "orderIndex": 4,
+      "front": "Tại sao phải dùng `rate()` cho Prometheus Counter?",
+      "back": "Counter chỉ tăng (hoặc reset về 0), `rate()` tính tốc độ tăng mỗi giây và tự xử lý counter reset."
+    },
+    {
+      "orderIndex": 5,
+      "front": "Nguyên tắc vàng khi xử lý sự cố Production?",
+      "back": "Khôi phục dịch vụ trước (Rollback / Scale / Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Blameless Postmortem."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "question": "Hãy mô tả toàn bộ hành trình từ lúc developer chạy `git push` cho đến khi người dùng truy cập được tính năng mới trên hệ thống của bạn.",
+      "answerMd": "Developer push code lên nhánh feature và tạo Pull/Merge Request → Webhook kích hoạt Jenkins Multibranch Pipeline → Jenkins chạy lint, unit test, build Docker multi-stage non-root, quét lỗ hổng bằng Trivy → Nếu đạt, khi merge vào `main`, image được đẩy lên Nexus/Registry với tag bất biến (SHA/build number) → Jenkins chạy `helm upgrade --atomic` cập nhật Deployment trên Kubernetes → RollingUpdate khởi tạo Pod mới, chờ `readinessProbe` xanh mới chuyển traffic và `preStop` tắt Pod cũ zero-downtime → Prometheus/Grafana giám sát 4 Golden Signals sau deploy."
+    },
+    {
+      "orderIndex": 2,
+      "question": "Nếu được giao tiếp quản một hệ thống cũ chạy thủ công hoàn toàn trên 1 VM, bạn sẽ DevOps hóa nó theo thứ tự nào?",
+      "answerMd": "Bước 1: Đưa toàn bộ mã nguồn và script hiện có vào Git; thiết lập Monitoring (node-exporter/Prometheus) & Backup tự động trước để có lưới an toàn. Bước 2: Đóng gói ứng dụng thành Dockerfile + Docker Compose hoặc Ansible Playbook để tái lập được môi trường. Bước 3: Dựng CI/CD pipeline (Jenkins) tự động test và deploy. Bước 4: Tách hạ tầng sang Terraform và cân nhắc Kubernetes khi tải/số lượng dịch vụ tăng."
+    },
+    {
+      "orderIndex": 3,
+      "question": "Kể tên 3 lỗi bảo mật phổ biến nhất mà kỹ sư DevOps mới thường mắc và cách phòng tránh?",
+      "answerMd": "(1) Commit secret/API key lên Git → Phòng bằng Ansible Vault, Jenkins Credentials, Secrets Manager và pre-commit/secret-scanning. (2) Chạy Docker container bằng `root` và không quét CVE → Dùng multi-stage, `USER nonroot` và Trivy scan. (3) Mở rộng quyền quá mức (Security Group `0.0.0.0/0` vào DB/SSH, IAM `AdministratorAccess`, K8s `cluster-admin`) → Áp dụng Least Privilege, Private Subnet, RBAC và NetworkPolicy."
+    }
+  ],
+  "summaryMd": "## Chúc mừng bạn hoàn thành lộ trình 70 Ngày DevOps!\n- Bạn đã đi qua trọn vẹn **14 Module** kiến thức gốc (Linux, Vagrant, Git, Ansible, Python/Boto3, Databases, Docker, Build Tools/Nexus, Jenkins, AWS Cloud, Kubernetes, Terraform, Prometheus/Grafana), **8 ngày ôn tập tuần**, **2 Mini-project tích hợp**, **Capstone 6 ngày** và **Bài thi cuối khóa bấm giờ**.\n- Hãy kiểm tra lại bảng **Dashboard thống kê** và **Cheat Sheet** để ôn lại bất kỳ chủ đề nào dưới 80%.",
+  "nextDayNoteMd": "Chặng đường học 70 ngày đã khép lại! Bước tiếp theo: hoàn thiện README Capstone trên GitHub làm Portfolio, luyện tập với mục **Câu hỏi phỏng vấn** & **Flashcards**, và tự tin ứng tuyển vị trí DevOps Engineer.",
+  "resources": [
+    {
+      "title": "DORA Metrics & DevOps Research",
+      "sourcePath": "Lesson 1 — DevOps Fundamentals"
+    },
+    {
+      "title": "Tổng hợp Checklists & Best Practices",
+      "sourcePath": "NEW handouts + checklists"
+    }
+  ]
+}

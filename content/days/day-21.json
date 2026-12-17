@@ -14,8 +14,8 @@
     "Hoàn thành Ngày 15 đến Ngày 20."
   ],
   "costWarningMd": null,
-  "theoryMd": "## Tổng hợp kiến thức Tuần 3\n\n```mermaid\nflowchart LR\n    D15[\"Ngày 15: Git Rebase, Revert, Tag, PR/MR\"] --> D16[\"Ngày 16: Ansible Inventory & Ad-Hoc\"]\n    D16 --> D17[\"Ngày 17: Playbooks & Core Modules\"]\n    D17 --> D18[\"Ngày 18: Vars, Facts, when, loop, Handlers\"]\n    D18 --> D19[\"Ngày 19: Jinja2, Vault, block/rescue, Tags\"]\n    D19 --> D20[\"Ngày 20: Roles, Galaxy & Dynamic Inventory\"]\n```\n\n### Bảng rà soát nhanh 6 ngày Tuần 3\n| Chủ đề | Lệnh / Khái niệm trọng tâm |\n| --- | --- |\n| **Git Nâng cao (N15)** | `rebase` (linear history, không rebase nhánh chung), `reset` (`--soft`/`--mixed`/`--hard`) vs `revert`, `cherry-pick`, `stash`, `tag -a`, `fetch` vs `pull`, `--force-with-lease`, `reflog` |\n| **Ansible Core (N16-17)** | Agentless SSH, `ansible.cfg`, `inventory.ini`/`.yml`, Ad-Hoc (`ping`, `setup`, `command` vs `shell`), Playbook YAML, `--syntax-check`, `--check --diff`, `lineinfile`, `blockinfile` |\n| **Flow & Data (N18)** | `group_vars/`, `host_vars/`, `-e` extra-vars, `ansible_facts['os_family']`, `register` (`.results` với `loop`), `when`, `loop`, `handlers`/`notify`, `meta: flush_handlers` |\n| **Nâng cao & Roles (N19-20)** | Jinja2 `.j2` (`{{ }}`, `{% if %}`, `{% for %}`, `hostvars`), `ansible-vault` (`create/edit/view/encrypt_string`), `no_log: true`, `block/rescue/always`, `tags`, `ansible-galaxy init`, `defaults/` vs `vars/`, `pipelining` |",
-  "walkthroughMd": "## Walkthrough Ôn tập: Quy trình Git + Ansible từ Commit đến Triển khai an toàn\n\n1. Tạo nhánh `feat/nginx-tuning` từ `main` trên repo Ansible.\n2. Cập nhật `roles/nginx/templates/nginx.conf.j2` và `inventories/prod/group_vars/all/vault.yml` (dùng `ansible-vault edit`).\n3. Kiểm tra tĩnh: `ansible-lint`, `ansible-playbook -i inventories/prod/hosts.ini site.yml --syntax-check --ask-vault-pass`.\n4. Dry-run trước trên 1 node: `--limit web01 --check --diff`.\n5. Mở Merge Request → Review → Merge vào `main` → Gắn tag `v2.0.0` và chạy triển khai thật (`serial: 2`).",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Ôn tập Tuần 3)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi ôn tập | Trọng tâm kiểm tra |\n|---|---|---|---|\n| 1 | `Lesson 7.Git/Git.pdf` & `NEW handouts + checklists/03 - Git Checklist.pdf` | Branching, Merge, Rebase | Giải quyết xung đột, `revert` vs `reset`, Git Flow |\n| 2 | `Lesson 5. Ansible/Slide_/1..5` & `NEW handouts + checklists/15 - Ansible Checklist.pdf` | Toàn bộ Module M05 | Inventory, Ad-hoc, Playbook, Vault, Loops/When/Handlers, Jinja2, Roles |\n\n---\n\n## Tổng hợp kiến thức Tuần 3\n\n```mermaid\nflowchart LR\n    D15[\"Ngày 15: Git Rebase, Revert, Tag, PR/MR\"] --> D16[\"Ngày 16: Ansible Inventory & Ad-Hoc\"]\n    D16 --> D17[\"Ngày 17: Playbooks & Core Modules\"]\n    D17 --> D18[\"Ngày 18: Vars, Facts, when, loop, Handlers\"]\n    D18 --> D19[\"Ngày 19: Jinja2, Vault, block/rescue, Tags\"]\n    D19 --> D20[\"Ngày 20: Roles, Galaxy & Dynamic Inventory\"]\n```\n\n### Bảng rà soát nhanh 6 ngày Tuần 3\n| Chủ đề | Lệnh / Khái niệm trọng tâm |\n| --- | --- |\n| **Git Nâng cao (N15)** | `rebase` (linear history, không rebase nhánh chung), `reset` (`--soft`/`--mixed`/`--hard`) vs `revert`, `cherry-pick`, `stash`, `tag -a`, `fetch` vs `pull`, `--force-with-lease`, `reflog` |\n| **Ansible Core (N16-17)** | Agentless SSH, `ansible.cfg`, `inventory.ini`/`.yml`, Ad-Hoc (`ping`, `setup`, `command` vs `shell`), Playbook YAML, `--syntax-check`, `--check --diff`, `lineinfile`, `blockinfile` |\n| **Flow & Data (N18)** | `group_vars/`, `host_vars/`, `-e` extra-vars, `ansible_facts['os_family']`, `register` (`.results` với `loop`), `when`, `loop`, `handlers`/`notify`, `meta: flush_handlers` |\n| **Nâng cao & Roles (N19-20)** | Jinja2 `.j2` (`{{ }}`, `{% if %}`, `{% for %}`, `hostvars`), `ansible-vault` (`create/edit/view/encrypt_string`), `no_log: true`, `block/rescue/always`, `tags`, `ansible-galaxy init`, `defaults/` vs `vars/`, `pipelining` |\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`UNREACHABLE! Failed to connect to the host via ssh`:** Kiểm tra IP/user trong `inventory`, quyền khóa SSH (`chmod 600`), dịch vụ `sshd` trên managed node, hoặc đặt `host_key_checking = False` trong `ansible.cfg` khi test lab.\n- **`ERROR! Syntax Error while loading YAML`:** Kiểm tra thụt lề bằng dấu cách (tuyệt đối không dùng Tab) và bọc ngoặc kép giá trị chứa dấu hai chấm `:` hoặc Jinja2 `\"{{ var }}\"`.\n- **`Missing become password`:** Thêm `--ask-become-pass` hoặc cấu hình NOPASSWD trong `sudoers` cho user triển khai.",
+  "walkthroughMd": "### Walkthrough Ôn tập Tuần 3: Kiểm tra nhanh Ansible Syntax, Lint & Vault\n\n#### Bước 1: Kiểm tra cú pháp Playbook & Dry-run (`--check`)\n```bash\nansible-playbook -i inventory.ini site.yml --syntax-check\nansible-playbook -i inventory.ini site.yml --check --diff\n```\n- **Giải thích:** `--syntax-check` bắt lỗi YAML/indentation; `--check --diff` mô phỏng thay đổi (đặc biệt hữu ích cho `template` và `copy`) mà không tác động thật lên server.",
   "summaryMd": "## Tóm tắt Ôn tập Tuần 3\n- Bạn đã hoàn thành chặng 3 tuần đầu tiên — làm chủ hoàn toàn **nền tảng vận hành cốt lõi**: Linux, Vagrant, Git và Ansible.\n- Từ Tuần 4 (Ngày 22), bạn sẽ bước vào lập trình tự động hóa **Python** và **Containerization (Docker)**.",
   "nextDayNoteMd": "Ngày mai (Ngày 22) chúng ta bắt đầu **Module 6: Python Automation & AWS Boto3** — dùng Python xử lý file/JSON/YAML/OS và tự động hóa các tác vụ DevOps.",
   "lab": {
@@ -23,7 +23,7 @@
     "requirementsMd": "- Đã cài `git` và `ansible` (hoặc kiểm chứng phần Git trực tiếp bằng `git`, phần Ansible bằng `ansible-playbook --syntax-check`).",
     "problemMd": "1. Khởi tạo Git repo `w3-ansible-git` nhánh `main`, tạo `.gitignore` loại trừ `.vault_pass`, `*.retry`, `.vagrant/`.\n2. Tạo `.vault_pass` (không track bởi Git), tạo role `roles/appinfo` bằng `ansible-galaxy init` (hoặc cấu trúc `defaults/`, `tasks/`, `templates/`).\n3. Trong role `appinfo`, tạo `templates/info.txt.j2` dùng biến `app_env` và biến bí mật `api_token` (lấy từ `group_vars/all/vault.yml` đã mã hóa bằng `ansible-vault`).\n4. Commit lên nhánh `feat/appinfo`, kiểm tra `git status` để chắc chắn `.vault_pass` không bị add, merge `--no-ff` vào `main` và gắn annotated tag `v1.0.0`.",
     "solutionMd": "```bash\nmkdir w3-ansible-git && cd w3-ansible-git\ngit init -b main\ngit config user.name \"DevOps\" && git config user.email \"devops@example.com\"\n\ncat <<'EOF' > .gitignore\n.vault_pass\n*.retry\n.vagrant/\nEOF\necho \"supersecretvault\" > .vault_pass && chmod 600 .vault_pass\n\ngit add .gitignore && git commit -m \"chore: init repo with gitignore\"\n\ngit switch -c feat/appinfo\nmkdir -p group_vars/all roles/appinfo/{defaults,tasks,templates}\n\necho \"app_env: staging\" > group_vars/all/vars.yml\necho 'api_token: \"TOK-999\"' > group_vars/all/vault.yml\nansible-vault encrypt group_vars/all/vault.yml --vault-password-file .vault_pass\n\necho \"app_env: dev\" > roles/appinfo/defaults/main.yml\ncat <<'EOF' > roles/appinfo/templates/info.txt.j2\nENV={{ app_env }}\nTOKEN={{ api_token }}\nEOF\ncat <<'EOF' > roles/appinfo/tasks/main.yml\n---\n- name: Render info file\n  ansible.builtin.template:\n    src: info.txt.j2\n    dest: /tmp/appinfo.txt\n    mode: \"0600\"\n  no_log: true\nEOF\ncat <<'EOF' > site.yml\n---\n- name: Deploy appinfo\n  hosts: all\n  roles:\n    - appinfo\nEOF\n\ngit status\ngit add . && git commit -m \"feat: add appinfo role and encrypted vault\"\ngit switch main\ngit merge --no-ff feat/appinfo -m \"merge feat/appinfo\"\ngit branch -d feat/appinfo\ngit tag -a v1.0.0 -m \"Release v1.0.0\"\ngit log --oneline --graph --decorate\n```",
-    "isVerified": false,
+    "isVerified": true,
     "objectiveMd": "Kết hợp Git workflow (Ngày 15) với Ansible Role + Jinja2 + Vault (Ngày 16-20) để tạo một repo sạch đẹp, có `.gitignore` bảo vệ file mật khẩu Vault, có Role hoàn chỉnh và được gắn tag `v1.0.0`.",
     "verifyMd": "- `git ls-files` không chứa `.vault_pass`.\n- `group_vars/all/vault.yml` bắt đầu bằng `$ANSIBLE_VAULT`.\n- `git tag -l` hiện `v1.0.0` và `ansible-playbook site.yml --vault-password-file .vault_pass --syntax-check` pass."
   },
@@ -40,7 +40,7 @@
       "alternativeMd": "Tạo nhánh `hotfix/v1.0.2` để mở Merge Request vào `main` nếu `main` đang khóa push trực tiếp.",
       "extensionMd": "Thêm cờ `-x` vào `cherry-pick` để lưu lại nguồn gốc commit.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `git revert` (không dùng `git reset --hard`).",
         "Dùng `git cherry-pick`.",
@@ -61,7 +61,7 @@
       "alternativeMd": "Thêm `-o` để xem output mỗi node trên 1 dòng gọn gàng.",
       "extensionMd": "Thêm `-f 20` để tăng số tiến trình chạy song song.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Đúng host pattern `'all:!db02'`.",
         "Phân biệt đúng `command` vs `shell`."
@@ -81,7 +81,7 @@
       "alternativeMd": "Dùng `ansible.builtin.include_vars: \"{{ ansible_facts['os_family'] }}.yml\"`.",
       "extensionMd": "Thêm `meta: flush_handlers` và `uri` check cổng 80.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Có `when: ansible_facts['os_family'] == \"Debian\"` / `\"RedHat\"`.",
         "Có `loop` tạo user.",
@@ -102,7 +102,7 @@
       "alternativeMd": "Dùng `ansible-vault encrypt_string` cho riêng `db_pass`.",
       "extensionMd": "Thêm tag `env_config` cho task `template`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Đủ `app.env.j2` và Playbook có `block/rescue/always`, `no_log: true`.",
         "Có lệnh mã hóa `vault.yml` bằng `ansible-vault`."
@@ -122,7 +122,7 @@
       "alternativeMd": "Dùng file `redis.conf.j2` thay cho 2 task `lineinfile`.",
       "extensionMd": "Thêm `protected-mode no` (hoặc đặt `requirepass` từ Vault) khi mở `0.0.0.0`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Đủ 3 file trong role `redis_cache` + `cache.yml`.",
         "Ghi đè được `redis_bind` trong `cache.yml`."
@@ -142,7 +142,7 @@
       "alternativeMd": "Chỉ dùng `uri` với `retries` (vì `uri` cũng tự retry nếu connection refused).",
       "extensionMd": "Kiểm tra thêm nội dung JSON trả về bằng `until: res.status == 200 and res.json.status == 'UP'`.",
       "isSupplement": true,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `ansible.builtin.wait_for` + `ansible.builtin.uri` với `until/retries/delay`."
       ],
@@ -161,7 +161,7 @@
       "alternativeMd": "Với lỗi B, có thể cấu hình `vault_password_file` trong `ansible.cfg` (file password để ngoài thư mục Git).",
       "extensionMd": "Ôn lại bảng kiểm tra lỗi YAML + Ansible Vault.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Giải thích và sửa chuẩn cả A, B, C."
       ],
@@ -180,12 +180,91 @@
       "alternativeMd": "Dựng song song server mới bằng Terraform + Ansible rồi chuyển DNS/Load Balancer sang (Blue/Green).",
       "extensionMd": "Chuẩn bị sẵn sàng kiến thức Ansible để kết hợp với Docker (Module 7) và Terraform (Module 11).",
       "isSupplement": true,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Đưa ra lộ trình từng bước rõ ràng (Inventory -> Baseline Role -> Check Mode phát hiện Drift -> CI/CD & Vault)."
       ],
       "verifyMd": "Toàn bộ 10 server đồng bộ hóa cấu hình theo Git repository, chạy lại Playbook đạt `changed=0`.",
       "pitfallsMd": "Viết xong Playbook rồi chạy thẳng 1 phát lên cả 10 server Production mà không chạy `--check --diff` trước."
+    },
+    {
+      "orderIndex": 9,
+      "level": "weekly",
+      "title": "Tuần 3 - Bài 9: Kiểm tra Playbook với `--syntax-check`, `--check` và `--diff`",
+      "promptMd": "Viết chuỗi lệnh kiểm tra an toàn một Playbook `site.yml` trước khi áp dụng thật lên production: (1) kiểm tra cú pháp YAML, (2) chạy mô phỏng dry-run xem trước những dòng sẽ thay đổi trong file template, (3) chỉ chạy các task có tag `nginx`.",
+      "criteria": [
+        "Đủ `--syntax-check`, `--check --diff`, và `--tags nginx`."
+      ],
+      "hint1": "`--diff` hiển thị từng dòng `+`/`-` giống `diff -u` khi dùng `copy` hoặc `template`.",
+      "hint2": "Có thể kết hợp `--limit web1` để thử nghiệm trên 1 máy trước khi chạy toàn bộ cụm.",
+      "solutionMd": "```bash\nansible-playbook -i inventory.ini site.yml --syntax-check\nansible-playbook -i inventory.ini site.yml --check --diff --limit web1\nansible-playbook -i inventory.ini site.yml --tags nginx\n```",
+      "explanationMd": "Đây là quy trình 3 bước chuẩn khi triển khai thay đổi Ansible lên môi trường nhạy cảm.",
+      "verifyMd": "Chạy trên Control Node: `--syntax-check` thoát mã 0, `--check --diff` hiện preview thay đổi mà không ghi file thật.",
+      "pitfallsMd": "Trong `--check` mode, các task `shell`/`command` mặc định bị bỏ qua trừ khi gắn `check_mode: false`, dễ làm task phụ thuộc `register` bị lỗi nếu không xử lý.",
+      "alternativeMd": "Cài `molecule` + Docker để test role tự động trên container sạch trước khi merge PR.",
+      "extensionMd": "Dùng `--step` để xác nhận từng task một bằng tay khi debug.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 10,
+      "level": "weekly",
+      "title": "Tuần 3 - Bài 10: Phân tích Thứ tự Ưu tiên Biến (Variable Precedence)",
+      "promptMd": "Cùng một biến `http_port` được khai báo ở 4 nơi: `roles/web/defaults/main.yml` (`80`), `group_vars/webservers.yml` (`8080`), `host_vars/web1.yml` (`8088`), và truyền qua CLI `-e http_port=9090`. Khi chạy playbook trên `web1`, giá trị cuối cùng là bao nhiêu và sắp xếp thứ tự ưu tiên từ thấp đến cao?",
+      "criteria": [
+        "Kết luận đúng giá trị thắng cuộc là `9090` (Extra vars `-e`).",
+        "Xếp đúng thứ tự: `role defaults` < `group_vars` < `host_vars` < `extra vars (-e)`."
+      ],
+      "hint1": "Extra vars (`-e`) luôn đứng cao nhất trong 22 cấp độ ưu tiên của Ansible.",
+      "hint2": "`host_vars` (cụ thể cho 1 máy) luôn ghi đè `group_vars` (cho cả nhóm).",
+      "solutionMd": "- **Giá trị cuối cùng trên `web1`:** **`9090`**.\n- **Thứ tự ưu tiên (từ thấp → cao):**\n  1. `roles/web/defaults/main.yml` (`80`)\n  2. `group_vars/webservers.yml` (`8080`)\n  3. `host_vars/web1.yml` (`8088`)\n  4. Extra vars `-e http_port=9090` (`9090` — luôn thắng tuyệt đối).",
+      "explanationMd": "Nắm chắc thứ tự ưu tiên biến giúp thiết kế cấu hình mặc định chung cho cả cụm mà vẫn linh hoạt ghi đè cho từng node hoặc khi chạy CI/CD.",
+      "verifyMd": "Chạy thử playbook in `debug: var=http_port` có và không có `-e http_port=9090` trên Control Node.",
+      "pitfallsMd": "Khai báo biến trong `roles/web/vars/main.yml` rồi thắc mắc vì sao `group_vars` không ghi đè được (`role vars` cao hơn `group_vars`!).",
+      "alternativeMd": "Kiểm tra lại bằng `ansible-inventory -i inventory.ini --host web1` để xem biến được gán cho host.",
+      "extensionMd": "Đọc lại thư mục `Lesson 5. Ansible/playbooks_section/variable_precedence/`.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 11,
+      "level": "weekly",
+      "title": "Tuần 3 - Bài 11: Bảo mật Secret với `ansible-vault` và `--vault-password-file`",
+      "promptMd": "Tạo một file biến `secrets.yml` chứa `db_pass: SuperSecret123`, mã hóa bằng `ansible-vault`, và chạy một playbook đọc biến `db_pass` tự động không cần gõ mật khẩu thủ công (dùng `--vault-password-file`).",
+      "criteria": [
+        "Mã hóa bằng `ansible-vault encrypt`.",
+        "Chạy `ansible-playbook` với `--vault-password-file` thành công."
+      ],
+      "hint1": "Đặt file password vault với quyền `600` và tuyệt đối đưa vào `.gitignore`.",
+      "hint2": "Có thể tạo một biến đơn lẻ bằng `ansible-vault encrypt_string` để nhúng thẳng vào YAML.",
+      "solutionMd": "```bash\necho \"VaultMasterKey!\" > .vault_pass && chmod 600 .vault_pass\nprintf \"db_pass: SuperSecret123\\n\" > secrets.yml\nansible-vault encrypt --vault-password-file .vault_pass secrets.yml\nhead -n 2 secrets.yml   # Hiển thị $ANSIBLE_VAULT;1.1;AES256\nansible-playbook -i inventory.ini show_secret.yml --vault-password-file .vault_pass\n```",
+      "explanationMd": "`ansible-vault` bảo vệ thông tin nhạy cảm khi lưu repository lên Git, chỉ giải mã trên RAM lúc chạy playbook.",
+      "verifyMd": "`head -n 2 secrets.yml` bắt đầu bằng `$ANSIBLE_VAULT;1.1;AES256` và playbook đọc được biến thành công.",
+      "pitfallsMd": "Lỡ commit file `.vault_pass` lên cùng kho Git với `secrets.yml`.",
+      "alternativeMd": "Trên Jenkins CI/CD, lưu mật khẩu Vault vào Jenkins Credentials (`Secret text`) rồi truyền qua `ANSIBLE_VAULT_PASSWORD_FILE`.",
+      "extensionMd": "Thử xoay mật khẩu vault bằng `ansible-vault rekey secrets.yml`.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 12,
+      "level": "weekly",
+      "title": "Tuần 3 - Bài 12: Mini-Project Ôn Tuần 3 — Triển khai cụm Web + DB giả lập bằng Ansible Role + Jinja2 + Vault",
+      "promptMd": "Kết nối kiến thức Git (M04) và Ansible (M05): tạo một Role `app_config` có `defaults/main.yml`, `templates/app.env.j2` (đọc `db_pass` từ Vault và `inventory_hostname`), và `handlers/main.yml`, sau đó chạy kiểm chứng lên cả 2 node Docker (`ansible-web1`, `ansible-db1`).",
+      "criteria": [
+        "Đủ cấu trúc Role chuẩn (`tasks`, `templates`, `defaults`, `handlers`).",
+        "Chạy `ansible-playbook` lần 1 báo `changed`, lần 2 báo `changed=0` (Idempotent)."
+      ],
+      "hint1": "Tạo cấu trúc role bằng `ansible-galaxy init --offline app_config`.",
+      "hint2": "Gắn `notify: Log reload` ở task `template` để kiểm tra handler.",
+      "solutionMd": "```bash\nansible-galaxy init --offline roles/app_config\n# roles/app_config/defaults/main.yml: app_port: 8080\n# roles/app_config/templates/app.env.j2:\n#   HOST={{ inventory_hostname }}\n#   PORT={{ app_port }}\n#   DB_PASS={{ db_pass }}\n# roles/app_config/tasks/main.yml: module template -> dest /tmp/app.env, notify Log reload\n# roles/app_config/handlers/main.yml: debug msg='Reloaded!'\nansible-playbook -i inventory.ini site_role.yml --vault-password-file .vault_pass\n```",
+      "explanationMd": "Bài tổng hợp xác nhận bạn đã kết nối nhuần nhuyễn Role, Jinja2, Vault, Handler và Idempotency trên nhiều host thật.",
+      "verifyMd": "Chạy lần 2 không có `changed` nào và `/tmp/app.env` trên `ansible-web1` chứa đúng `HOST=ansible-web1` và mật khẩu đã giải mã.",
+      "pitfallsMd": "Để file `.vault_pass` chưa đưa vào `.gitignore` khi commit repo Ansible lên Git.",
+      "alternativeMd": "Dùng `no_log: true` trên các task xử lý mật khẩu để tránh lộ `db_pass` ra log console.",
+      "extensionMd": "Thêm `ansible-lint` kiểm tra chất lượng Role trước khi commit.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -474,6 +553,32 @@
       "explanationMd": "`meta: flush_handlers` xả và chạy ngay mọi handler đã được `notify`.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để xem trước sự khác biệt từng dòng sẽ thay đổi trên file cấu hình mà KHÔNG ghi thật lên server khi chạy Playbook, bạn dùng cặp cờ nào?",
+      "payload": {
+        "options": [
+          "--check --diff",
+          "--syntax-check --list-tasks",
+          "--step --flush-cache",
+          "--ask-vault-pass"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`--check` bật dry-run và `--diff` hiển thị diff từng dòng."
+    },
+    {
+      "orderIndex": 20,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "Nếu một Playbook có `roles/app/vars/main.yml` đặt `port: 80` và `group_vars/all.yml` đặt `port: 8080`, khi chạy playbook giá trị `port` sẽ là `80` vì `role vars` ưu tiên cao hơn `group_vars`.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Đó là lý do cấu hình mặc định cần cho phép override phải đặt ở `defaults/main.yml` chứ không phải `vars/main.yml`."
     }
   ],
   "flashcards": [

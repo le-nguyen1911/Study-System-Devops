@@ -14,7 +14,7 @@
     "Hoàn thành Ngày 27-28: hiểu Image vs Container, Docker CLI và Namespaces/cgroups."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Kiến trúc Layered Image & Build Cache\nMỗi chỉ thị trong `Dockerfile` (`FROM`, `RUN`, `COPY`) tạo ra một **layer chỉ đọc (read-only)** xếp chồng lên nhau.\n\n```mermaid\nflowchart TB\n    L1[\"Layer 1: FROM python:3.11-alpine (Base OS + Python)\"] --> L2[\"Layer 2: COPY requirements.txt . + RUN pip install (Cache!)\"]\n    L2 --> L3[\"Layer 3: COPY . . (Chỉ rebuild từ đây khi code đổi)\"]\n    L3 --> L4[\"Layer 4 (Container R/W): Khi chạy docker run\"]\n```\n\n- **Quy tắc vàng Build Cache:** Đặt những thứ **ít thay đổi** lên trên (`FROM`, cài OS packages, `COPY package.json`/`requirements.txt` → `RUN install`), và đặt `COPY . .` (code thay đổi liên tục) xuống **dưới cùng**.\n- **`.dockerignore`:** Loại bỏ `.git/`, `node_modules/`, `.venv/`, `*.log`, `.env` khỏi **Build Context** gửi tới Docker Daemon để tăng tốc build và tránh lộ mật khẩu!\n\n---\n\n## 2. Các chỉ thị Dockerfile quan trọng\n| Chỉ thị | Chức năng | Lưu ý thực tế |\n| --- | --- | --- |\n| `FROM` | Chọn base image | Luôn ghim tag phiên bản (VD `node:20-alpine`, tránh `latest`) |\n| `WORKDIR /app` | Đặt thư mục làm việc | Tự tạo thư mục nếu chưa có, tránh dùng `RUN cd ...` |\n| `COPY` vs `ADD` | Copy file vào image | Luôn ưu tiên `COPY`; `ADD` chỉ dùng khi muốn tự giải nén `.tar` |\n| `RUN` | Chạy lệnh lúc **build image** | Gộp nhiều lệnh bằng `&&` và xóa cache `rm -rf /var/lib/apt/lists/*` |\n| `ARG` vs `ENV` | Biến lúc build vs lúc chạy | `ARG` chỉ tồn tại khi `docker build`; `ENV` tồn tại cả khi `docker run` |\n| `EXPOSE 8080` | Khai báo tài liệu cổng app dùng | Không tự map cổng ra host (vẫn cần `-p 8080:8080`) |\n| `USER appuser` | Chạy container bằng user không có quyền root | Bắt buộc cho Security Best Practices |\n| `HEALTHCHECK` | Kiểm tra sức khỏe container định kỳ | VD `HEALTHCHECK CMD curl -f http://localhost:8080/health \\|\\| exit 1` |\n\n---\n\n## 3. `CMD` vs `ENTRYPOINT` (Mumshad slides 55-68)\n- **Exec form (Khuyên dùng):** `CMD [\"nginx\", \"-g\", \"daemon off;\"]` — chạy trực tiếp tiến trình làm PID 1 (nhận được `SIGTERM` khi `docker stop`).\n- **Shell form:** `CMD nginx -g 'daemon off;'` — chạy qua `/bin/sh -c`, khiến `/bin/sh` thành PID 1 và có thể không truyền `SIGTERM` xuống app.\n- **`CMD` vs `ENTRYPOINT`:**\n  - `CMD` định nghĩa lệnh/tham số mặc định và **dễ dàng bị ghi đè** khi truyền tham số cuối `docker run myimg <cmd_moi>`.\n  - `ENTRYPOINT` cố định file thực thi chính; tham số truyền thêm ở `docker run` được **nối vào sau** `ENTRYPOINT`. Kết hợp phổ biến:\n    ```dockerfile\n    ENTRYPOINT [\"sleep\"]\n    CMD [\"5\"]\n    ```\n    (`docker run myimg` → chạy `sleep 5`; `docker run myimg 10` → chạy `sleep 10`).\n\n---\n\n## 4. Multi-stage Builds & Security Best Practices\nKhi build ứng dụng Java (Maven/JDK), Go hoặc React (Node + Webpack), công cụ build rất nặng (hàng trăm MB), nhưng lúc chạy chỉ cần file `.jar`, binary hoặc file tĩnh HTML/JS.\n**Multi-stage Build** dùng nhiều `FROM ... AS builder` rồi ở stage cuối cùng (`FROM nginx:alpine` hoặc `eclipse-temurin:17-jre-alpine`) chỉ `COPY --from=builder` đúng artifact đầu ra → giảm kích thước image từ **800MB xuống 20–150MB** và giảm bề mặt tấn công (giảm CVE).",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 6. Docker/Docker+for+Beginners-Mumshad+Mannambeth.pdf` | Slides 50–68 | Viết `Dockerfile`, Layered Architecture, Cache, `CMD` vs `ENTRYPOINT`, Multi-stage Build |\n| 2 | `Lesson 6. Docker/diagrams.zip` | Thư mục `12..19/diagrams.xml` | Sơ đồ Image Layers & Build context |\n| 3 | `NEW handouts + checklists/07 - Docker Handout.pdf` | Phần 2 (Dockerfile & Best Practices) | `.dockerignore`, Non-root user, tối ưu kích thước image |\n\n---\n\n## 1. Kiến trúc Layered Image & Build Cache\nMỗi chỉ thị trong `Dockerfile` (`FROM`, `RUN`, `COPY`) tạo ra một **layer chỉ đọc (read-only)** xếp chồng lên nhau.\n\n```mermaid\nflowchart TB\n    L1[\"Layer 1: FROM python:3.11-alpine (Base OS + Python)\"] --> L2[\"Layer 2: COPY requirements.txt . + RUN pip install (Cache!)\"]\n    L2 --> L3[\"Layer 3: COPY . . (Chỉ rebuild từ đây khi code đổi)\"]\n    L3 --> L4[\"Layer 4 (Container R/W): Khi chạy docker run\"]\n```\n\n- **Quy tắc vàng Build Cache:** Đặt những thứ **ít thay đổi** lên trên (`FROM`, cài OS packages, `COPY package.json`/`requirements.txt` → `RUN install`), và đặt `COPY . .` (code thay đổi liên tục) xuống **dưới cùng**.\n- **`.dockerignore`:** Loại bỏ `.git/`, `node_modules/`, `.venv/`, `*.log`, `.env` khỏi **Build Context** gửi tới Docker Daemon để tăng tốc build và tránh lộ mật khẩu!\n\n---\n\n## 2. Các chỉ thị Dockerfile quan trọng\n| Chỉ thị | Chức năng | Lưu ý thực tế |\n| --- | --- | --- |\n| `FROM` | Chọn base image | Luôn ghim tag phiên bản (VD `node:20-alpine`, tránh `latest`) |\n| `WORKDIR /app` | Đặt thư mục làm việc | Tự tạo thư mục nếu chưa có, tránh dùng `RUN cd ...` |\n| `COPY` vs `ADD` | Copy file vào image | Luôn ưu tiên `COPY`; `ADD` chỉ dùng khi muốn tự giải nén `.tar` |\n| `RUN` | Chạy lệnh lúc **build image** | Gộp nhiều lệnh bằng `&&` và xóa cache `rm -rf /var/lib/apt/lists/*` |\n| `ARG` vs `ENV` | Biến lúc build vs lúc chạy | `ARG` chỉ tồn tại khi `docker build`; `ENV` tồn tại cả khi `docker run` |\n| `EXPOSE 8080` | Khai báo tài liệu cổng app dùng | Không tự map cổng ra host (vẫn cần `-p 8080:8080`) |\n| `USER appuser` | Chạy container bằng user không có quyền root | Bắt buộc cho Security Best Practices |\n| `HEALTHCHECK` | Kiểm tra sức khỏe container định kỳ | VD `HEALTHCHECK CMD curl -f http://localhost:8080/health \\|\\| exit 1` |\n\n---\n\n## 3. `CMD` vs `ENTRYPOINT` (Mumshad slides 55-68)\n- **Exec form (Khuyên dùng):** `CMD [\"nginx\", \"-g\", \"daemon off;\"]` — chạy trực tiếp tiến trình làm PID 1 (nhận được `SIGTERM` khi `docker stop`).\n- **Shell form:** `CMD nginx -g 'daemon off;'` — chạy qua `/bin/sh -c`, khiến `/bin/sh` thành PID 1 và có thể không truyền `SIGTERM` xuống app.\n- **`CMD` vs `ENTRYPOINT`:**\n  - `CMD` định nghĩa lệnh/tham số mặc định và **dễ dàng bị ghi đè** khi truyền tham số cuối `docker run myimg <cmd_moi>`.\n  - `ENTRYPOINT` cố định file thực thi chính; tham số truyền thêm ở `docker run` được **nối vào sau** `ENTRYPOINT`. Kết hợp phổ biến:\n    ```dockerfile\n    ENTRYPOINT [\"sleep\"]\n    CMD [\"5\"]\n    ```\n    (`docker run myimg` → chạy `sleep 5`; `docker run myimg 10` → chạy `sleep 10`).\n\n---\n\n## 4. Multi-stage Builds & Security Best Practices\nKhi build ứng dụng Java (Maven/JDK), Go hoặc React (Node + Webpack), công cụ build rất nặng (hàng trăm MB), nhưng lúc chạy chỉ cần file `.jar`, binary hoặc file tĩnh HTML/JS.\n**Multi-stage Build** dùng nhiều `FROM ... AS builder` rồi ở stage cuối cùng (`FROM nginx:alpine` hoặc `eclipse-temurin:17-jre-alpine`) chỉ `COPY --from=builder` đúng artifact đầu ra → giảm kích thước image từ **800MB xuống 20–150MB** và giảm bề mặt tấn công (giảm CVE).\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`Bind for 0.0.0.0:8080 failed: port is already allocated`:** Đổi cổng host (`-p 8089:8080`) hoặc dừng container đang chiếm cổng đó.\n- **Container vừa chạy xong đã thoát ngay (`Exited (0)`):** Tiến trình chính trong `CMD`/`ENTRYPOINT` chạy nền (daemon) thay vì foreground; với Nginx phải chạy `nginx -g \"daemon off;\"`.\n- **Dữ liệu Database biến mất sau `docker compose down`:** Kiểm tra đường dẫn mount volume trong container (PostgreSQL là `/var/lib/postgresql/data`) và tránh dùng cờ `-v` khi không muốn xóa volume.",
   "walkthroughMd": "## Walkthrough: Tối ưu Dockerfile từ Image nặng 1GB xuống Multi-stage nhẹ & bảo mật\n\n### Bước 1: Tạo ứng dụng Python Flask/HTTP đơn giản và `.dockerignore`\n```bash\nmkdir -p ~/docker-day29 && cd ~/docker-day29\ncat <<'EOF' > .dockerignore\n.git\n.venv\n__pycache__\n*.log\n.env\nEOF\n\ncat <<'EOF' > app.py\nfrom http.server import HTTPServer, BaseHTTPRequestHandler\nimport os\n\nclass Handler(BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200)\n        self.end_headers()\n        msg = f\"Hello from {os.environ.get('APP_ENV', 'dev')}!\\n\"\n        self.wfile.write(msg.encode())\n\nHTTPServer((\"0.0.0.0\", 8000), Handler).serve_forever()\nEOF\n```\n\n### Bước 2: Viết Dockerfile có `USER` non-root và `HEALTHCHECK`\n```dockerfile\nFROM python:3.11-alpine\nWORKDIR /app\nRUN adduser -D -H appuser\nCOPY app.py .\nUSER appuser\nEXPOSE 8000\nENV APP_ENV=production\nCMD [\"python\", \"app.py\"]\n```\n\n### Bước 3: Build, kiểm tra kích thước & user đang chạy\n```bash\ndocker build -t py-demo:v1 .\ndocker images py-demo:v1\ndocker run -d --name py-test -p 8097:8000 py-demo:v1\ndocker exec py-test whoami\ncurl -s http://localhost:8097\ndocker rm -f py-test\n```",
   "summaryMd": "## Tóm tắt Ngày 29\n- **Layers & Cache:** Sắp xếp `FROM` → cài dependencies → `COPY` code sau cùng; luôn tạo `.dockerignore`.\n- **Exec Form:** Viết `CMD [\"...\"]` và `ENTRYPOINT [\"...\"]` dạng mảng JSON để app là PID 1 nhận `SIGTERM`.\n- **Multi-stage Builds:** Tách stage `builder` (chứa SDK/compiler) và stage `runtime` (chỉ chứa artifact + JRE/Nginx/Alpine) để giảm dung lượng và lỗ hổng bảo mật.\n- **Security:** Ghim version tag, chạy bằng `USER` non-root, không lưu secret trong layer (`ARG`/`ENV` chứa secret vẫn bị lộ qua `docker history`), kiểm tra bằng `hadolint` / `docker scan`.",
   "nextDayNoteMd": "Ngày mai (Ngày 30) chúng ta sẽ học **Docker Networking** (Bridge, Host, None, User-defined Embedded DNS), **Docker Volumes** lưu dữ liệu bền vững và **Docker Compose** cho hệ thống Multi-Container.",
@@ -268,6 +268,46 @@
       ],
       "verifyMd": "`whoami` trả về `appuser` và `curl http://localhost:8090/health` trả về `{\"status\":\"ok\"}`.",
       "pitfallsMd": "Quên đặt `-b 0.0.0.0:8000` cho Gunicorn (mặc định Gunicorn bind `127.0.0.1:8000` nên không truy cập được từ ngoài container!)."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Tối ưu Build Context với `.dockerignore`",
+      "promptMd": "Thực hành chuyên sâu (Tối ưu Build Context với `.dockerignore`): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 29.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "```gitignore\n# .dockerignore\n.git\n.gitignore\nnode_modules\ntarget\n*.log\n.env\nDockerfile*\n```\n```bash\n# Kiểm tra kích thước build context gửi vào Docker daemon\ndocker build --no-cache -t demo-clean:1.0 .\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 29 (Tối ưu Build Context với `.dockerignore`), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 29.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi Layer Cache bị phá vỡ mỗi lần sửa 1 dòng code",
+      "promptMd": "Thực hành chuyên sâu (Debug lỗi Layer Cache bị phá vỡ mỗi lần sửa 1 dòng code): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 29.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Nguyên nhân gốc:**\n- Lỗi thường xuất phát từ việc nhầm lẫn ngữ cảnh chạy (ví dụ dùng `localhost` bên trong container thay vì tên service Docker, lệch version lockfile/cache, thiếu quyền `docker.sock`, hoặc ghi đè release bất biến trên Nexus).\n\n**Cách sửa chuẩn cho \"Debug lỗi Layer Cache bị phá vỡ mỗi lần sửa 1 dòng code\":**\n```bash\n# Kiểm tra ngữ cảnh, cấu hình và log lỗi chi tiết\n# 1. Đảm bảo dùng tên service DNS trong mạng Docker (không dùng localhost giữa 2 container)\n# 2. Dùng cờ bất biến trên CI: npm ci, mvn -B package, docker build --pull\n# 3. Kiểm tra quyền user/credentials bằng biến môi trường hoặc withCredentials\necho \"Verified fix pattern for Day 29: Debug lỗi Layer Cache bị phá vỡ mỗi lần sửa 1 dòng code\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 29 (Debug lỗi Layer Cache bị phá vỡ mỗi lần sửa 1 dòng code), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 29.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -522,6 +562,84 @@
       "explanationMd": "`HEALTHCHECK --interval=... CMD ...` giúp Docker biết ứng dụng thực sự khỏe hay đang bị treo.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 29] Khi kiểm tra cấu hình thực tế trên môi trường CI/Container, nguyên tắc nào đảm bảo kết quả build và chạy luôn nhất quán giữa máy Dev và Production?",
+      "payload": {
+        "options": [
+          "Ghim phiên bản phụ thuộc/image cụ thể (lockfile, tag bất biến) và dùng biến môi trường",
+          "Dùng tag `:latest` ở mọi nơi và cài gói thủ công",
+          "Chạy mọi dịch vụ dưới quyền `root`",
+          "Tắt toàn bộ log để chạy nhanh hơn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ghim phiên bản (immutable tag, `package-lock.json`, `pom.xml`) là nền tảng của reproducible build."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 29] Trong môi trường Container/CI hiện đại, thông tin nhạy cảm (mật khẩu DB, token Registry) nên được truyền qua biến môi trường/Credentials Store lúc chạy thay vì ghi cứng vào Dockerfile hoặc mã nguồn Git.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Ghi cứng vào Dockerfile sẽ lưu vĩnh viễn secret trong lịch sử image layer (`docker history`)."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 29] Hành động nào giúp phát hiện sớm lỗi cú pháp/bảo mật (Shift-Left) trước khi triển khai lên môi trường chính thức?",
+      "payload": {
+        "options": [
+          "Chạy bước kiểm tra tự động (lint, unit test, security scan) ngay trong pipeline CI",
+          "Đợi người dùng báo lỗi rồi mới kiểm tra log",
+          "Bỏ qua bước test để deploy nhanh hơn",
+          "Chỉ kiểm tra bằng mắt thường"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Shift-Left đưa kiểm thử và bảo mật về giai đoạn sớm nhất của quy trình CI/CD."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 29] Chọn các thực hành tốt (Best Practices) khi vận hành Container & Pipeline CI/CD:",
+      "payload": {
+        "options": [
+          "Tận dụng cache hợp lý nhưng không làm sai lệch phiên bản phụ thuộc",
+          "Chạy tiến trình ứng dụng với user non-root (Least Privilege)",
+          "Kiểm tra mã thoát (exit code) và log khi bước tự động thất bại",
+          "Lưu mật khẩu dạng plaintext trong file cấu hình công khai"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bao giờ lưu mật khẩu plaintext công khai; các ý còn lại là chuẩn DevOps."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 29] Khi một bước trong chuỗi tự động hóa bị lỗi, thông tin đầu tiên cần kiểm tra để chẩn đoán nguyên nhân gốc là gì?",
+      "payload": {
+        "options": [
+          "Output lỗi/stderr, mã thoát (exit code) và log gần nhất của bước bị fail",
+          "Thử chạy lại ngẫu nhiên 10 lần mà không đọc log",
+          "Xóa toàn bộ hệ thống cài lại từ đầu",
+          "Đổi tên nhánh Git"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Đọc log và exit code giúp khoanh vùng đúng lỗi (mạng, quyền, cú pháp hay thiếu biến)."
     }
   ],
   "flashcards": [

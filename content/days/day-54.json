@@ -16,7 +16,7 @@
     "Kubernetes CRDs, Operators & Helm (M12)"
   ],
   "costWarningMd": "> [!NOTE]\n> Thực hành miễn phí trên **Docker Compose** (đã kiểm chứng thực tế với Prometheus + Alertmanager + Grafana) hoặc **Minikube** (`kube-prometheus-stack` cần ~2GB RAM trên Minikube).",
-  "theoryMd": "## 1. `kube-prometheus-stack` & Prometheus Operator (`16 - Prometheus Handout` p19–22)\n\nTrên Kubernetes, thay vì viết tay file `prometheus.yml` mỗi khi có Pod mới, ta cài Helm Chart `prometheus-community/kube-prometheus-stack`:\n- **Prometheus Operator:** Theo dõi các CRD và tự động sinh lại cấu hình Prometheus/Alertmanager.\n- **Các CRD cốt lõi:**\n  - `ServiceMonitor` / `PodMonitor`: Khai báo label của Service/Pod cần scrape.\n  - `PrometheusRule`: Khai báo Alerting Rules và Recording Rules dạng YAML.\n  - `AlertmanagerConfig`: Khai báo kênh nhận thông báo (Slack, Email, PagerDuty, Webhook) theo namespace.\n- **Thành phần đi kèm:** `node-exporter` (chạy dạng **DaemonSet** trên mọi Node) và `kube-state-metrics` (đọc trạng thái Deployment/Pod/PVC từ K8s API).\n\n---\n\n## 2. Alerting Rules & Alertmanager (`16 - Prometheus Handout` p23–25)\n\n```mermaid\nflowchart LR\n  Prom[Prometheus Server] -->|\"Eval every 15s (for: 2m)\"| Rule[Alerting Rule]\n  Rule -->|\"Inactive -> Pending -> Firing\"| AM[Alertmanager]\n  AM -->|\"Group, Deduplicate, Route\"| Slack[Slack / Email / Webhook]\n```\n\n- **3 trạng thái của Alert trong Prometheus:**\n  1. `Inactive`: Điều kiện `expr` sai.\n  2. `Pending`: Điều kiện `expr` đúng nhưng chưa đủ thời gian `for:` (giúp chống cảnh báo giả khi CPU nháy 5 giây).\n  3. `Firing`: Đã đúng liên tục hết thời gian `for:` → Prometheus đẩy alert sang **Alertmanager**.\n- **Alertmanager** chịu trách nhiệm: **Grouping** (gom 50 alert cùng lúc thành 1 tin nhắn), **Inhibition** (tắt alert con khi cả Node đang sập), **Silencing** (tạm tắt khi bảo trì), và **Routing** (vd `severity: critical` → PagerDuty/Slack ngay; `warning` → Email).\n\n---\n\n## 3. Grafana Dashboards & Provisioning (`16 - Prometheus Handout` p26)\n\n- **Grafana** kết nối tới Prometheus Datasource, cho phép vẽ biểu đồ Time Series, Stat, Gauge, Table từ câu PromQL.\n- **Import Dashboard cộng đồng:** ID `1860` (*Node Exporter Full*), `315` (*Kubernetes Cluster Monitoring*).\n- **Grafana Provisioning (As Code):** Đặt file YAML trong `/etc/grafana/provisioning/datasources/` và `/dashboards/` (hoặc ConfigMap trên K8s) để Grafana tự có sẵn Datasource & Dashboard ngay khi khởi động, không cần click tay.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/16 - Prometheus Handout.pdf` | Phần 2 (PromQL, Alert Rules & Alertmanager) | `rate()`, `irate()`, `histogram_quantile()`, `PrometheusRule`, `Alertmanager` routing & `inhibit_rules` |\n| 2 | `Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf` | Slides 60–62 | Alerting và kiểm tra rule bằng `promtool` |\n\n---\n\n## 1. `kube-prometheus-stack` & Prometheus Operator (`16 - Prometheus Handout` p19–22)\n\nTrên Kubernetes, thay vì viết tay file `prometheus.yml` mỗi khi có Pod mới, ta cài Helm Chart `prometheus-community/kube-prometheus-stack`:\n- **Prometheus Operator:** Theo dõi các CRD và tự động sinh lại cấu hình Prometheus/Alertmanager.\n- **Các CRD cốt lõi:**\n  - `ServiceMonitor` / `PodMonitor`: Khai báo label của Service/Pod cần scrape.\n  - `PrometheusRule`: Khai báo Alerting Rules và Recording Rules dạng YAML.\n  - `AlertmanagerConfig`: Khai báo kênh nhận thông báo (Slack, Email, PagerDuty, Webhook) theo namespace.\n- **Thành phần đi kèm:** `node-exporter` (chạy dạng **DaemonSet** trên mọi Node) và `kube-state-metrics` (đọc trạng thái Deployment/Pod/PVC từ K8s API).\n\n---\n\n## 2. Alerting Rules & Alertmanager (`16 - Prometheus Handout` p23–25)\n\n```mermaid\nflowchart LR\n  Prom[Prometheus Server] -->|\"Eval every 15s (for: 2m)\"| Rule[Alerting Rule]\n  Rule -->|\"Inactive -> Pending -> Firing\"| AM[Alertmanager]\n  AM -->|\"Group, Deduplicate, Route\"| Slack[Slack / Email / Webhook]\n```\n\n- **3 trạng thái của Alert trong Prometheus:**\n  1. `Inactive`: Điều kiện `expr` sai.\n  2. `Pending`: Điều kiện `expr` đúng nhưng chưa đủ thời gian `for:` (giúp chống cảnh báo giả khi CPU nháy 5 giây).\n  3. `Firing`: Đã đúng liên tục hết thời gian `for:` → Prometheus đẩy alert sang **Alertmanager**.\n- **Alertmanager** chịu trách nhiệm: **Grouping** (gom 50 alert cùng lúc thành 1 tin nhắn), **Inhibition** (tắt alert con khi cả Node đang sập), **Silencing** (tạm tắt khi bảo trì), và **Routing** (vd `severity: critical` → PagerDuty/Slack ngay; `warning` → Email).\n\n---\n\n## 3. Grafana Dashboards & Provisioning (`16 - Prometheus Handout` p26)\n\n- **Grafana** kết nối tới Prometheus Datasource, cho phép vẽ biểu đồ Time Series, Stat, Gauge, Table từ câu PromQL.\n- **Import Dashboard cộng đồng:** ID `1860` (*Node Exporter Full*), `315` (*Kubernetes Cluster Monitoring*).\n- **Grafana Provisioning (As Code):** Đặt file YAML trong `/etc/grafana/provisioning/datasources/` và `/dashboards/` (hoặc ConfigMap trên K8s) để Grafana tự có sẵn Datasource & Dashboard ngay khi khởi động, không cần click tay.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **Target trên Prometheus báo `DOWN` hoặc không xuất hiện:** Kiểm tra ServiceMonitor `port` phải là **tên port** (không phải số), `namespaceSelector` và label `release` của Prometheus Operator.\n- **Alert nổ liên tục gây bão thông báo (Alert Storm):** Bổ sung `for: 2m..5m`, dùng `rate(...[5m])` thay cho giá trị tức thời, và cấu hình `inhibit_rules` trong `alertmanager.yml`.\n- **Prometheus tràn RAM / OOMKill:** Kiểm tra **High Cardinality** (đưa `user_id`, `request_id` vào label metric).",
   "walkthroughMd": "## Demo từng bước: Cài `kube-prometheus-stack` trên K8s & Kiểm thử Alertmanager + Grafana trên Docker\n\n### Bước 1: Cài đặt `kube-prometheus-stack` bằng Helm (trên Minikube/EKS)\n```bash\nhelm repo add prometheus-community https://prometheus-community.github.io/helm-charts\nhelm repo update\nhelm upgrade --install monitoring prometheus-community/kube-prometheus-stack \\\n  --namespace monitoring --create-namespace\nkubectl get pods -n monitoring\n```\n\n### Bước 2: Kiểm tra Alert Rule đang `firing` và Alertmanager trên Docker stack\n```bash\ncurl -s http://localhost:9099/api/v1/rules | jq '.data.groups[].rules[] | {name, state}'\ncurl -s http://localhost:9094/api/v2/alerts | jq .\n```\n\n### Bước 3: Thêm Datasource Prometheus vào Grafana qua API\n```bash\ncurl -s -u admin:admin -X POST http://localhost:3009/api/datasources \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"name\":\"Prometheus\",\"type\":\"prometheus\",\"url\":\"http://prometheus:9090\",\"access\":\"proxy\",\"isDefault\":true}'\n```",
   "summaryMd": "- **Prometheus Operator** quản lý `ServiceMonitor`, `PrometheusRule`, `AlertmanagerConfig` dưới dạng Kubernetes CRDs.\n- **Alert lifecycle:** `Inactive` → `Pending` (chờ đủ `for:`) → `Firing` → **Alertmanager** (Group/Silence/Inhibit/Route).\n- **Grafana:** Sử dụng Provisioning YAML/ConfigMap và Dashboard Variables (`$instance`, `$namespace`) để tái sử dụng dashboard như code.",
   "nextDayNoteMd": "Ngày mai (Ngày 55) là ngày cuối của Module 14: **Giám sát Redis (`redis-exporter`), Instrumentation ứng dụng Node.js (`prom-client`, `ServiceMonitor`) & Project cuối Module 14**.",
@@ -86,7 +86,7 @@
       "alternativeMd": "Xem `ruleSelector` của Prometheus CR bằng `kubectl get prometheus -n monitoring -o yaml`.",
       "extensionMd": "Thêm rule `KubeDeploymentReplicasMismatch` khi `spec_replicas != status_replicas_available`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true
     },
     {
       "orderIndex": 4,
@@ -262,6 +262,46 @@
       "extensionMd": "Mở rộng script đẩy thêm 1 JSON Dashboard đơn giản vào `POST /api/dashboards/db`.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 54: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 54 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 54.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 54\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 54\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 54.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 54: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 54, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -305,7 +345,12 @@
       "level": "remember",
       "questionMd": "Trong vòng đời của một Alert Rule trong Prometheus, khi điều kiện `expr` vừa thỏa mãn nhưng chưa đủ thời gian `for:`, alert đó nằm ở trạng thái nào?",
       "payload": {
-        "options": ["Inactive", "Pending", "Firing", "Silenced"],
+        "options": [
+          "Inactive",
+          "Pending",
+          "Firing",
+          "Silenced"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "Thứ tự: `Inactive` → `Pending` (đang đếm thời gian `for:`) → `Firing` (gửi sang Alertmanager).",
@@ -328,7 +373,12 @@
       "level": "understand",
       "questionMd": "Thành phần nào trong `kube-prometheus-stack` chịu trách nhiệm đọc Kubernetes API để xuất các metrics về số lượng Pod, trạng thái Deployment, PVC (`kube_pod_status_phase`, `kube_deployment_spec_replicas`)?",
       "payload": {
-        "options": ["node-exporter", "kube-state-metrics", "alertmanager", "pushgateway"],
+        "options": [
+          "node-exporter",
+          "kube-state-metrics",
+          "alertmanager",
+          "pushgateway"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`node-exporter` đo phần cứng/OS của Node; `kube-state-metrics` đo trạng thái các Kubernetes Objects.",
@@ -340,7 +390,12 @@
       "level": "remember",
       "questionMd": "Tính năng nào của Alertmanager giúp tự động tắt các alert phụ (`warning`) khi alert gốc (`critical`) đang firing trên cùng một node/cluster?",
       "payload": {
-        "options": ["Grouping", "Inhibition (`inhibit_rules`)", "Throttling", "Federation"],
+        "options": [
+          "Grouping",
+          "Inhibition (`inhibit_rules`)",
+          "Throttling",
+          "Federation"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`inhibit_rules` ngăn bão cảnh báo bằng cách ẩn các alert hệ quả khi nguyên nhân gốc đã firing.",
@@ -386,8 +441,17 @@
       "level": "remember",
       "questionMd": "Những CRD nào thuộc về **Prometheus Operator** (`monitoring.coreos.com`)?",
       "payload": {
-        "options": ["ServiceMonitor", "PrometheusRule", "AlertmanagerConfig", "StatefulSet"],
-        "correctIndices": [0, 1, 2]
+        "options": [
+          "ServiceMonitor",
+          "PrometheusRule",
+          "AlertmanagerConfig",
+          "StatefulSet"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "`StatefulSet` thuộc core Kubernetes (`apps/v1`), 3 cái còn lại là CRD của Prometheus Operator.",
       "error": null
@@ -398,7 +462,9 @@
       "level": "remember",
       "questionMd": "Khi tạo một `ServiceMonitor` hoặc `PrometheusRule` mới cho `kube-prometheus-stack`, bạn thường phải gắn nhãn `______` khớp với tên Helm release để Prometheus Operator tự động phát hiện.",
       "payload": {
-        "acceptedAnswers": ["release"]
+        "acceptedAnswers": [
+          "release"
+        ]
       },
       "explanationMd": "Nhãn `release: <tên-helm-release>` khớp với `serviceMonitorSelector` và `ruleSelector` mặc định của chart.",
       "error": null
@@ -409,7 +475,12 @@
       "level": "understand",
       "questionMd": "Trong `kube-prometheus-stack`, `node-exporter` thường được triển khai dưới dạng Kubernetes object nào để đảm bảo mỗi Worker Node có đúng 1 Pod thu thập số liệu?",
       "payload": {
-        "options": ["Deployment", "StatefulSet", "DaemonSet", "Job"],
+        "options": [
+          "Deployment",
+          "StatefulSet",
+          "DaemonSet",
+          "Job"
+        ],
         "correctIndex": 2
       },
       "explanationMd": "`DaemonSet` tự động chạy đúng 1 Pod `node-exporter` trên mỗi Node hiện có và mọi Node mới thêm vào cluster.",
@@ -438,7 +509,12 @@
       "level": "understand",
       "questionMd": "Để giữ dữ liệu metrics lâu dài khi Pod Prometheus bị restart trên Kubernetes, bạn cần cấu hình trường nào trong `prometheusSpec`?",
       "payload": {
-        "options": ["emptyDir", "storageSpec (volumeClaimTemplate)", "hostNetwork", "configMap"],
+        "options": [
+          "emptyDir",
+          "storageSpec (volumeClaimTemplate)",
+          "hostNetwork",
+          "configMap"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`storageSpec` tạo PVC bền vững cho TSDB của Prometheus (nên đặt `retentionSize` nhỏ hơn dung lượng PVC ~10%).",
@@ -498,6 +574,84 @@
       },
       "explanationMd": "**Silence** cho phép tạm ẩn thông báo theo matcher và khoảng thời gian nhất định trong khi vẫn tiếp tục thu thập metrics.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 54] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 54] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 54] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 54] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 54] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

@@ -14,7 +14,7 @@
     "Hoàn thành Module 2-6: nắm vững Linux networking, systemd, Docker/Vagrant cơ bản và biến môi trường."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Databases & CRUD trong Dev / Test / Production\nMọi ứng dụng thực tế đều xoay quanh 4 thao tác **CRUD** (*Create, Read, Update, Delete*). Tuy nhiên, cách triển khai Database ở 3 môi trường rất khác nhau:\n\n| Môi trường | Cách triển khai phổ biến | Mục tiêu chính |\n| --- | --- | --- |\n| **Dev (Local)** | Container Docker (`postgres:16`, `mysql:8`) hoặc SQLite | Khởi động nhanh, dễ xóa/tạo lại, dữ liệu giả (seed data) |\n| **Test / Staging** | Container/VM riêng trong CI hoặc DB Staging tách biệt | Kiểm thử migration & hiệu năng giống Prod, dữ liệu ẩn danh (anonymized) |\n| **Production** | Managed DB (AWS RDS) hoặc Cluster HA (Primary + Replica) | Độ tin cậy cao, bảo mật, Backup tự động, hiệu năng & không mất dữ liệu |\n\n---\n\n## 2. Externalize Connection Configs (Tách cấu hình kết nối)\nKhông bao giờ ghi cứng `host`, `port`, `username`, `password`, `db_name` trong mã nguồn ứng dụng.\n- **Nguyên tắc:** Ứng dụng đọc chuỗi kết nối qua **biến môi trường** (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` hoặc `DATABASE_URL`).\n- Nhờ vậy cùng một Docker image/artifact `.jar` có thể chạy ở Dev, Test, và Production chỉ bằng cách thay đổi biến môi trường lúc khởi chạy.\n\n---\n\n## 3. Vận hành Database Production: Replication, Backup & Performance\n```mermaid\nflowchart LR\n    App[\"Ứng dụng (Write/Read)\"] -->|\"Write (INSERT/UPDATE)\"| P[\"Primary DB (Master)\"]\n    P -->|\"Async / Sync Replication\"| R1[\"Read Replica 1\"]\n    P -->|\"WAL / Binlog\"| B[\"Automated Backup (S3 / Snapshot)\"]\n    App -->|\"Read (SELECT)\"| R1\n```\n\n1. **Replication (Nhân bản dữ liệu):**\n   - **Primary-Replica (Master-Slave):** Mọi lệnh ghi (`INSERT/UPDATE/DELETE`) đi vào Primary, sau đó đồng bộ sang các Read Replica để chia tải đọc (`SELECT`) và dự phòng (Failover / High Availability).\n2. **Backup & Disaster Recovery:**\n   - **Logical Backup:** `pg_dump` / `mysqldump` (xuất SQL, dễ di chuyển giữa các phiên bản).\n   - **Physical / Snapshot Backup:** sao lưu block ổ đĩa kết hợp Transaction Log (WAL của PostgreSQL / Binlog của MySQL) để đạt **PITR** (*Point-in-Time Recovery* — khôi phục về đúng giây trước khi lỡ tay `DROP TABLE`).\n3. **Performance Tuning:**\n   - **Indexing:** Tạo B-Tree Index cho các cột hay lọc trong `WHERE` / `JOIN` (tránh Full Table Scan).\n   - **Connection Pooling:** Dùng `PgBouncer` hoặc HikariCP để tái sử dụng kết nối, tránh mở hàng nghìn kết nối mới làm sập RAM DB.\n   - **Caching:** Đặt Redis phía trước DB cho dữ liệu đọc nhiều ít đổi.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/Bonus - Databases Handout.pdf` | Phần 1 (RDBMS, SQL & Indexing) | Mô hình quan hệ, ACID, SQL CRUD/JOIN, B-Tree Index, `EXPLAIN ANALYZE` |\n\n---\n\n## 1. Databases & CRUD trong Dev / Test / Production\nMọi ứng dụng thực tế đều xoay quanh 4 thao tác **CRUD** (*Create, Read, Update, Delete*). Tuy nhiên, cách triển khai Database ở 3 môi trường rất khác nhau:\n\n| Môi trường | Cách triển khai phổ biến | Mục tiêu chính |\n| --- | --- | --- |\n| **Dev (Local)** | Container Docker (`postgres:16`, `mysql:8`) hoặc SQLite | Khởi động nhanh, dễ xóa/tạo lại, dữ liệu giả (seed data) |\n| **Test / Staging** | Container/VM riêng trong CI hoặc DB Staging tách biệt | Kiểm thử migration & hiệu năng giống Prod, dữ liệu ẩn danh (anonymized) |\n| **Production** | Managed DB (AWS RDS) hoặc Cluster HA (Primary + Replica) | Độ tin cậy cao, bảo mật, Backup tự động, hiệu năng & không mất dữ liệu |\n\n---\n\n## 2. Externalize Connection Configs (Tách cấu hình kết nối)\nKhông bao giờ ghi cứng `host`, `port`, `username`, `password`, `db_name` trong mã nguồn ứng dụng.\n- **Nguyên tắc:** Ứng dụng đọc chuỗi kết nối qua **biến môi trường** (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` hoặc `DATABASE_URL`).\n- Nhờ vậy cùng một Docker image/artifact `.jar` có thể chạy ở Dev, Test, và Production chỉ bằng cách thay đổi biến môi trường lúc khởi chạy.\n\n---\n\n## 3. Vận hành Database Production: Replication, Backup & Performance\n```mermaid\nflowchart LR\n    App[\"Ứng dụng (Write/Read)\"] -->|\"Write (INSERT/UPDATE)\"| P[\"Primary DB (Master)\"]\n    P -->|\"Async / Sync Replication\"| R1[\"Read Replica 1\"]\n    P -->|\"WAL / Binlog\"| B[\"Automated Backup (S3 / Snapshot)\"]\n    App -->|\"Read (SELECT)\"| R1\n```\n\n1. **Replication (Nhân bản dữ liệu):**\n   - **Primary-Replica (Master-Slave):** Mọi lệnh ghi (`INSERT/UPDATE/DELETE`) đi vào Primary, sau đó đồng bộ sang các Read Replica để chia tải đọc (`SELECT`) và dự phòng (Failover / High Availability).\n2. **Backup & Disaster Recovery:**\n   - **Logical Backup:** `pg_dump` / `mysqldump` (xuất SQL, dễ di chuyển giữa các phiên bản).\n   - **Physical / Snapshot Backup:** sao lưu block ổ đĩa kết hợp Transaction Log (WAL của PostgreSQL / Binlog của MySQL) để đạt **PITR** (*Point-in-Time Recovery* — khôi phục về đúng giây trước khi lỡ tay `DROP TABLE`).\n3. **Performance Tuning:**\n   - **Indexing:** Tạo B-Tree Index cho các cột hay lọc trong `WHERE` / `JOIN` (tránh Full Table Scan).\n   - **Connection Pooling:** Dùng `PgBouncer` hoặc HikariCP để tái sử dụng kết nối, tránh mở hàng nghìn kết nối mới làm sập RAM DB.\n   - **Caching:** Đặt Redis phía trước DB cho dữ liệu đọc nhiều ít đổi.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`FATAL: password authentication failed` hoặc `connection refused`:** Kiểm tra host/port (PostgreSQL `5432`), biến môi trường `POSTGRES_PASSWORD`, và file `pg_hba.conf`.\n- **Query chạy chậm dù bảng nhỏ/vừa:** Chạy `EXPLAIN ANALYZE` kiểm tra xem có bị `Seq Scan` do thiếu Index ở cột `WHERE`/`JOIN` hay không.\n- **Hết kết nối (`too many clients already`):** Bổ sung Connection Pooler (PgBouncer/HikariCP) và đảm bảo đóng connection sau khi dùng.",
   "walkthroughMd": "## Walkthrough: Chạy PostgreSQL với Docker, Externalize Env & Thực hành pg_dump / pg_restore\n\n### Bước 1: Khởi chạy PostgreSQL container đọc cấu hình từ biến môi trường\n```bash\ndocker run -d --name pg-day25 \\\n  -e POSTGRES_USER=appuser \\\n  -e POSTGRES_PASSWORD=SecretPass123 \\\n  -e POSTGRES_DB=ordersdb \\\n  -p 5439:5432 \\\n  postgres:16-alpine\n```\n\n### Bước 2: Tạo bảng, chèn dữ liệu và kiểm tra Index bằng `EXPLAIN`\n```bash\ndocker exec -i pg-day25 psql -U appuser -d ordersdb <<'SQL'\nCREATE TABLE orders (id SERIAL PRIMARY KEY, customer_email TEXT, total INT);\nINSERT INTO orders (customer_email, total) VALUES ('a@example.com', 100), ('b@example.com', 250);\nCREATE INDEX idx_orders_email ON orders(customer_email);\nSELECT * FROM orders;\nSQL\n```\n\n### Bước 3: Backup bằng `pg_dump` và test khôi phục sang DB mới\n```bash\ndocker exec pg-day25 pg_dump -U appuser -d ordersdb > orders_backup.sql\ndocker exec -i pg-day25 psql -U appuser -d postgres -c \"CREATE DATABASE ordersdb_restore;\"\ndocker exec -i pg-day25 psql -U appuser -d ordersdb_restore < orders_backup.sql\ndocker exec pg-day25 psql -U appuser -d ordersdb_restore -c \"SELECT COUNT(*) FROM orders;\"\n\n# Dọn dẹp\ndocker rm -f pg-day25 && rm -f orders_backup.sql\n```",
   "summaryMd": "## Tóm tắt Ngày 25\n- **Dev / Test / Prod:** Mỗi môi trường cần chiến lược DB riêng; tuyệt đối không dùng chung DB Dev cho Production.\n- **Externalize Configs:** Đưa `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` ra biến môi trường hoặc Secret Store.\n- **Vận hành Production:** Kết hợp **Replication** (HA + Read scaling), **Backup + PITR** (luôn test restore), **Indexing + Connection Pooling + Caching** cho hiệu năng.",
   "nextDayNoteMd": "Ngày mai (Ngày 26) chúng ta sẽ tìm hiểu **6 loại Database phổ biến** (Relational, Key-Value, Document, Wide-Column, Graph, Search Engine), tư duy **Polyglot Persistence** và làm **Mini-Project Module 7**.",
@@ -268,6 +268,46 @@
       ],
       "verifyMd": "Output in `Original: 5000 | Restored: 5000` và `[SUCCESS] Backup & Restore verified!`.",
       "pitfallsMd": "Quên `sleep` vài giây sau `docker run` khiến `psql` chạy trước khi PostgreSQL init xong."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Phân tích hiệu năng SQL với `EXPLAIN ANALYZE` và tạo Index phù hợp",
+      "promptMd": "Bảng `orders(id, user_email, status, created_at)` có 1 triệu dòng. Truy vấn `SELECT * FROM orders WHERE user_email = 'a@b.com'` đang chạy `Seq Scan` mất 400ms. Viết lệnh tạo Index và kiểm tra lại bằng `EXPLAIN ANALYZE`.",
+      "criteria": [
+        "Tạo B-Tree Index trên `user_email` bằng `CREATE INDEX CONCURRENTLY`.",
+        "Chạy `EXPLAIN ANALYZE` xác nhận chuyển sang `Index Scan`."
+      ],
+      "hint1": "Trên production, thêm `CONCURRENTLY` để không khóa ghi bảng khi đang tạo index.",
+      "hint2": "B-Tree là loại index mặc định của PostgreSQL.",
+      "solutionMd": "```sql\nCREATE INDEX CONCURRENTLY IF NOT EXISTS idx_orders_user_email ON orders (user_email);\nEXPLAIN ANALYZE SELECT id, status, created_at FROM orders WHERE user_email = 'a@b.com';\n```",
+      "explanationMd": "`CREATE INDEX CONCURRENTLY` cho phép đọc/ghi bình thường trong lúc dựng index; `EXPLAIN ANALYZE` đo thời gian thực thi thật và xác nhận planner đã dùng `Index Scan`.",
+      "verifyMd": "Chạy thử trên `studysystem-db` với bảng mẫu trong schema test và quan sát `Index Scan`.",
+      "pitfallsMd": "Chạy `CREATE INDEX` thường (thiếu `CONCURRENTLY`) trên bảng lớn ở giờ cao điểm gây khóa ghi toàn bộ ứng dụng.",
+      "alternativeMd": "Dùng Composite Index `(user_email, created_at DESC)` nếu thường xuyên lọc theo email và sắp xếp theo ngày mới nhất.",
+      "extensionMd": "Kiểm tra kích thước index bằng `SELECT pg_size_pretty(pg_relation_size('idx_orders_user_email'));`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi Query không dùng Index dù đã tạo Index trên cột `created_at`",
+      "promptMd": "Đã tạo index trên cột `created_at`, nhưng câu query `SELECT * FROM logs WHERE EXTRACT(YEAR FROM created_at) = 2026` vẫn chạy `Seq Scan` chậm chạp. Giải thích nguyên nhân và viết lại câu query tối ưu dùng Index.",
+      "criteria": [
+        "Giải thích đúng: bọc hàm `EXTRACT(...)` quanh cột khiến PostgreSQL không dùng được B-Tree index thông thường.",
+        "Viết lại điều kiện dạng khoảng: `created_at >= '2026-01-01' AND created_at < '2027-01-01'`."
+      ],
+      "hint1": "Nguyên tắc **SARGable** (Search ARGument able): giữ nguyên tên cột ở một vế phép so sánh.",
+      "hint2": "Dùng `>=` đầu năm và `<` đầu năm sau để bao phủ chính xác cả năm.",
+      "solutionMd": "```sql\n-- Query lỗi (bọc hàm quanh cột -> Seq Scan):\n-- SELECT * FROM logs WHERE EXTRACT(YEAR FROM created_at) = 2026;\n\n-- Query tối ưu (SARGable -> dùng được Index Range Scan):\nSELECT * FROM logs\nWHERE created_at >= '2026-01-01 00:00:00+00'\n  AND created_at <  '2027-01-01 00:00:00+00';\n```",
+      "explanationMd": "Khi biến đổi cột bằng hàm (`LOWER(email)`, `EXTRACT(... FROM col)`), giá trị trong Index không khớp trực tiếp nữa. Viết dạng range giữ nguyên cột giúp B-Tree hoạt động.",
+      "verifyMd": "So sánh `EXPLAIN` của 2 câu query trên PostgreSQL.",
+      "pitfallsMd": "Dùng `BETWEEN '2026-01-01' AND '2026-12-31'` dễ bỏ sót bản ghi có phần giờ `23:59:59` ngày cuối năm.",
+      "alternativeMd": "Nếu bắt buộc tìm không phân biệt hoa thường, tạo Expression Index: `CREATE INDEX idx_email_lower ON users (LOWER(email))`.",
+      "extensionMd": "Kiểm tra các truy vấn chậm nhất bằng extension `pg_stat_statements`.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -521,6 +561,84 @@
       "explanationMd": "Cột `SERIAL` / `IDENTITY` dùng Sequence để tự tăng ID, nên user cần quyền trên `ALL SEQUENCES IN SCHEMA public`.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Lệnh nào trong PostgreSQL vừa phân tích kế hoạch thực thi (Execution Plan) vừa chạy thật câu query để đo thời gian từng bước?",
+      "payload": {
+        "options": [
+          "EXPLAIN ANALYZE",
+          "DESCRIBE TABLE",
+          "SHOW PLAN",
+          "CHECK INDEX"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`EXPLAIN ANALYZE` cho thấy `Seq Scan` vs `Index Scan` và thời gian thực tế (ms)."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để tạo Index trên bảng lớn đang phục vụ traffic production mà không khóa thao tác ghi (`INSERT`/`UPDATE`), ta thêm từ khóa nào?",
+      "payload": {
+        "options": [
+          "CONCURRENTLY",
+          "ASYNC",
+          "NOLOCK",
+          "PARALLEL"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`CREATE INDEX CONCURRENTLY` dựng index không chặn ghi."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "Câu lệnh `WHERE EXTRACT(YEAR FROM created_at) = 2026` tận dụng tốt B-Tree Index thông thường trên cột `created_at`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Bọc hàm quanh cột làm PostgreSQL không dùng được B-Tree index thông thường; phải viết dạng khoảng `>=` và `<`."
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Chữ **A (Atomicity)** trong tính chất **ACID** của RDBMS đảm bảo điều gì?",
+      "payload": {
+        "options": [
+          "Một transaction hoặc thành công toàn bộ, hoặc thất bại và rollback toàn bộ, không có trạng thái dở dang",
+          "Dữ liệu luôn được nén nhỏ nhất",
+          "Mọi bảng đều có khóa ngoại",
+          "Tự động sao chép dữ liệu sang 3 vùng"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Atomicity = All or Nothing."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Chọn các lý do khiến một truy vấn SQL chạy chậm trên PostgreSQL:",
+      "payload": {
+        "options": [
+          "Thiếu Index dẫn đến `Seq Scan` toàn bảng hàng triệu dòng",
+          "Chọn quá nhiều cột `SELECT *` không cần thiết",
+          "Bọc hàm quanh cột có Index trong mệnh đề `WHERE`",
+          "Sử dụng `EXPLAIN` quá nhiều lần"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Thiếu index, `SELECT *` và non-SARGable predicate đều làm chậm truy vấn."
     }
   ],
   "flashcards": [

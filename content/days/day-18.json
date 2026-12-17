@@ -15,7 +15,7 @@
     "Hoàn thành Ngày 16-17: nắm vững Inventory, Playbook YAML và các module cơ bản."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Variables & Nơi lưu trữ biến\nTrong Ansible, biến được tham chiếu bằng cú pháp Jinja2 `{{ ten_bien }}`.\n> **Lưu ý YAML:** Nếu một giá trị bắt đầu ngay bằng `{{`, **bắt buộc bọc trong dấu nháy kép**: `msg: \"{{ my_var }}\"`.\n\n### Các vị trí khai báo biến phổ biến (ưu tiên từ thấp → cao)\n1. `group_vars/all.yml` & `group_vars/<ten_nhom>.yml`: biến dùng chung cho cả nhóm.\n2. `host_vars/<ten_host>.yml`: biến riêng cho 1 máy cụ thể.\n3. `vars:` hoặc `vars_files:` ngay trong Playbook.\n4. `register:` lưu kết quả trả về của một task lúc chạy.\n5. **`-e` / `--extra-vars` trên dòng lệnh** (độ ưu tiên **CAO NHẤT**, ghi đè mọi nơi khác): `ansible-playbook site.yml -e \"app_port=9090\"`.\n\n---\n\n## 2. Ansible Facts & `register` + `debug`\nKhi `gather_facts: true` (mặc định), đầu mỗi Play, Ansible tự thu thập thông tin phần cứng/OS lưu vào `ansible_facts`:\n- `ansible_facts['os_family']` (`\"Debian\"` cho Ubuntu/Debian; `\"RedHat\"` cho RHEL/Rocky/CentOS).\n- `ansible_facts['distribution']` (`\"Ubuntu\"`, `\"Rocky\"`...).\n- `ansible_facts['default_ipv4']['address']` (IP chính của máy).\n- `ansible_facts['memtotal_mb']` (tổng RAM).\n\n### Dùng `register` và `debug`\n```yaml\n- name: Check nginx version\n  ansible.builtin.command: nginx -v\n  register: nginx_ver\n  changed_when: false\n\n- name: Print captured output\n  ansible.builtin.debug:\n    var: nginx_ver.stderr\n```\n\n---\n\n## 3. Conditionals (`when`) & Loops (`loop`)\n### Điều kiện `when` (không cần `{{ }}` bên trong `when:`)\n```yaml\n- name: Install Apache on Debian/Ubuntu\n  ansible.builtin.apt:\n    name: apache2\n    state: present\n  when: ansible_facts['os_family'] == \"Debian\"\n\n- name: Install Apache on RHEL/Rocky\n  ansible.builtin.dnf:\n    name: httpd\n    state: present\n  when: ansible_facts['os_family'] == \"RedHat\"\n```\nKết hợp nhiều điều kiện: viết dạng YAML list tương đương phép **AND**, hoặc dùng `and` / `or` / `in`.\n\n### Vòng lặp `loop`\n```yaml\n- name: Create multiple application users\n  ansible.builtin.user:\n    name: \"{{ item.name }}\"\n    groups: \"{{ item.group }}\"\n    state: present\n  loop:\n    - { name: \"alice\", group: \"sudo\" }\n    - { name: \"bob\", group: \"www-data\" }\n```\n\n---\n\n## 4. Handlers & `notify`\n**Handler** là một task đặc biệt chỉ chạy **khi được `notify`** từ một task có trạng thái **`changed`**, và mặc định chạy **1 lần duy nhất ở cuối Play** (dù bị `notify` nhiều lần).\n\n```mermaid\nflowchart LR\n    T1[\"Task: Sửa nginx.conf\"] -->|\"changed: true -> notify\"| H[\"Handler: Restart Nginx\\n(Chạy 1 lần cuối Play)\"]\n    T1 -->|\"changed: false (ok)\"| S[\"Không chạy Handler\"]\n```\n\n```yaml\n  tasks:\n    - name: Update nginx.conf\n      ansible.builtin.copy:\n        src: nginx.conf\n        dest: /etc/nginx/nginx.conf\n      notify: Reload Nginx\n\n  handlers:\n    - name: Reload Nginx\n      ansible.builtin.systemd:\n        name: nginx\n        state: reloaded\n```",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 5. Ansible/Slide_/3.writing-ansible-playbooks-slides.pdf` | Slides 35–68 | Loops (`loop`), Conditionals (`when`, `ansible_facts`), Handlers (`notify`), Blocks (`block/rescue/always`) |\n| 2 | `Lesson 5. Ansible/playbooks-ansible/devops/web-server-install.yml` & `web-server-uninstall.yml` | Toàn bộ | Mẫu cài đặt và gỡ cài đặt Web Server bằng Ansible |\n| 3 | `NEW handouts + checklists/15 -Ansible Handout.pdf` | Phần Flow Control & Handlers | Thực hành idempotent service reload |\n\n---\n\n## 1. Variables & Nơi lưu trữ biến\nTrong Ansible, biến được tham chiếu bằng cú pháp Jinja2 `{{ ten_bien }}`.\n> **Lưu ý YAML:** Nếu một giá trị bắt đầu ngay bằng `{{`, **bắt buộc bọc trong dấu nháy kép**: `msg: \"{{ my_var }}\"`.\n\n### Các vị trí khai báo biến phổ biến (ưu tiên từ thấp → cao)\n1. `group_vars/all.yml` & `group_vars/<ten_nhom>.yml`: biến dùng chung cho cả nhóm.\n2. `host_vars/<ten_host>.yml`: biến riêng cho 1 máy cụ thể.\n3. `vars:` hoặc `vars_files:` ngay trong Playbook.\n4. `register:` lưu kết quả trả về của một task lúc chạy.\n5. **`-e` / `--extra-vars` trên dòng lệnh** (độ ưu tiên **CAO NHẤT**, ghi đè mọi nơi khác): `ansible-playbook site.yml -e \"app_port=9090\"`.\n\n---\n\n## 2. Ansible Facts & `register` + `debug`\nKhi `gather_facts: true` (mặc định), đầu mỗi Play, Ansible tự thu thập thông tin phần cứng/OS lưu vào `ansible_facts`:\n- `ansible_facts['os_family']` (`\"Debian\"` cho Ubuntu/Debian; `\"RedHat\"` cho RHEL/Rocky/CentOS).\n- `ansible_facts['distribution']` (`\"Ubuntu\"`, `\"Rocky\"`...).\n- `ansible_facts['default_ipv4']['address']` (IP chính của máy).\n- `ansible_facts['memtotal_mb']` (tổng RAM).\n\n### Dùng `register` và `debug`\n```yaml\n- name: Check nginx version\n  ansible.builtin.command: nginx -v\n  register: nginx_ver\n  changed_when: false\n\n- name: Print captured output\n  ansible.builtin.debug:\n    var: nginx_ver.stderr\n```\n\n---\n\n## 3. Conditionals (`when`) & Loops (`loop`)\n### Điều kiện `when` (không cần `{{ }}` bên trong `when:`)\n```yaml\n- name: Install Apache on Debian/Ubuntu\n  ansible.builtin.apt:\n    name: apache2\n    state: present\n  when: ansible_facts['os_family'] == \"Debian\"\n\n- name: Install Apache on RHEL/Rocky\n  ansible.builtin.dnf:\n    name: httpd\n    state: present\n  when: ansible_facts['os_family'] == \"RedHat\"\n```\nKết hợp nhiều điều kiện: viết dạng YAML list tương đương phép **AND**, hoặc dùng `and` / `or` / `in`.\n\n### Vòng lặp `loop`\n```yaml\n- name: Create multiple application users\n  ansible.builtin.user:\n    name: \"{{ item.name }}\"\n    groups: \"{{ item.group }}\"\n    state: present\n  loop:\n    - { name: \"alice\", group: \"sudo\" }\n    - { name: \"bob\", group: \"www-data\" }\n```\n\n---\n\n## 4. Handlers & `notify`\n**Handler** là một task đặc biệt chỉ chạy **khi được `notify`** từ một task có trạng thái **`changed`**, và mặc định chạy **1 lần duy nhất ở cuối Play** (dù bị `notify` nhiều lần).\n\n```mermaid\nflowchart LR\n    T1[\"Task: Sửa nginx.conf\"] -->|\"changed: true -> notify\"| H[\"Handler: Restart Nginx\\n(Chạy 1 lần cuối Play)\"]\n    T1 -->|\"changed: false (ok)\"| S[\"Không chạy Handler\"]\n```\n\n```yaml\n  tasks:\n    - name: Update nginx.conf\n      ansible.builtin.copy:\n        src: nginx.conf\n        dest: /etc/nginx/nginx.conf\n      notify: Reload Nginx\n\n  handlers:\n    - name: Reload Nginx\n      ansible.builtin.systemd:\n        name: nginx\n        state: reloaded\n```\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`UNREACHABLE! Failed to connect to the host via ssh`:** Kiểm tra IP/user trong `inventory`, quyền khóa SSH (`chmod 600`), dịch vụ `sshd` trên managed node, hoặc đặt `host_key_checking = False` trong `ansible.cfg` khi test lab.\n- **`ERROR! Syntax Error while loading YAML`:** Kiểm tra thụt lề bằng dấu cách (tuyệt đối không dùng Tab) và bọc ngoặc kép giá trị chứa dấu hai chấm `:` hoặc Jinja2 `\"{{ var }}\"`.\n- **`Missing become password`:** Thêm `--ask-become-pass` hoặc cấu hình NOPASSWD trong `sudoers` cho user triển khai.",
   "walkthroughMd": "## Walkthrough: Playbook đa nền tảng (Ubuntu + Rocky) với Facts, Loop, Register và Handlers\n\n### Bước 1: Tạo cấu trúc `group_vars/all.yml` và `multi-os-web.yml`\n```bash\nmkdir -p ~/ansible-day18/group_vars && cd ~/ansible-day18\n\ncat <<'EOF' > group_vars/all.yml\nweb_port: 80\nweb_users:\n  - webadmin\n  - deployer\nEOF\n```\n\n### Bước 2: Viết Playbook sử dụng `when`, `loop`, `register` và `handlers`\n```yaml\n---\n- name: Cross-OS Web Setup\n  hosts: webservers\n  become: true\n  tasks:\n    - name: Ensure operational users exist\n      ansible.builtin.user:\n        name: \"{{ item }}\"\n        state: present\n      loop: \"{{ web_users }}\"\n\n    - name: Install Nginx on Debian/Ubuntu\n      ansible.builtin.apt:\n        name: nginx\n        state: present\n        update_cache: true\n      when: ansible_facts['os_family'] == \"Debian\"\n\n    - name: Install Nginx on RedHat/Rocky\n      ansible.builtin.dnf:\n        name: nginx\n        state: present\n      when: ansible_facts['os_family'] == \"RedHat\"\n\n    - name: Update Nginx index page with host IP fact\n      ansible.builtin.copy:\n        content: \"<h1>Host: {{ ansible_facts['hostname'] }} | IP: {{ ansible_facts['default_ipv4']['address'] }}</h1>\\n\"\n        dest: /usr/share/nginx/html/index.html\n      notify: Restart Nginx\n\n  handlers:\n    - name: Restart Nginx\n      ansible.builtin.systemd:\n        name: nginx\n        state: restarted\n        enabled: true\n```\n\n### Bước 3: Chạy Playbook và thử ghi đè biến bằng `-e`\n```bash\nansible-playbook multi-os-web.yml --syntax-check\nansible-playbook multi-os-web.yml\n```",
   "summaryMd": "## Tóm tắt Ngày 18\n- **Variables:** Tổ chức sạch sẽ trong `group_vars/` và `host_vars/`; luôn bọc `\"{{ var }}\"` khi đứng đầu giá trị YAML; `-e` có độ ưu tiên cao nhất.\n- **Facts & Register:** `ansible_facts` cung cấp OS/IP/RAM tự động; `register` + `debug` bắt và hiển thị output của task.\n- **Conditionals & Loops:** `when:` (không dùng `{{ }}`) rẽ nhánh theo OS/biến; `loop:` lặp qua list chuỗi hoặc list dictionary với biến `item`.\n- **Handlers:** Chỉ chạy khi task gọi `notify` có `changed: true`, mặc định chạy 1 lần ở cuối Play (có thể ép chạy ngay giữa Play bằng `meta: flush_handlers`).",
   "nextDayNoteMd": "Ngày mai (Ngày 19) chúng ta sẽ học **Jinja2 Templates** (`.j2` sinh file config động), **Ansible Vault** (mã hóa mật khẩu/secret), **Error Handling (`block/rescue/always`)** và **Tags**.",
@@ -41,7 +41,7 @@
       "alternativeMd": "Khai báo `vars_files: [vars/common.yml]` trong Playbook.",
       "extensionMd": "Thử chạy thêm `-e \"log_level=error\"` để thấy extra-vars ghi đè cả `host_vars`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Đúng tên thư mục `group_vars/` và `host_vars/`.",
         "`app01` in `info`, `app02` in `debug`."
@@ -61,7 +61,7 @@
       "alternativeMd": "Đọc thông tin mount từ `ansible_facts['mounts']` khi bật `gather_facts: true`.",
       "extensionMd": "Dùng `| replace('%', '') | int` để ép kiểu thành số nguyên và kết hợp với `when:` cảnh báo nếu `> 80`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Có `register: disk_pct`.",
         "Có `changed_when: false`.",
@@ -82,7 +82,7 @@
       "alternativeMd": "Khai báo danh sách thư mục trong `group_vars/all.yml` rồi `loop: \"{{ app_dirs }}\"`.",
       "extensionMd": "Thêm trường `owner:` vào mỗi item trong `loop`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Chỉ dùng 1 task `file` với `loop`.",
         "Dùng `{{ item.path }}` và `{{ item.mode }}`."
@@ -102,7 +102,7 @@
       "alternativeMd": "Tách thành 2 task riêng với `when:` dạng list (AND).",
       "extensionMd": "Thêm điều kiện kiểm tra RAM tối thiểu `ansible_facts['memtotal_mb'] >= 512`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng đúng `ansible_facts['distribution']` và ép kiểu `| int` khi so sánh số.",
         "Kết hợp dấu ngoặc `(...) or (...)` chính xác."
@@ -122,7 +122,7 @@
       "alternativeMd": "Dùng `post_tasks:` sau phần `tasks:` (handler của `tasks:` tự động chạy xong trước khi bước vào `post_tasks:`).",
       "extensionMd": "Thử đổi `tasks` + `meta` thành `tasks` + `post_tasks` để so sánh độ gọn gàng.",
       "isSupplement": true,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Có `notify: Reload Nginx` ở task sửa config.",
         "Có `ansible.builtin.meta: flush_handlers` ngay trước task `uri`.",
@@ -205,7 +205,7 @@
       "alternativeMd": "Dùng `var: port` thay cho `msg: \"{{ port }}\"` trong module `debug`.",
       "extensionMd": "Thử chạy lại với `-e \"port=9090\"` để thấy task tự chuyển sang `skipping`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Lỗi 1: `msg: {{ port }}` bắt đầu bằng `{{` nhưng không bọc nháy kép.",
         "Lỗi 2: `when: {{ port }} == 8080` dùng `{{ }}` bên trong `when:`."
@@ -225,7 +225,7 @@
       "alternativeMd": "Dùng `listen: \"reload_web\"` để tách biệt tên mô tả của handler và tên sự kiện kích hoạt.",
       "extensionMd": "Thử đặt `force_handlers: true` ở cấp Play khi muốn dịch vụ vẫn reload dù có task không liên quan phía sau bị lỗi.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Chỉ ra lỗi phân biệt chữ hoa/thường giữa `notify: restart nginx` và `name: Restart Nginx`.",
         "Nêu thêm trường hợp handler bị bỏ qua nếu có task khác giữa Play bị lỗi (cần `--force-handlers`)."
@@ -273,6 +273,46 @@
       ],
       "verifyMd": "`ansible-playbook m05-day18-mini.yml` pass xanh task `uri`; chạy lại với `-e \"app_port=8099\"` tự động đổi cổng, reload Nginx và verify HTTP 200 trên cổng `8099`.",
       "pitfallsMd": "Quên khởi động Nginx lần đầu trước khi `Reload Nginx` (nếu Nginx đang stopped thì `reloaded` có thể fail)."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Quản lý lỗi tinh gọn với `block`, `rescue` và `always`",
+      "promptMd": "Viết Playbook mô phỏng một bước kiểm tra/triển khai có thể lỗi (`block`), nếu lỗi thì tự động thực hiện rollback/ghi cảnh báo trong `rescue`, và dù thành công hay thất bại vẫn dọn dẹp file tạm trong `always`.",
+      "criteria": [
+        "Đủ 3 khối `block`, `rescue`, `always` ngang cấp nhau.",
+        "Task trong `always` vẫn chạy kể cả khi `block` fail và đi vào `rescue`."
+      ],
+      "hint1": "Cấu trúc `block / rescue / always` tương đương `try / except / finally` trong Python.",
+      "hint2": "Có thể dùng `/bin/false` hoặc kiểm tra file không tồn tại để giả lập lỗi trong `block`.",
+      "solutionMd": "```yaml\n---\n- name: Demo block rescue always\n  hosts: all\n  gather_facts: false\n  tasks:\n    - name: Safe deploy block\n      block:\n        - name: Create temp lock\n          ansible.builtin.file:\n            path: /tmp/deploy.lock\n            state: touch\n        - name: Simulate failing healthcheck\n          ansible.builtin.command: /bin/false\n      rescue:\n        - name: Rollback notice\n          ansible.builtin.debug:\n            msg: \"Deploy failed on {{ inventory_hostname }} -> triggering rollback!\"\n      always:\n        - name: Always remove temp lock\n          ansible.builtin.file:\n            path: /tmp/deploy.lock\n            state: absent\n```",
+      "explanationMd": "`block/rescue/always` giúp Playbook không bị chết giữa chừng mà để lại lock file hay trạng thái nửa vời trên server.",
+      "verifyMd": "Chạy playbook thấy `rescue` in thông báo rollback, `always` xóa `/tmp/deploy.lock`, và playbook kết thúc với `failed=0`.",
+      "pitfallsMd": "Đặt `rescue` thụt lề sai cấp (lẽ ra ngang hàng với `block`, lại thụt vào trong `block`).",
+      "alternativeMd": "Dùng `failed_when` + `register` cho các task kiểm tra đơn giản.",
+      "extensionMd": "Thêm `ansible.builtin.fail` ở cuối `rescue` nếu muốn đánh dấu job CI thất bại sau khi đã rollback xong.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi Handler không chạy khi đặt `notify` sai tên hoặc task không `changed`",
+      "promptMd": "Trong Playbook dưới đây, task `copy` luôn báo `ok` hoặc `notify` gọi sai tên khiến handler không bao giờ thực thi. Chỉ ra 2 lỗi và sửa lại.\n\n```yaml\ntasks:\n  - name: Update config\n    ansible.builtin.copy:\n      content: \"PORT=8080\\n\"\n      dest: /tmp/svc.conf\n    notify: restart svc\nhandlers:\n  - name: Restart svc\n    ansible.builtin.debug:\n      msg: \"Restarting\"\n```",
+      "criteria": [
+        "Lỗi 1: `notify: restart svc` (chữ r thường) không khớp chính xác `Restart svc` (phân biệt hoa/thường).",
+        "Lỗi 2: Handler chỉ chạy vào cuối play khi task `notify` thực sự có trạng thái `changed` (nếu file đã giống hệt thì handler không chạy)."
+      ],
+      "hint1": "Tên trong `notify` phải trùng từng ký tự (case-sensitive) với `name` của handler.",
+      "hint2": "Nếu cần chạy handler ngay giữa play (không đợi cuối play), dùng `meta: flush_handlers`.",
+      "solutionMd": "```yaml\n---\n- name: Fixed handler demo\n  hosts: all\n  gather_facts: false\n  tasks:\n    - name: Update config\n      ansible.builtin.copy:\n        content: \"PORT=8088\\n\"\n        dest: /tmp/svc.conf\n      notify: Restart svc\n  handlers:\n    - name: Restart svc\n      ansible.builtin.debug:\n        msg: \"Restarting service because config changed!\"\n```",
+      "explanationMd": "Handler chạy dựa trên sự kiện `changed` và đối khớp tên chính xác (case-sensitive) hoặc thuộc tính `listen`.",
+      "verifyMd": "Chạy lần 1 (file mới/đổi nội dung) thấy handler chạy; chạy lần 2 (không đổi) thấy `changed=0` và handler không chạy thừa.",
+      "pitfallsMd": "Lầm tưởng handler bị lỗi khi chạy lần 2 không thấy nó chạy (đó thực chất là tính idempotent đúng của Ansible!).",
+      "alternativeMd": "Dùng thuộc tính `listen: \"reload web\"` để nhiều handler cùng phản ứng với một tên sự kiện.",
+      "extensionMd": "Thử `ansible-playbook ... --force-handlers` để handler vẫn chạy dù có task sau đó bị fail.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -526,6 +566,84 @@
       "explanationMd": "Bộ ba `until` + `retries` + `delay` dùng cho polling trạng thái sẵn sàng.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi nào một **Handler** được gọi qua `notify` thực sự chạy?",
+      "payload": {
+        "options": [
+          "Chỉ chạy một lần vào cuối play nếu có ít nhất một task gọi `notify` tới nó đạt trạng thái `changed`",
+          "Luôn chạy ở mỗi task kể cả khi task báo `ok`",
+          "Chỉ chạy khi có task bị lỗi `failed`",
+          "Chạy trước khi Playbook bắt đầu"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Handler thiết kế theo sự kiện `changed` để tránh restart dịch vụ thừa khi file cấu hình không đổi."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong cấu trúc xử lý lỗi `block / rescue / always` của Ansible, khối `always` chạy khi nào?",
+      "payload": {
+        "options": [
+          "Luôn chạy bất kể `block` thành công hay thất bại (đã đi qua `rescue`)",
+          "Chỉ chạy khi `block` thành công",
+          "Chỉ chạy khi `rescue` thất bại",
+          "Chỉ chạy khi truyền cờ `--always`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`always` tương đương khối `finally` trong lập trình."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "apply",
+      "questionMd": "Biểu thức `when: ansible_facts['os_family'] == \"Debian\"` giúp bỏ qua task trên máy chủ CentOS/RHEL mà không báo lỗi.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Task không thỏa `when` sẽ được đánh dấu trạng thái `skipped`."
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Lệnh meta nào ép tất cả các Handler đang chờ được kích hoạt chạy ngay lập tức ở giữa Playbook thay vì đợi tới cuối Play?",
+      "payload": {
+        "options": [
+          "meta: flush_handlers",
+          "meta: run_now",
+          "notify: immediate",
+          "handler: force"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`ansible.builtin.meta: flush_handlers` rất hữu ích khi task tiếp theo cần dịch vụ vừa cấu hình phải được restart ngay."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Những từ khóa nào dùng để lặp qua danh sách phần tử trong phiên bản Ansible hiện đại?",
+      "payload": {
+        "options": [
+          "loop: \"{{ my_list }}\" kết hợp biến `item`",
+          "loop_control (để đổi `loop_var` khi lồng vòng lặp)",
+          "with_items (cú pháp cũ vẫn tương thích)",
+          "foreach (cú pháp không tồn tại trong Ansible)"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "`loop` là cú pháp chuẩn hiện đại; `with_items` là cú pháp cũ; Ansible không có từ khóa `foreach`."
     }
   ],
   "flashcards": [

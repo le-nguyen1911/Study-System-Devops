@@ -16,7 +16,7 @@
     "Cú pháp CLI & JSON/YAML cơ bản (M02, M12)"
   ],
   "costWarningMd": "> [!NOTE]\n> Ngày 50 thực hành **hoàn toàn miễn phí 0 đồng** bằng `hashicorp/local` và `kreuzwerker/docker` provider (không cần tài khoản AWS). Các ví dụ minh họa `aws` provider chỉ dùng để học cú pháp HCL; nếu chạy thật trên AWS phải luôn chạy `terraform destroy` sau khi xong.",
-  "theoryMd": "## 1. Infrastructure as Code & Terraform vs Ansible (`12 - Terraform Handout` p1–6)\n\n- **IaC (Infrastructure as Code):** Quản lý hạ tầng (mạng, VM, cluster, DNS) bằng mã nguồn lưu trong Git thay vì bấm tay trên Web Console.\n- **Terraform (Declarative Provisioning):** Bạn khai báo *trạng thái mong muốn* (vd: \"tạo 1 VPC + 2 EC2\"); Terraform tự tính toán sự khác biệt với thực tế và tạo/sửa/xóa tài nguyên.\n- **Terraform vs Ansible:** Hai công cụ **bổ trợ** cho nhau — Terraform giỏi **cấp phát & quản lý vòng đời hạ tầng** (có `tfstate`), còn Ansible giỏi **cài đặt phần mềm & cấu hình bên trong OS**.\n\n---\n\n## 2. Kiến trúc & Quy trình làm việc (Workflow)\n\n```mermaid\nflowchart LR\n  HCL[\"Code HCL (*.tf)\"] --> Init[\"terraform init\"]\n  Init --> Plan[\"terraform plan\"]\n  State[(\"terraform.tfstate\")] --> Plan\n  Plan --> Apply[\"terraform apply\"]\n  Apply --> Cloud[\"Local / Docker / AWS API\"]\n  Apply --> State\n  Cloud --> Destroy[\"terraform destroy\"]\n```\n\n| Lệnh | Tác dụng |\n|---|---|\n| `terraform init` | Tải Provider plugins (`.terraform/`) và khởi tạo backend |\n| `terraform fmt` | Chuẩn hóa định dạng code HCL đẹp theo chuẩn |\n| `terraform validate` | Kiểm tra lỗi cú pháp và tham chiếu biến nội bộ |\n| `terraform plan` | So sánh Code `.tf` ↔ `tfstate` ↔ Thực tế để xem trước thay đổi (Dry-run) |\n| `terraform apply` | Thực thi thay đổi lên hạ tầng và cập nhật `terraform.tfstate` |\n| `terraform destroy` | Xóa toàn bộ tài nguyên đang được quản lý trong State |\n\n---\n\n## 3. State (`terraform.tfstate`), `resource` vs `data`, `variable` & `output`\n\n- **`terraform.tfstate`:** File JSON ánh xạ tài nguyên trong code HCL tới ID thực tế (vd `aws_instance.web` ↔ `i-0abc123`). **Tuyệt đối không chỉnh sửa tay trực tiếp** và **không commit lên Git** (vì có thể chứa secret như DB password!).\n- **`resource` vs `data`:**\n  - `resource \"type\" \"name\"`: Terraform **tạo mới và sở hữu** vòng đời tài nguyên đó (có thể sửa/xóa).\n  - `data \"type\" \"name\"`: **Chỉ đọc (Read-only)** thông tin của tài nguyên đã có sẵn (ví dụ tra cứu AMI ID mới nhất hoặc VPC mặc định).\n- **Thứ tự ưu tiên giá trị `variable` (từ thấp → cao):**\n  1. `default` trong block `variable`\n  2. Biến môi trường `TF_VAR_<name>`\n  3. File `terraform.tfvars`\n  4. File `*.auto.tfvars`\n  5. Cờ dòng lệnh `-var-file=\"prod.tfvars\"` hoặc `-var=\"env=prod\"` (cao nhất!)",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/12 - Terraform Handout.pdf` | Phần 1 (IaC Basics, HCL & Lifecycle) | `terraform init`, `plan`, `apply`, `destroy`, `provider`, `resource`, `data`, `terraform.tfstate` |\n\n---\n\n## 1. Infrastructure as Code & Terraform vs Ansible (`12 - Terraform Handout` p1–6)\n\n- **IaC (Infrastructure as Code):** Quản lý hạ tầng (mạng, VM, cluster, DNS) bằng mã nguồn lưu trong Git thay vì bấm tay trên Web Console.\n- **Terraform (Declarative Provisioning):** Bạn khai báo *trạng thái mong muốn* (vd: \"tạo 1 VPC + 2 EC2\"); Terraform tự tính toán sự khác biệt với thực tế và tạo/sửa/xóa tài nguyên.\n- **Terraform vs Ansible:** Hai công cụ **bổ trợ** cho nhau — Terraform giỏi **cấp phát & quản lý vòng đời hạ tầng** (có `tfstate`), còn Ansible giỏi **cài đặt phần mềm & cấu hình bên trong OS**.\n\n---\n\n## 2. Kiến trúc & Quy trình làm việc (Workflow)\n\n```mermaid\nflowchart LR\n  HCL[\"Code HCL (*.tf)\"] --> Init[\"terraform init\"]\n  Init --> Plan[\"terraform plan\"]\n  State[(\"terraform.tfstate\")] --> Plan\n  Plan --> Apply[\"terraform apply\"]\n  Apply --> Cloud[\"Local / Docker / AWS API\"]\n  Apply --> State\n  Cloud --> Destroy[\"terraform destroy\"]\n```\n\n| Lệnh | Tác dụng |\n|---|---|\n| `terraform init` | Tải Provider plugins (`.terraform/`) và khởi tạo backend |\n| `terraform fmt` | Chuẩn hóa định dạng code HCL đẹp theo chuẩn |\n| `terraform validate` | Kiểm tra lỗi cú pháp và tham chiếu biến nội bộ |\n| `terraform plan` | So sánh Code `.tf` ↔ `tfstate` ↔ Thực tế để xem trước thay đổi (Dry-run) |\n| `terraform apply` | Thực thi thay đổi lên hạ tầng và cập nhật `terraform.tfstate` |\n| `terraform destroy` | Xóa toàn bộ tài nguyên đang được quản lý trong State |\n\n---\n\n## 3. State (`terraform.tfstate`), `resource` vs `data`, `variable` & `output`\n\n- **`terraform.tfstate`:** File JSON ánh xạ tài nguyên trong code HCL tới ID thực tế (vd `aws_instance.web` ↔ `i-0abc123`). **Tuyệt đối không chỉnh sửa tay trực tiếp** và **không commit lên Git** (vì có thể chứa secret như DB password!).\n- **`resource` vs `data`:**\n  - `resource \"type\" \"name\"`: Terraform **tạo mới và sở hữu** vòng đời tài nguyên đó (có thể sửa/xóa).\n  - `data \"type\" \"name\"`: **Chỉ đọc (Read-only)** thông tin của tài nguyên đã có sẵn (ví dụ tra cứu AMI ID mới nhất hoặc VPC mặc định).\n- **Thứ tự ưu tiên giá trị `variable` (từ thấp → cao):**\n  1. `default` trong block `variable`\n  2. Biến môi trường `TF_VAR_<name>`\n  3. File `terraform.tfvars`\n  4. File `*.auto.tfvars`\n  5. Cờ dòng lệnh `-var-file=\"prod.tfvars\"` hoặc `-var=\"env=prod\"` (cao nhất!)\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`Error acquiring the state lock`:** Có phiên `terraform apply` khác đang chạy hoặc bị tắt đột ngột; xác nhận không còn ai chạy rồi mới dùng `terraform force-unlock <LOCK_ID>`.\n- **`terraform destroy` kẹt khi xóa VPC/Subnet:** Thường do LoadBalancer/ENI tạo ngoài Terraform (như K8s Service `type: LoadBalancer`) chưa được xóa trước.\n- **Sửa tay trên AWS Console gây State Drift:** Chạy `terraform plan -refresh-only` để đồng bộ hoặc đưa thay đổi vào code `.tf`.",
   "walkthroughMd": "## Demo từng bước: Chạy Terraform thật không tốn tiền với `local` Provider\n\n### Bước 1: Tạo `main.tf` dùng `hashicorp/local`\n```hcl\nterraform {\n  required_providers {\n    local = {\n      source  = \"hashicorp/local\"\n      version = \"~> 2.5\"\n    }\n  }\n}\n\nvariable \"app_env\" {\n  type    = string\n  default = \"dev\"\n}\n\nresource \"local_file\" \"app_config\" {\n  filename = \"${path.module}/generated-${var.app_env}.conf\"\n  content  = \"ENV=${var.app_env}\\nPORT=8080\\n\"\n}\n\noutput \"config_path\" {\n  value = local_file.app_config.filename\n}\n```\n\n### Bước 2: Chạy vòng đời chuẩn (có thể chạy qua Docker `hashicorp/terraform:1.9`)\n```bash\nterraform init\nterraform fmt -check\nterraform validate\nterraform plan -var=\"app_env=staging\"\nterraform apply -auto-approve -var=\"app_env=staging\"\ncat generated-staging.conf\nterraform state list\nterraform destroy -auto-approve -var=\"app_env=staging\"\n```",
   "summaryMd": "- **Terraform** là công cụ IaC khai báo (Declarative) dùng ngôn ngữ HCL.\n- **Workflow chuẩn:** `init` → `fmt` → `validate` → `plan` → `apply` → `destroy`.\n- **`terraform.tfstate`** lưu ánh xạ giữa code và tài nguyên thật (không commit Git, không sửa tay).\n- **`resource`** tạo/quản lý mới; **`data`** chỉ đọc dữ liệu có sẵn; **`variable`** ưu tiên cao nhất ở `-var` / `-var-file`.",
   "nextDayNoteMd": "Ngày mai (Ngày 51), chúng ta áp dụng Terraform để **tự động hóa hạ tầng AWS (VPC, Subnet, SG, EC2)**, tìm hiểu `user_data` vs Provisioners và đóng gói **Terraform Modules** (kèm test với LocalStack).",
@@ -267,6 +267,46 @@
       "extensionMd": "Thêm biến `docker` provider để khởi chạy 3 container thật tương ứng với 3 service trên.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 50: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 50 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 50.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 50\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 50\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 50.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 50: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 50, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -293,7 +333,12 @@
       "level": "remember",
       "questionMd": "Lệnh Terraform nào bắt buộc phải chạy đầu tiên trong một thư mục dự án mới để tải về các Provider plugins (như `aws`, `local`, `docker`)?",
       "payload": {
-        "options": ["terraform start", "terraform init", "terraform plan", "terraform download"],
+        "options": [
+          "terraform start",
+          "terraform init",
+          "terraform plan",
+          "terraform download"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`terraform init` khởi tạo thư mục `.terraform/`, tải các provider plugins và cấu hình backend.",
@@ -305,7 +350,12 @@
       "level": "remember",
       "questionMd": "File nào được Terraform tạo ra để lưu trữ ánh xạ giữa các block `resource` trong code HCL và các tài nguyên thực tế đã cấp phát?",
       "payload": {
-        "options": ["terraform.tfvars", "terraform.tfstate", ".terraform.lock.hcl", "main.tf"],
+        "options": [
+          "terraform.tfvars",
+          "terraform.tfstate",
+          ".terraform.lock.hcl",
+          "main.tf"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`terraform.tfstate` là file JSON lưu trạng thái thực tế của hạ tầng do Terraform quản lý.",
@@ -413,7 +463,9 @@
       "level": "remember",
       "questionMd": "Để truyền giá trị cho biến Terraform `var.db_name` thông qua biến môi trường của hệ điều hành, tên biến môi trường phải đặt là `______`.",
       "payload": {
-        "acceptedAnswers": ["TF_VAR_db_name"]
+        "acceptedAnswers": [
+          "TF_VAR_db_name"
+        ]
       },
       "explanationMd": "Terraform tự động đọc mọi biến môi trường có tiền tố `TF_VAR_` theo đúng tên biến phân biệt hoa thường.",
       "error": null
@@ -430,7 +482,10 @@
           ".terraform.lock.hcl",
           "main.tf"
         ],
-        "correctIndices": [0, 1]
+        "correctIndices": [
+          0,
+          1
+        ]
       },
       "explanationMd": "Nên commit `.terraform.lock.hcl` và các file `*.tf`; không commit `.terraform/` (nặng) và `*.tfstate*` (chứa secret).",
       "error": null
@@ -523,6 +578,84 @@
       },
       "explanationMd": "`prevent_destroy = true` bảo vệ các tài nguyên trọng yếu (như Production RDS/S3) khỏi bị xóa nhầm qua Terraform.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 50] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 50] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 50] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 50] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 50] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

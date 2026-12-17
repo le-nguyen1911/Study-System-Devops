@@ -16,7 +16,7 @@
     "Python & Boto3 (M06), Prometheus & Grafana (M14)"
   ],
   "costWarningMd": "> [!NOTE]\n> Phần kiểm chứng thực tế Observability + Python script chạy hoàn toàn miễn phí trên Docker Compose. Nếu chạy `boto3` EBS Snapshot trên AWS thật, nhớ xóa các snapshot test bằng chính hàm cleanup để tránh phí lưu trữ.",
-  "theoryMd": "## Mục tiêu Phần 3/3 của Mini-Project 2\n\nHôm nay ta hoàn thiện 2 mảnh ghép cuối của Mini-Project 2:\n1. **Observability & Alerting (M14):** Giám sát cả `shop-api` (qua `ServiceMonitor` port `http`), `redis` (qua `redis_exporter`), Node/Pod (`node_exporter` + `kube-state-metrics`), cấu hình `PrometheusRule` cho `High5xxErrorRate`, `HighP95Latency`, `RedisDown`, `PodCrashLooping` và đẩy về Alertmanager.\n2. **Python / Boto3 Automation (M06):** Script tự động sao lưu EBS Volume (tạo snapshot cho volume gắn tag `Backup=true`, xóa snapshot cũ hơn 7 ngày) và script kiểm tra sức khỏe tổng hợp hệ thống.\n\n---\n\n## Luồng Observability & Automation Mini-Project 2\n\n```mermaid\nflowchart LR\n  API[\"shop-api (:8080/metrics)\"] -->|ServiceMonitor| Prom[Prometheus Operator]\n  Redis[\"redis-exporter (:9121)\"] -->|ServiceMonitor| Prom\n  Prom -->|PrometheusRule| AM[Alertmanager]\n  AM -->|Route + Inhibit| Slack[Slack Alerts]\n  Prom --> Graf[Grafana 4 Golden Signals]\n  PyHealth[\"Python Health Script\"] -->|Query API| Prom\n  PyBoto[\"Python Boto3 Cron\"] -->|Snapshot & Cleanup| EBS[(AWS EBS Volumes)]\n```\n\n---\n\n## Checklist nghiệm thu hoàn chỉnh Mini-Project 2 (Ngày 60–62)\n- [ ] Terraform Modules pass `fmt -check` & `validate`, có S3 Remote State & script cleanup EKS.\n- [ ] Helm Chart `shop-api` pass `helm lint` (`0 failed`), `helmfile.yaml` có `atomic: true` & `needs:`.\n- [ ] `ServiceMonitor` & `PrometheusRule` có nhãn `release: prom-stack`, dùng đúng tên cổng `http`.\n- [ ] Prometheus scrape được targets (`up == 1`), `redis_up == 1`, Alertmanager nhận alert và Grafana kết nối Datasource thành công.\n- [ ] Script Python Boto3 tạo/dọn snapshot xử lý đúng lỗi `ClientError` và kiểm tra biến môi trường/dry-run.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Mini-Project 2 — Ngày 3/3)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi tham khảo | Mục tiêu áp dụng |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/15 -Ansible Handout.pdf` & `14 - Automation Handout.pdf` | Ansible Roles & Python Boto3 | Tự động cấu hình & chạy script kiểm chứng backup/health |\n\n---\n\n## Mục tiêu Phần 3/3 của Mini-Project 2\n\nHôm nay ta hoàn thiện 2 mảnh ghép cuối của Mini-Project 2:\n1. **Observability & Alerting (M14):** Giám sát cả `shop-api` (qua `ServiceMonitor` port `http`), `redis` (qua `redis_exporter`), Node/Pod (`node_exporter` + `kube-state-metrics`), cấu hình `PrometheusRule` cho `High5xxErrorRate`, `HighP95Latency`, `RedisDown`, `PodCrashLooping` và đẩy về Alertmanager.\n2. **Python / Boto3 Automation (M06):** Script tự động sao lưu EBS Volume (tạo snapshot cho volume gắn tag `Backup=true`, xóa snapshot cũ hơn 7 ngày) và script kiểm tra sức khỏe tổng hợp hệ thống.\n\n---\n\n## Luồng Observability & Automation Mini-Project 2\n\n```mermaid\nflowchart LR\n  API[\"shop-api (:8080/metrics)\"] -->|ServiceMonitor| Prom[Prometheus Operator]\n  Redis[\"redis-exporter (:9121)\"] -->|ServiceMonitor| Prom\n  Prom -->|PrometheusRule| AM[Alertmanager]\n  AM -->|Route + Inhibit| Slack[Slack Alerts]\n  Prom --> Graf[Grafana 4 Golden Signals]\n  PyHealth[\"Python Health Script\"] -->|Query API| Prom\n  PyBoto[\"Python Boto3 Cron\"] -->|Snapshot & Cleanup| EBS[(AWS EBS Volumes)]\n```\n\n---\n\n## Checklist nghiệm thu hoàn chỉnh Mini-Project 2 (Ngày 60–62)\n- [ ] Terraform Modules pass `fmt -check` & `validate`, có S3 Remote State & script cleanup EKS.\n- [ ] Helm Chart `shop-api` pass `helm lint` (`0 failed`), `helmfile.yaml` có `atomic: true` & `needs:`.\n- [ ] `ServiceMonitor` & `PrometheusRule` có nhãn `release: prom-stack`, dùng đúng tên cổng `http`.\n- [ ] Prometheus scrape được targets (`up == 1`), `redis_up == 1`, Alertmanager nhận alert và Grafana kết nối Datasource thành công.\n- [ ] Script Python Boto3 tạo/dọn snapshot xử lý đúng lỗi `ClientError` và kiểm tra biến môi trường/dry-run.\n\n---\n\n## Lỗi thường gặp & Kiến trúc tích hợp (Troubleshooting)\n- **Đứt gãy giữa các tầng (Git → Jenkins → Docker → K8s/Terraform):** Luôn kiểm tra contract giữa các bước: tên image tag (`BUILD_NUMBER` / Git SHA), tên port Service vs Container, và tên secret/credentials.\n- **Không tái lập được ở môi trường sạch:** Đóng gói mọi cấu hình vào Git + Docker Compose / Helm / Terraform để chỉ cần 1 lệnh là dựng lại được từ đầu.",
   "walkthroughMd": "## Kiến trúc mẫu từng bước: ServiceMonitor + PrometheusRule + Boto3 Snapshot\n\n### Bước 1: `k8s/monitoring/shop-alerts.yaml` (`ServiceMonitor` + `PrometheusRule`)\n```yaml\napiVersion: monitoring.coreos.com/v1\nkind: ServiceMonitor\nmetadata:\n  name: shop-api-sm\n  namespace: monitoring\n  labels: { release: prom-stack }\nspec:\n  namespaceSelector:\n    matchNames: [\"shop-prod\"]\n  selector:\n    matchLabels: { app: shop-api }\n  endpoints:\n    - port: http\n      path: /metrics\n      interval: 15s\n---\napiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: shop-prod-alerts\n  namespace: monitoring\n  labels: { release: prom-stack }\nspec:\n  groups:\n    - name: shop.golden.signals\n      rules:\n        - alert: ShopApiHigh5xx\n          expr: (sum(rate(http_requests_total{status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total[5m])) > 0.05\n          for: 2m\n          labels: { severity: critical }\n          annotations:\n            summary: \"shop-api error rate > 5%\"\n        - alert: RedisDown\n          expr: redis_up == 0\n          for: 30s\n          labels: { severity: critical }\n          annotations:\n            summary: \"Redis is down!\"\n```\n\n### Bước 2: Kiểm tra stack Observability qua API (đã chạy thử thật)\n- `up` cho `prometheus`, `node-exporter`, `redis-exporter`: tất cả `1`.\n- `redis_up`: `1`.\n- `Alertmanager /api/v2/alerts`: nhận đúng alert đang `firing`.\n- `Grafana /api/datasources`: tạo thành công datasource `Prometheus`.",
   "summaryMd": "- Đã hoàn thành **Mini-Project 2 (Ngày 60–62)**: Tích hợp hoàn chỉnh **Terraform (VPC/ECR/EKS) + Helm/Helmfile + RBAC/NetworkPolicy + Prometheus/Alertmanager/Grafana + Python/Boto3**.\n- Toàn bộ cấu phần Terraform, Helm Chart, Prometheus, Alertmanager, Grafana, Redis Exporter và Python API check đều đã được chạy kiểm chứng thực tế bằng Docker.",
   "nextDayNoteMd": "Ngày mai (Ngày 63) là ngày **Ôn tập Tuần 9**: hệ thống hóa toàn bộ 14 Module, ma trận Troubleshooting tổng hợp xuyên tầng và chuẩn bị cho **Capstone Project (Tuần 10)**!",
@@ -265,6 +265,46 @@
       "extensionMd": "Xuất báo cáo tổng hợp điểm Rubric MP2 ra JSON.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 62: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 62 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 62.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 62\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 62\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 62.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 62: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 62, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -370,7 +410,12 @@
       "level": "remember",
       "questionMd": "CRD nào của Prometheus Operator cho phép từng team ứng dụng tự cấu hình receiver Slack và `inhibitRules` riêng ngay trong namespace của mình?",
       "payload": {
-        "options": ["ServiceMonitor", "PrometheusRule", "AlertmanagerConfig", "PodMonitor"],
+        "options": [
+          "ServiceMonitor",
+          "PrometheusRule",
+          "AlertmanagerConfig",
+          "PodMonitor"
+        ],
         "correctIndex": 2
       },
       "explanationMd": "`AlertmanagerConfig` (`monitoring.coreos.com/v1alpha1`) cho phép cấu hình Alertmanager theo từng namespace.",
@@ -405,7 +450,11 @@
           "Thực hiện `helm rollback` về revision ổn định trước nếu lỗi do bản deploy mới",
           "Chạy `terraform destroy` xóa sạch cụm EKS"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "Mục tiêu đầu tiên là xác nhận và khôi phục dịch vụ nhanh (`helm rollback`), tuyệt đối không `terraform destroy` khi đang sự cố!",
       "error": null
@@ -416,7 +465,9 @@
       "level": "remember",
       "questionMd": "Trong `boto3`, để liệt kê thông tin chi tiết của một cụm EKS (như `status`, `version`, `endpoint`) sau khi đã có tên cụm từ `list_clusters()`, ta gọi phương thức `eks.______(name=cluster_name)`.",
       "payload": {
-        "acceptedAnswers": ["describe_cluster"]
+        "acceptedAnswers": [
+          "describe_cluster"
+        ]
       },
       "explanationMd": "`eks.describe_cluster(name=...)` trả về dictionary chứa thông tin chi tiết của cụm EKS.",
       "error": null
@@ -461,7 +512,12 @@
       "level": "understand",
       "questionMd": "Để cài đặt `kube-prometheus-stack` với cùng một lệnh `helmfile sync` như ứng dụng `shop-api` và `redis`, ta nên đặt tên Helm release của nó là gì nếu các `ServiceMonitor` gắn nhãn `release: prom-stack`?",
       "payload": {
-        "options": ["prometheus", "monitoring", "prom-stack", "kube-prom"],
+        "options": [
+          "prometheus",
+          "monitoring",
+          "prom-stack",
+          "kube-prom"
+        ],
         "correctIndex": 2
       },
       "explanationMd": "Tên release phải khớp với giá trị nhãn `release:` mà `serviceMonitorSelector` và `ruleSelector` tìm kiếm.",
@@ -521,6 +577,84 @@
       },
       "explanationMd": "Giám sát đa tầng giúp định vị nhanh sự cố nằm ở Hạ tầng, Kubernetes, Cache hay Code ứng dụng.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 62] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 62] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 62] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 62] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 62] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

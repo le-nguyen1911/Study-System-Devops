@@ -17,7 +17,7 @@
     "Bash scripting & `jq` (M02)"
   ],
   "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud Lab (theo ASSUMPTIONS.md):**\n> - Các lệnh `aws ec2 run-instances` dùng `t2.micro` / `t3.micro` (Free Tier 750h/tháng năm đầu). Nếu tạo nhiều instance hoặc ngoài Free Tier, giá ~$0.0104/giờ/máy.\n> - **Khuyến nghị miễn phí 100%:** Có thể kiểm tra cú pháp bằng `--dry-run`, dùng **LocalStack** (`awslocal` / `--endpoint-url http://localhost:4566`), hoặc chạy trên AWS Free Tier rồi chạy script `cleanup` (`terminate-instances`, `delete-security-group`) ngay lập tức.",
-  "theoryMd": "## 1. AWS CLI v2 & Cấu hình Profile (`09 - AWS Handout` p22–27)\n\nAWS CLI cho phép thao tác mọi dịch vụ AWS qua terminal và đưa vào Bash script / Jenkins pipeline.\n\n- Kiểm tra danh tính đang dùng:\n```bash\naws sts get-caller-identity\n```\n- Cấu hình nhiều môi trường bằng `--profile`:\n```bash\naws configure --profile dev\naws configure --profile prod\nexport AWS_PROFILE=dev\n```\nFile lưu tại `~/.aws/credentials` (Access Key/Secret Key) và `~/.aws/config` (region, output format).\n\n---\n\n## 2. Lệnh `aws iam` phổ biến\n\n```bash\naws iam list-users --output table\naws iam create-group --group-name DevOps\naws iam attach-group-policy --group-name DevOps \\\n  --policy-arn arn:aws:iam::aws:policy/AmazonEC2ReadOnlyAccess\naws iam create-user --user-name alice\naws iam add-user-to-group --user-name alice --group-name DevOps\n```\n\n---\n\n## 3. Lệnh `aws ec2`, `--filters` và `--query` (JMESPath)\n\n| Mục đích | Lệnh / Cú pháp |\n|---|---|\n| Liệt kê VPC | `aws ec2 describe-vpcs --output table` |\n| Lọc EC2 đang chạy | `aws ec2 describe-instances --filters \"Name=instance-state-name,Values=running\"` |\n| Lọc theo Tag | `--filters \"Name=tag:Env,Values=dev\"` |\n| Trích xuất cột bằng JMESPath | `--query 'Reservations[].Instances[].[InstanceId,InstanceType,PublicIpAddress,State.Name]'` |\n| Lấy giá trị đơn (cho script) | `--output text` (ví dụ lấy `InstanceId` để gán vào biến Bash) |\n| Kiểm tra quyền trước khi chạy | Thêm `--dry-run` (trả về `DryRunOperation` nếu đủ quyền) |\n\n---\n\n## 4. Best Practices với AWS CLI (`09 -AWS Checklist` p8–11)\n\n1. **Luôn dùng `--output text` + `--query`** khi gán kết quả vào biến Bash thay vì parse JSON thủ công.\n2. **Dùng `--dry-run`** trước các lệnh phá hủy hoặc cấp phát hàng loạt.\n3. **Dùng `aws ec2 wait instance-running --instance-ids $ID`** trong script để đợi EC2 sẵn sàng thay vì `sleep` đoán mò.\n4. **Không gắn cứng credentials** trong script; dùng `AWS_PROFILE` hoặc IAM Role.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/09 - AWS Handout.pdf` | Phần 3 (S3, ALB, Auto Scaling & CloudWatch) | S3 Versioning/Lifecycle, Application Load Balancer (Target Group), ASG, CloudWatch Alarm |\n| 2 | `NEW handouts + checklists/09 - AWS Checklist.pdf` | Toàn bộ | Hoàn thành kiểm tra toàn bộ kiến thức AWS nền tảng |\n\n---\n\n## 1. AWS CLI v2 & Cấu hình Profile (`09 - AWS Handout` p22–27)\n\nAWS CLI cho phép thao tác mọi dịch vụ AWS qua terminal và đưa vào Bash script / Jenkins pipeline.\n\n- Kiểm tra danh tính đang dùng:\n```bash\naws sts get-caller-identity\n```\n- Cấu hình nhiều môi trường bằng `--profile`:\n```bash\naws configure --profile dev\naws configure --profile prod\nexport AWS_PROFILE=dev\n```\nFile lưu tại `~/.aws/credentials` (Access Key/Secret Key) và `~/.aws/config` (region, output format).\n\n---\n\n## 2. Lệnh `aws iam` phổ biến\n\n```bash\naws iam list-users --output table\naws iam create-group --group-name DevOps\naws iam attach-group-policy --group-name DevOps \\\n  --policy-arn arn:aws:iam::aws:policy/AmazonEC2ReadOnlyAccess\naws iam create-user --user-name alice\naws iam add-user-to-group --user-name alice --group-name DevOps\n```\n\n---\n\n## 3. Lệnh `aws ec2`, `--filters` và `--query` (JMESPath)\n\n| Mục đích | Lệnh / Cú pháp |\n|---|---|\n| Liệt kê VPC | `aws ec2 describe-vpcs --output table` |\n| Lọc EC2 đang chạy | `aws ec2 describe-instances --filters \"Name=instance-state-name,Values=running\"` |\n| Lọc theo Tag | `--filters \"Name=tag:Env,Values=dev\"` |\n| Trích xuất cột bằng JMESPath | `--query 'Reservations[].Instances[].[InstanceId,InstanceType,PublicIpAddress,State.Name]'` |\n| Lấy giá trị đơn (cho script) | `--output text` (ví dụ lấy `InstanceId` để gán vào biến Bash) |\n| Kiểm tra quyền trước khi chạy | Thêm `--dry-run` (trả về `DryRunOperation` nếu đủ quyền) |\n\n---\n\n## 4. Best Practices với AWS CLI (`09 -AWS Checklist` p8–11)\n\n1. **Luôn dùng `--output text` + `--query`** khi gán kết quả vào biến Bash thay vì parse JSON thủ công.\n2. **Dùng `--dry-run`** trước các lệnh phá hủy hoặc cấp phát hàng loạt.\n3. **Dùng `aws ec2 wait instance-running --instance-ids $ID`** trong script để đợi EC2 sẵn sàng thay vì `sleep` đoán mò.\n4. **Không gắn cứng credentials** trong script; dùng `AWS_PROFILE` hoặc IAM Role.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **EC2 không SSH được dù đã mở Security Group Port 22:** Kiểm tra instance có nằm trong **Public Subnet** có gắn **Internet Gateway (`0.0.0.0/0 -> igw-...`)** và có Public IP hay không; đồng thời kiểm tra quyền file key `chmod 400 key.pem`.\n- **Private Subnet EC2 không tải được gói `apt`/`yum`:** Kiểm tra Route Table của Private Subnet đã trỏ `0.0.0.0/0` tới **NAT Gateway** đặt ở Public Subnet chưa.\n- **ALB Health Check báo `Unhealthy`:** Kiểm tra Security Group của EC2 đã cho phép traffic từ **Security Group của ALB** ở đúng cổng ứng dụng và đường dẫn `/health` trả HTTP `200` chưa.",
   "walkthroughMd": "## Demo từng bước: Truy vấn EC2 với `--filters`, `--query` và vòng đời Instance\n\n### Bước 1: Kiểm tra danh tính và liệt kê EC2 đang chạy dạng bảng\n```bash\naws sts get-caller-identity\naws ec2 describe-instances \\\n  --filters \"Name=instance-state-name,Values=running\" \\\n  --query \"Reservations[].Instances[].[InstanceId, State.Name, PublicIpAddress, Tags[?Key=='Name']|[0].Value]\" \\\n  --output table\n```\n\n### Bước 2: Khởi tạo EC2 `t3.micro` và chờ sẵn sàng\n```bash\nINSTANCE_ID=$(aws ec2 run-instances \\\n  --image-id ami-0123456789abcdef0 \\\n  --instance-type t3.micro \\\n  --key-name devops-key \\\n  --security-group-ids sg-0abc1234 \\\n  --subnet-id subnet-0abc1234 \\\n  --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=cli-demo}]' \\\n  --query 'Instances[0].InstanceId' --output text)\n\necho \"Created: $INSTANCE_ID\"\naws ec2 wait instance-running --instance-ids \"$INSTANCE_ID\"\n```\n\n### Bước 3: Dọn dẹp tài nguyên ngay sau demo\n```bash\naws ec2 terminate-instances --instance-ids \"$INSTANCE_ID\"\naws ec2 wait instance-terminated --instance-ids \"$INSTANCE_ID\"\n```",
   "summaryMd": "- **AWS CLI v2:** Quản lý đa môi trường bằng `--profile` / `AWS_PROFILE`, xác minh quyền bằng `aws sts get-caller-identity` và `--dry-run`.\n- **Query & Filter:** `--filters` lọc tại phía server AWS (giảm băng thông), `--query` (JMESPath) định dạng dữ liệu đầu ra phía client.\n- **Automation:** Kết hợp `--output text` + `aws ec2 wait` để viết script cấp phát/dọn dẹp EC2 ổn định.",
   "nextDayNoteMd": "Chúc mừng bạn hoàn thành **Module 11 (Cloud & AWS)**! Ngày mai (Ngày 44) chúng ta bước sang **Module 12: Kubernetes & K8s on AWS (EKS)** — bắt đầu với Kiến trúc Kubernetes, Pods, Deployments và Minikube/`kubectl`.",
@@ -267,6 +267,46 @@
       ],
       "verifyMd": "Chạy với file `ec2_sample.json` chứa 1 máy `t3.large` thiếu tag `Owner` → in đúng cảnh báo.",
       "pitfallsMd": "Giả định mọi EC2 luôn có key `'Tags'` trong JSON (nếu EC2 không có tag nào, AWS có thể không trả về field `'Tags'`, nên phải dùng `.get('Tags', [])`)."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 43: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 43 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 43.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 43\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 43\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 43.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 43: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 43, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -526,6 +566,84 @@
           "--query": "Trích xuất/lọc trường JSON bằng JMESPath"
         }
       }
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 43] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 43] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 43] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 43] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 43] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

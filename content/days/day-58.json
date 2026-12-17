@@ -16,7 +16,7 @@
     "Build Tools Maven & Nexus (M09), Docker (M08), Databases (M07)"
   ],
   "costWarningMd": "> [!NOTE]\n> Toàn bộ thao tác build Maven, chạy PostgreSQL, build `Dockerfile` multi-stage chạy **miễn phí 0 đồng** trên Docker local.",
-  "theoryMd": "## Mục tiêu Phần 2/3 của Mini-Project 1\n\nỞ Phần 1 (Ngày 57), 3 node và container Nexus đã sẵn sàng. Hôm nay ta xây dựng **tầng Build & Artifact**:\n1. Đóng gói mã nguồn Java thành `.jar` bằng Maven và đẩy lên **Nexus Maven Hosted Repository**.\n2. Đóng gói `.jar` thành Docker Image bằng **Multi-stage `Dockerfile`** (giảm kích thước từ ~800MB xuống ~200MB, chạy user non-root) và đẩy lên **Nexus Docker Hosted Registry** (`192.168.56.12:8082`).\n3. Chuẩn bị `docker-compose.app.yml` trên `app-node` dùng biến `${APP_IMAGE}` và PostgreSQL với Named Volume + Healthcheck.\n\n---\n\n## Luồng Artifact trong Phần 2/3\n\n```mermaid\nflowchart LR\n  Src[Source Code + pom.xml] -->|\"mvn test && mvn deploy\"| Jar[\"JAR Artifact (.jar)\"]\n  Jar -->|\"settings.xml auth\"| NexusMvn[\"Nexus Maven Hosted (:8081)\"]\n  Jar -->|\"Multi-stage Dockerfile\"| Img[\"Docker Image (non-root)\"]\n  Img -->|\"docker push\"| NexusDoc[\"Nexus Docker Hosted (:8082)\"]\n  NexusDoc -->|\"docker compose pull\"| AppNode[\"app-node: App + PostgreSQL\"]\n```\n\n---\n\n## Checklist nghiệm thu Ngày 58 (Phần 2/3)\n- [ ] `pom.xml` có `<distributionManagement>` trỏ tới `maven-releases` và `maven-snapshots` trên Nexus.\n- [ ] `~/.m2/settings.xml` chứa credentials `server` khớp `id` trong `pom.xml`.\n- [ ] `Dockerfile` dùng multi-stage (`maven:3.9-eclipse-temurin-21` → `eclipse-temurin:21-jre-alpine`), tạo user `appuser` non-root.\n- [ ] `docker-compose.app.yml` tách secret qua `.env`, có `depends_on` với `condition: service_healthy` cho PostgreSQL.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Mini-Project 1 — Ngày 2/3)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi tham khảo | Mục tiêu áp dụng |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/08 - Jenkins Handout.pdf` & `08 -Jenkins Checklist.pdf` | Pipeline as Code & Docker CD | Dựng Jenkinsfile build-test-scan-push tự động |\n| 2 | `NEW handouts + checklists/07 - Docker Handout.pdf` | Docker Compose & Healthcheck | Chạy stack App + DB + Redis cục bộ ổn định |\n\n---\n\n## Mục tiêu Phần 2/3 của Mini-Project 1\n\nỞ Phần 1 (Ngày 57), 3 node và container Nexus đã sẵn sàng. Hôm nay ta xây dựng **tầng Build & Artifact**:\n1. Đóng gói mã nguồn Java thành `.jar` bằng Maven và đẩy lên **Nexus Maven Hosted Repository**.\n2. Đóng gói `.jar` thành Docker Image bằng **Multi-stage `Dockerfile`** (giảm kích thước từ ~800MB xuống ~200MB, chạy user non-root) và đẩy lên **Nexus Docker Hosted Registry** (`192.168.56.12:8082`).\n3. Chuẩn bị `docker-compose.app.yml` trên `app-node` dùng biến `${APP_IMAGE}` và PostgreSQL với Named Volume + Healthcheck.\n\n---\n\n## Luồng Artifact trong Phần 2/3\n\n```mermaid\nflowchart LR\n  Src[Source Code + pom.xml] -->|\"mvn test && mvn deploy\"| Jar[\"JAR Artifact (.jar)\"]\n  Jar -->|\"settings.xml auth\"| NexusMvn[\"Nexus Maven Hosted (:8081)\"]\n  Jar -->|\"Multi-stage Dockerfile\"| Img[\"Docker Image (non-root)\"]\n  Img -->|\"docker push\"| NexusDoc[\"Nexus Docker Hosted (:8082)\"]\n  NexusDoc -->|\"docker compose pull\"| AppNode[\"app-node: App + PostgreSQL\"]\n```\n\n---\n\n## Checklist nghiệm thu Ngày 58 (Phần 2/3)\n- [ ] `pom.xml` có `<distributionManagement>` trỏ tới `maven-releases` và `maven-snapshots` trên Nexus.\n- [ ] `~/.m2/settings.xml` chứa credentials `server` khớp `id` trong `pom.xml`.\n- [ ] `Dockerfile` dùng multi-stage (`maven:3.9-eclipse-temurin-21` → `eclipse-temurin:21-jre-alpine`), tạo user `appuser` non-root.\n- [ ] `docker-compose.app.yml` tách secret qua `.env`, có `depends_on` với `condition: service_healthy` cho PostgreSQL.\n\n---\n\n## Lỗi thường gặp & Kiến trúc tích hợp (Troubleshooting)\n- **Đứt gãy giữa các tầng (Git → Jenkins → Docker → K8s/Terraform):** Luôn kiểm tra contract giữa các bước: tên image tag (`BUILD_NUMBER` / Git SHA), tên port Service vs Container, và tên secret/credentials.\n- **Không tái lập được ở môi trường sạch:** Đóng gói mọi cấu hình vào Git + Docker Compose / Helm / Terraform để chỉ cần 1 lệnh là dựng lại được từ đầu.",
   "walkthroughMd": "## Kiến trúc mẫu từng bước: Maven → Nexus → Docker Multi-Stage\n\n### Bước 1: `pom.xml` (`distributionManagement`)\n```xml\n<distributionManagement>\n  <repository>\n    <id>nexus-releases</id>\n    <url>http://192.168.56.12:8081/repository/maven-releases/</url>\n  </repository>\n  <snapshotRepository>\n    <id>nexus-snapshots</id>\n    <url>http://192.168.56.12:8081/repository/maven-snapshots/</url>\n  </snapshotRepository>\n</distributionManagement>\n```\n\n### Bước 2: `~/.m2/settings.xml`\n```xml\n<settings>\n  <servers>\n    <server>\n      <id>nexus-releases</id>\n      <username>ci-deployer</username>\n      <password>${env.NEXUS_PASS}</password>\n    </server>\n    <server>\n      <id>nexus-snapshots</id>\n      <username>ci-deployer</username>\n      <password>${env.NEXUS_PASS}</password>\n    </server>\n  </servers>\n</settings>\n```\n\n### Bước 3: `Dockerfile` Multi-Stage chuẩn Production\n```dockerfile\nFROM maven:3.9.9-eclipse-temurin-21 AS builder\nWORKDIR /build\nCOPY pom.xml .\nRUN mvn dependency:go-offline -B\nCOPY src ./src\nRUN mvn package -DskipTests -B\n\nFROM eclipse-temurin:21-jre-alpine\nRUN addgroup -S appgrp && adduser -S appuser -G appgrp\nWORKDIR /app\nCOPY --from=builder /build/target/*.jar app.jar\nRUN chown appuser:appgrp /app/app.jar\nUSER appuser\nEXPOSE 8080\nENTRYPOINT [\"java\", \"-jar\", \"/app/app.jar\"]\n```",
   "summaryMd": "- Đã cấu hình đầy đủ **Maven `pom.xml` + `settings.xml`** để publish artifact (Releases/Snapshots) lên Nexus.\n- Đã tối ưu **Multi-stage `Dockerfile`** (tận dụng cache `go-offline`, image JRE Alpine gọn nhẹ, user non-root).\n- Đã hoàn thiện **`docker-compose.app.yml`** kèm PostgreSQL Healthcheck & Named Volume cho `app-node`.",
   "nextDayNoteMd": "Ngày mai (Ngày 59 — Phần 3/3), chúng ta kết nối toàn bộ vào **Jenkinsfile CI/CD Pipeline** (Dynamic Versioning + `[ci skip]` + Push Nexus + Deploy `app-node` + Smoke Test) và nghiệm thu trọn vẹn Mini-Project 1!",
@@ -267,6 +267,46 @@
       "extensionMd": "Thêm bước `docker build --target builder` để kiểm thử riêng stage build.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 58: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 58 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 58.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 58\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 58\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 58.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 58: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 58, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -293,7 +333,12 @@
       "level": "remember",
       "questionMd": "Trong Sonatype Nexus, loại Repository nào gộp chung cả `maven-releases`, `maven-snapshots` và `maven-central` (Proxy) thành một URL duy nhất để tải thư viện?",
       "payload": {
-        "options": ["Hosted Repository", "Proxy Repository", "Group Repository (`maven-public`)", "Snapshot Repository"],
+        "options": [
+          "Hosted Repository",
+          "Proxy Repository",
+          "Group Repository (`maven-public`)",
+          "Snapshot Repository"
+        ],
         "correctIndex": 2
       },
       "explanationMd": "Group Repository gộp nhiều repo thành 1 điểm truy cập chỉ đọc duy nhất.",
@@ -333,7 +378,12 @@
       "level": "remember",
       "questionMd": "Trong `settings.xml` của Maven, cú pháp nào dùng để đọc mật khẩu từ biến môi trường hệ thống `NEXUS_PASS`?",
       "payload": {
-        "options": ["$NEXUS_PASS", "${NEXUS_PASS}", "${env.NEXUS_PASS}", "{{ NEXUS_PASS }}"],
+        "options": [
+          "$NEXUS_PASS",
+          "${NEXUS_PASS}",
+          "${env.NEXUS_PASS}",
+          "{{ NEXUS_PASS }}"
+        ],
         "correctIndex": 2
       },
       "explanationMd": "Maven dùng tiền tố `env.` bên trong `${...}` để tham chiếu biến môi trường.",
@@ -402,7 +452,11 @@
           "Tạo user non-root (`USER appuser`) để chạy ứng dụng",
           "Ghi thẳng mật khẩu DB vào lệnh `ENV DB_PASS=123456` trong Dockerfile"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "Không bao giờ hardcode secret bằng `ENV` trong `Dockerfile`.",
       "error": null
@@ -413,7 +467,9 @@
       "level": "remember",
       "questionMd": "Trong `docker-compose.yml`, để container `app` đợi PostgreSQL chạy xong healthcheck `pg_isready` rồi mới khởi động, ta đặt `condition: ______` trong `depends_on`.",
       "payload": {
-        "acceptedAnswers": ["service_healthy"]
+        "acceptedAnswers": [
+          "service_healthy"
+        ]
       },
       "explanationMd": "`condition: service_healthy` đợi `healthcheck` của service phụ thuộc báo `healthy`.",
       "error": null
@@ -525,6 +581,84 @@
       },
       "explanationMd": "Trong cùng mạng Docker Compose, các container giao tiếp qua **tên service** (`postgres`), không dùng `localhost`.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 58] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 58] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 58] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 58] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 58] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

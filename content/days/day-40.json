@@ -16,7 +16,7 @@
     "Đóng gói ứng dụng `.jar` bằng Maven/Gradle (M09)"
   ],
   "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud Lab (theo ASSUMPTIONS.md):**\n> - **DigitalOcean Droplet** tối thiểu ~$4–6/tháng (~$0.006–0.009/giờ). Nhớ **Destroy Droplet** sau khi học xong.\n> - **AWS Free Tier** (12 tháng đầu): `t2.micro` / `t3.micro` miễn phí 750 giờ/tháng; VPC, Subnets, Route Table, Internet Gateway, Security Group, IAM **miễn phí**.\n> - **Dịch vụ tính phí ngay trên AWS:** **NAT Gateway** (~$0.045/giờ ≈ $32/tháng nếu quên xóa!) và **Elastic IP** không gắn vào EC2 đang chạy (~$0.005/giờ).\n> - **Khuyến nghị:** Dùng **LocalStack** hoặc AWS Free Tier và luôn chạy bước dọn tài nguyên ở cuối Lab.",
-  "theoryMd": "## 1. Cloud Computing & Các mô hình dịch vụ (`05 - Cloud & IaaS Basics`)\n\nTrước khi có Cloud, doanh nghiệp phải tự mua server vật lý, thuê chỗ đặt (datacenter), lo điện, làm mát, mạng, phần cứng (**On-Premises**). Cloud Computing cho phép thuê tài nguyên tính toán qua Internet theo nhu cầu (**pay-as-you-go**).\n\n| Mô hình | Bạn quản lý | Nhà cung cấp quản lý | Ví dụ thực tế |\n|---|---|---|---|\n| **On-Premises** | Toàn bộ (Phần cứng → App/Data) | Không có | Tự dựng server tại văn phòng |\n| **IaaS** (Infrastructure as a Service) | OS, Middleware, Runtime, App, Data | Phần cứng, Ảo hóa, Mạng vật lý, Storage | AWS EC2, DigitalOcean Droplet, Linode |\n| **PaaS** (Platform as a Service) | App, Data | Phần cứng → OS, Runtime | Heroku, AWS Elastic Beanstalk, Cloud Run |\n| **SaaS** (Software as a Service) | Chỉ sử dụng & cấu hình user | Toàn bộ hệ thống | Gmail, GitHub, Jira, Slack |\n| **Serverless (FaaS)** | Code hàm & Event trigger | Toàn bộ server & auto-scaling | AWS Lambda, Cloudflare Workers |\n\n### Triển khai thực tế trên IaaS VM (DigitalOcean Droplet)\n1. Tạo Droplet Ubuntu với **SSH Key** (tắt password login).\n2. Cấu hình **Cloud Firewall**: chỉ mở port cần thiết (ví dụ `22` cho SSH từ IP của bạn, `7071` hoặc `8080` cho ứng dụng).\n3. **Principle of Least Privilege (Nguyên tắc đặc quyền tối thiểu):** Không chạy app bằng `root`! Tạo user riêng (ví dụ `appuser`) không có quyền `sudo`, sở hữu thư mục ứng dụng, chạy `.jar` dưới quyền user đó (tốt nhất qua `systemd`).\n\n---\n\n## 2. AWS Global Infrastructure (`09 - AWS Handout`)\n\n- **Region** (ví dụ `ap-southeast-1` Singapore, `us-east-1` N. Virginia): cụm datacenter độc lập theo khu vực địa lý.\n- **Availability Zone (AZ):** mỗi Region có nhiều AZ (ví dụ `ap-southeast-1a`, `1b`, `1c`) cách ly về điện/mạng để đảm bảo **High Availability (HA)**.\n- **Edge Location:** điểm CDN (CloudFront) giúp cache nội dung gần người dùng.\n\n---\n\n## 3. AWS IAM (Identity and Access Management)\n\n- **Root User:** Tài khoản tạo ra đầu tiên, có toàn quyền. **Quy tắc vàng:** Bật MFA cho Root, không dùng Root cho công việc hằng ngày hay tạo Access Key cho Root.\n- **IAM User:** Đại diện cho người dùng hoặc ứng dụng cụ thể (đăng nhập Console hoặc dùng Access Key/Secret Key cho CLI/SDK).\n- **IAM Group:** Nhóm các User để gán Policy tập trung (ví dụ nhóm `DevOps`, `Developers`, `ReadOnly`).\n- **IAM Policy:** Tài liệu JSON quy định quyền (`Allow`/`Deny`) trên `Action` và `Resource`.\n- **IAM Role:** Danh tính tạm thời gắn cho dịch vụ AWS (ví dụ EC2 Role để EC2 đọc S3/ECR mà **không cần lưu cứng Access Key** trên server).\n\n```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Action\": [\"s3:GetObject\", \"s3:ListBucket\"],\n      \"Resource\": [\"arn:aws:s3:::my-artifacts-bucket\", \"arn:aws:s3:::my-artifacts-bucket/*\"]\n    }\n  ]\n}\n```\n\n---\n\n## 4. AWS VPC Networking\n\n```mermaid\nflowchart TB\n  Internet((Internet)) --> IGW[Internet Gateway]\n  subgraph VPC[\"VPC 10.0.0.0/16\"]\n    IGW --> PubRT[Public Route Table: 0.0.0.0/0 -> IGW]\n    PubRT --> PubSub[\"Public Subnet 10.0.1.0/24\"]\n    PubSub --> NAT[NAT Gateway]\n    PubSub --> Bastion[Bastion / ALB]\n    NAT --> PrivRT[Private Route Table: 0.0.0.0/0 -> NAT]\n    PrivRT --> PrivSub[\"Private Subnet 10.0.2.0/24\"]\n    PrivSub --> AppDB[App / Database EC2]\n  end\n```\n\n- **VPC (Virtual Private Cloud):** Mạng ảo cô lập trong một Region (ví dụ CIDR `10.0.0.0/16` = 65,536 IP).\n- **Subnet:** Chia nhỏ VPC theo từng AZ (`10.0.1.0/24` = 256 IP, AWS giữ 5 IP đầu/cuối nên dùng được 251 IP).\n  - **Public Subnet:** Route `0.0.0.0/0` trỏ ra **Internet Gateway (IGW)**.\n  - **Private Subnet:** Không có route trực tiếp ra IGW; muốn tải gói cập nhật ra ngoài phải đi qua **NAT Gateway** đặt ở Public Subnet.\n- **Security Group (SG) vs Network ACL (NACL):**\n\n| Tiêu chí | Security Group (SG) | Network ACL (NACL) |\n|---|---|---|\n| Phạm vi áp dụng | Cấp **Instance / ENI** | Cấp **Subnet** |\n| Trạng thái | **Stateful** (cho Inbound thì tự cho Outbound phản hồi) | **Stateless** (phải mở cả Inbound và Outbound, kể cả ephemeral ports `1024-65535`) |\n| Loại rule | Chỉ có **Allow** | Có cả **Allow** và **Deny** (xét theo số thứ tự Rule nhỏ → lớn) |",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/05 - Cloud & IaaS Basics Handout.pdf` | Toàn bộ | IaaS vs PaaS vs SaaS, Shared Responsibility Model, Region vs Availability Zone |\n| 2 | `NEW handouts + checklists/09 - AWS Handout.pdf` | Phần 1 (IAM & Tài khoản AWS) | IAM User, Group, Role, Policy (JSON), MFA, Least Privilege, AWS CLI |\n\n---\n\n## 1. Cloud Computing & Các mô hình dịch vụ (`05 - Cloud & IaaS Basics`)\n\nTrước khi có Cloud, doanh nghiệp phải tự mua server vật lý, thuê chỗ đặt (datacenter), lo điện, làm mát, mạng, phần cứng (**On-Premises**). Cloud Computing cho phép thuê tài nguyên tính toán qua Internet theo nhu cầu (**pay-as-you-go**).\n\n| Mô hình | Bạn quản lý | Nhà cung cấp quản lý | Ví dụ thực tế |\n|---|---|---|---|\n| **On-Premises** | Toàn bộ (Phần cứng → App/Data) | Không có | Tự dựng server tại văn phòng |\n| **IaaS** (Infrastructure as a Service) | OS, Middleware, Runtime, App, Data | Phần cứng, Ảo hóa, Mạng vật lý, Storage | AWS EC2, DigitalOcean Droplet, Linode |\n| **PaaS** (Platform as a Service) | App, Data | Phần cứng → OS, Runtime | Heroku, AWS Elastic Beanstalk, Cloud Run |\n| **SaaS** (Software as a Service) | Chỉ sử dụng & cấu hình user | Toàn bộ hệ thống | Gmail, GitHub, Jira, Slack |\n| **Serverless (FaaS)** | Code hàm & Event trigger | Toàn bộ server & auto-scaling | AWS Lambda, Cloudflare Workers |\n\n### Triển khai thực tế trên IaaS VM (DigitalOcean Droplet)\n1. Tạo Droplet Ubuntu với **SSH Key** (tắt password login).\n2. Cấu hình **Cloud Firewall**: chỉ mở port cần thiết (ví dụ `22` cho SSH từ IP của bạn, `7071` hoặc `8080` cho ứng dụng).\n3. **Principle of Least Privilege (Nguyên tắc đặc quyền tối thiểu):** Không chạy app bằng `root`! Tạo user riêng (ví dụ `appuser`) không có quyền `sudo`, sở hữu thư mục ứng dụng, chạy `.jar` dưới quyền user đó (tốt nhất qua `systemd`).\n\n---\n\n## 2. AWS Global Infrastructure (`09 - AWS Handout`)\n\n- **Region** (ví dụ `ap-southeast-1` Singapore, `us-east-1` N. Virginia): cụm datacenter độc lập theo khu vực địa lý.\n- **Availability Zone (AZ):** mỗi Region có nhiều AZ (ví dụ `ap-southeast-1a`, `1b`, `1c`) cách ly về điện/mạng để đảm bảo **High Availability (HA)**.\n- **Edge Location:** điểm CDN (CloudFront) giúp cache nội dung gần người dùng.\n\n---\n\n## 3. AWS IAM (Identity and Access Management)\n\n- **Root User:** Tài khoản tạo ra đầu tiên, có toàn quyền. **Quy tắc vàng:** Bật MFA cho Root, không dùng Root cho công việc hằng ngày hay tạo Access Key cho Root.\n- **IAM User:** Đại diện cho người dùng hoặc ứng dụng cụ thể (đăng nhập Console hoặc dùng Access Key/Secret Key cho CLI/SDK).\n- **IAM Group:** Nhóm các User để gán Policy tập trung (ví dụ nhóm `DevOps`, `Developers`, `ReadOnly`).\n- **IAM Policy:** Tài liệu JSON quy định quyền (`Allow`/`Deny`) trên `Action` và `Resource`.\n- **IAM Role:** Danh tính tạm thời gắn cho dịch vụ AWS (ví dụ EC2 Role để EC2 đọc S3/ECR mà **không cần lưu cứng Access Key** trên server).\n\n```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Action\": [\"s3:GetObject\", \"s3:ListBucket\"],\n      \"Resource\": [\"arn:aws:s3:::my-artifacts-bucket\", \"arn:aws:s3:::my-artifacts-bucket/*\"]\n    }\n  ]\n}\n```\n\n---\n\n## 4. AWS VPC Networking\n\n```mermaid\nflowchart TB\n  Internet((Internet)) --> IGW[Internet Gateway]\n  subgraph VPC[\"VPC 10.0.0.0/16\"]\n    IGW --> PubRT[Public Route Table: 0.0.0.0/0 -> IGW]\n    PubRT --> PubSub[\"Public Subnet 10.0.1.0/24\"]\n    PubSub --> NAT[NAT Gateway]\n    PubSub --> Bastion[Bastion / ALB]\n    NAT --> PrivRT[Private Route Table: 0.0.0.0/0 -> NAT]\n    PrivRT --> PrivSub[\"Private Subnet 10.0.2.0/24\"]\n    PrivSub --> AppDB[App / Database EC2]\n  end\n```\n\n- **VPC (Virtual Private Cloud):** Mạng ảo cô lập trong một Region (ví dụ CIDR `10.0.0.0/16` = 65,536 IP).\n- **Subnet:** Chia nhỏ VPC theo từng AZ (`10.0.1.0/24` = 256 IP, AWS giữ 5 IP đầu/cuối nên dùng được 251 IP).\n  - **Public Subnet:** Route `0.0.0.0/0` trỏ ra **Internet Gateway (IGW)**.\n  - **Private Subnet:** Không có route trực tiếp ra IGW; muốn tải gói cập nhật ra ngoài phải đi qua **NAT Gateway** đặt ở Public Subnet.\n- **Security Group (SG) vs Network ACL (NACL):**\n\n| Tiêu chí | Security Group (SG) | Network ACL (NACL) |\n|---|---|---|\n| Phạm vi áp dụng | Cấp **Instance / ENI** | Cấp **Subnet** |\n| Trạng thái | **Stateful** (cho Inbound thì tự cho Outbound phản hồi) | **Stateless** (phải mở cả Inbound và Outbound, kể cả ephemeral ports `1024-65535`) |\n| Loại rule | Chỉ có **Allow** | Có cả **Allow** và **Deny** (xét theo số thứ tự Rule nhỏ → lớn) |\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **EC2 không SSH được dù đã mở Security Group Port 22:** Kiểm tra instance có nằm trong **Public Subnet** có gắn **Internet Gateway (`0.0.0.0/0 -> igw-...`)** và có Public IP hay không; đồng thời kiểm tra quyền file key `chmod 400 key.pem`.\n- **Private Subnet EC2 không tải được gói `apt`/`yum`:** Kiểm tra Route Table của Private Subnet đã trỏ `0.0.0.0/0` tới **NAT Gateway** đặt ở Public Subnet chưa.\n- **ALB Health Check báo `Unhealthy`:** Kiểm tra Security Group của EC2 đã cho phép traffic từ **Security Group của ALB** ở đúng cổng ứng dụng và đường dẫn `/health` trả HTTP `200` chưa.",
   "walkthroughMd": "## Demo từng bước: Chuẩn bị User Least-Privilege & Deploy `.jar` trên IaaS VM\n\n### Bước 1: Tạo user riêng không có quyền sudo cho ứng dụng\n```bash\n# SSH vào Droplet/EC2 bằng root hoặc ubuntu\nadduser --disabled-password --gecos \"\" javaapp\nmkdir -p /opt/javaapp\nchown -R javaapp:javaapp /opt/javaapp\n```\n\n### Bước 2: Copy artifact `.jar` lên server và kiểm tra Java\n```bash\n# Từ máy local\nscp -i ~/.ssh/id_ed25519 target/my-app-1.0.0.jar ubuntu@<PUBLIC_IP>:/tmp/\n\n# Trên server: di chuyển vào thư mục app và đổi chủ sở hữu\nmv /tmp/my-app-1.0.0.jar /opt/javaapp/\nchown javaapp:javaapp /opt/javaapp/my-app-1.0.0.jar\n```\n\n### Bước 3: Chạy ứng dụng dưới quyền `javaapp` (tách biệt khỏi `root`)\n```bash\nsu - javaapp -c \"nohup java -jar /opt/javaapp/my-app-1.0.0.jar --server.port=7071 > /opt/javaapp/app.log 2>&1 &\"\nss -tlnp | grep 7071\n# Kỳ vọng: LISTEN ... *:7071\n```",
   "summaryMd": "- **IaaS vs PaaS vs SaaS:** IaaS cho quyền kiểm soát OS/mạng nhưng bạn tự lo bảo mật OS, firewall, user.\n- **Least Privilege trên Cloud VM:** Luôn tạo user riêng không có `sudo` để chạy dịch vụ thay vì `root`, và giới hạn port qua Cloud Firewall / Security Group.\n- **AWS IAM:** Dùng IAM Users + Groups + Policies + Roles; bật MFA cho Root và không dùng Root hàng ngày.\n- **AWS VPC:** Public Subnet đi ra Internet qua IGW; Private Subnet đi ra ngoài (chỉ outbound) qua NAT Gateway; Security Group là Stateful (chỉ Allow), NACL là Stateless (Allow + Deny).",
   "nextDayNoteMd": "Ngày mai (Ngày 41), chúng ta sẽ kết nối **Jenkins CI/CD** để tự động build Docker image, đẩy lên **AWS ECR** và triển khai lên **EC2** qua SSH Agent & Docker Compose.",
@@ -270,6 +270,46 @@
       ],
       "verifyMd": "Chạy thử với policy có `Action: \"*\"` trả exit code `1`; chạy với policy `s3:GetObject` trả exit code `0`.",
       "pitfallsMd": "Giả sử `Statement`, `Action`, `Resource` luôn là `list` mà quên trường hợp IAM cho phép ghi dạng `string` đơn."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Viết IAM Policy theo nguyên tắc Least Privilege chỉ cho phép đọc/ghi 1 S3 Bucket",
+      "promptMd": "Viết tài liệu IAM Policy JSON cấp quyền cho ứng dụng chỉ được `s3:ListBucket` trên bucket `capstone-assets-prod` và `s3:GetObject`, `s3:PutObject` trên các object bên trong bucket đó (KHÔNG cấp quyền `s3:*` hay `*`).",
+      "criteria": [
+        "Tách rõ Resource cho Bucket (`arn:aws:s3:::capstone-assets-prod`) và Object (`arn:aws:s3:::capstone-assets-prod/*`).",
+        "Không dùng `Action: s3:*` hay `Resource: *`."
+      ],
+      "hint1": "`ListBucket` áp dụng lên ARN của Bucket; `GetObject`/`PutObject` áp dụng lên ARN có đuôi `/*`.",
+      "hint2": "Kiểm tra JSON hợp lệ bằng `python3 -m json.tool`.",
+      "solutionMd": "```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Sid\": \"ListSpecificBucket\",\n      \"Effect\": \"Allow\",\n      \"Action\": [\"s3:ListBucket\"],\n      \"Resource\": \"arn:aws:s3:::capstone-assets-prod\"\n    },\n    {\n      \"Sid\": \"ReadWriteObjects\",\n      \"Effect\": \"Allow\",\n      \"Action\": [\"s3:GetObject\", \"s3:PutObject\"],\n      \"Resource\": \"arn:aws:s3:::capstone-assets-prod/*\"\n    }\n  ]\n}\n```",
+      "explanationMd": "Tách riêng ARN cấp Bucket và ARN cấp Object là lỗi/bẫy phổ biến nhất khi viết IAM Policy cho S3.",
+      "verifyMd": "Validate cú pháp JSON và kiểm tra bằng IAM Policy Simulator trên AWS Console.",
+      "pitfallsMd": "Gộp chung `s3:ListBucket` với `Resource: arn:aws:s3:::bucket/*` khiến lệnh `aws s3 ls` bị AccessDenied.",
+      "alternativeMd": "Dùng Terraform `aws_iam_policy_document` để sinh JSON policy có kiểm tra kiểu dữ liệu.",
+      "extensionMd": "Thêm `Condition` chỉ cho phép gọi từ VPC Endpoint hoặc yêu cầu mã hóa `s3:x-amz-server-side-encryption`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi IAM User có quyền `Allow` nhưng vẫn bị `AccessDenied` do Explicit `Deny`",
+      "promptMd": "User `dev-intern` thuộc nhóm `Developers` (có Policy `Allow AmazonS3FullAccess`), nhưng đồng thời bị gắn Policy `DenyDeleteS3` với `Effect: Deny, Action: s3:DeleteObject`. Khi chạy `aws s3 rm` thì bị lỗi `AccessDenied`. Giải thích quy tắc đánh giá IAM Policy và cách xử lý đúng.",
+      "criteria": [
+        "Giải thích đúng: trong AWS IAM, **Explicit Deny luôn thắng Allow** (bất kể Allow đến từ đâu).",
+        "Nêu hướng xử lý đúng: giữ nguyên Deny xóa trên Prod và tạo bucket riêng cho môi trường Dev."
+      ],
+      "hint1": "Thứ tự đánh giá IAM: Explicit Deny → Explicit Allow → Implicit Deny.",
+      "hint2": "Nếu không có quyền `Allow` nào khớp thì mặc định là Implicit Deny.",
+      "solutionMd": "- **Nguyên nhân:** Theo quy tắc đánh giá của AWS IAM, **Explicit Deny** luôn có độ ưu tiên cao nhất và ghi đè mọi câu lệnh `Allow`.\n- **Giải pháp đúng:** Không gỡ `DenyDeleteS3` khỏi bucket Production. Thay vào đó, giới hạn `Deny` theo điều kiện `Resource: arn:aws:s3:::prod-*/*` để dev vẫn xóa/thử nghiệm được trên bucket `dev-*`.",
+      "explanationMd": "Hiểu Explicit Deny giúp thiết kế SCP (Service Control Policy) hoặc Permission Boundary an toàn ở cấp tổ chức.",
+      "verifyMd": "Kiểm tra lại danh sách Policy gắn trực tiếp và qua Group của user bằng `aws iam list-attached-user-policies`.",
+      "pitfallsMd": "Xóa nhầm policy bảo vệ Production thay vì thu hẹp phạm vi `Resource`.",
+      "alternativeMd": "Dùng **AWS Organizations SCP** để chặn hành động nguy hiểm ở cấp toàn tài khoản.",
+      "extensionMd": "Tìm hiểu thêm về IAM Permission Boundaries.",
+      "isSupplement": false,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -526,6 +566,84 @@
         ],
         "correctIndex": 2
       }
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 40] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 40] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 40] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 40] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 40] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

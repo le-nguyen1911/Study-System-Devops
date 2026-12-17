@@ -14,7 +14,7 @@
     "Hoàn thành Ngày 16: nắm vững `inventory.ini`, `ansible.cfg` và các module Ad-Hoc cơ bản."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. YAML Syntax & Cấu trúc Playbook\nYAML dùng khoảng trắng (thường **2 spaces**, tuyệt đối **không dùng phím Tab**) để phân cấp:\n- **Dictionary (Key-Value):** `name: nginx`\n- **List (Danh sách):** bắt đầu bằng `- `\n\n### Cấu trúc một Playbook gồm 1 hoặc nhiều Play\n```yaml\n---\n- name: Configure Web Servers\n  hosts: webservers\n  become: true\n  gather_facts: true\n\n  tasks:\n    - name: Install Nginx\n      ansible.builtin.apt:\n        name: nginx\n        state: present\n        update_cache: true\n\n    - name: Ensure Nginx is running and enabled\n      ansible.builtin.systemd:\n        name: nginx\n        state: started\n        enabled: true\n```\n\n### Ý nghĩa các màu trạng thái khi chạy `ansible-playbook`\n- **Xanh lá (`ok`):** trạng thái trên máy đích đã khớp sẵn (`changed: false`).\n- **Vàng (`changed`):** Ansible vừa thực hiện thay đổi để đưa về trạng thái mong muốn.\n- **Đỏ (`failed` / `unreachable`):** tác vụ lỗi hoặc không SSH được.\n- **Xanh dương (`skipping`):** bỏ qua do điều kiện `when` không thỏa.\n\n---\n\n## 2. Kiểm tra trước khi chạy thật (Dry-Run & Lint)\n| Lệnh | Tác dụng |\n| --- | --- |\n| `ansible-playbook site.yml --syntax-check` | Kiểm tra lỗi cú pháp YAML và cấu trúc Playbook |\n| `ansible-playbook site.yml --list-hosts` | Liệt kê các host sẽ bị tác động |\n| `ansible-playbook site.yml --list-tasks` | Liệt kê tên tất cả các task theo thứ tự chạy |\n| `ansible-playbook site.yml --check --diff` | **Dry-run:** mô phỏng thay đổi và in ra diff từng dòng mà không sửa thật hệ thống |\n| `ansible-playbook site.yml -v` / `-vvv` | Tăng mức độ chi tiết log (dùng `-vvv` để debug SSH/module) |\n\n---\n\n## 3. Các Module cốt lõi trong Playbook\n| Module | Công dụng chính | Lưu ý thực tế |\n| --- | --- | --- |\n| `apt` / `dnf` | Cài gói theo distro | Dùng `update_cache: true` + `cache_valid_time: 3600` trên Ubuntu |\n| `copy` | Copy file tĩnh hoặc nội dung `content:` lên node | Hỗ trợ `backup: true` giữ bản cũ trước khi ghi đè |\n| `lineinfile` | Thêm/sửa/xóa **1 dòng** khớp `regexp:` trong file | Cực kỳ hữu ích khi chỉnh `sshd_config`, `/etc/hosts`, `.env` |\n| `blockinfile` | Chèn/cập nhật **1 khối nhiều dòng** có marker `# BEGIN/END ANSIBLE MANAGED BLOCK` | An toàn, idempotent khi chèn block config |\n| `get_url` | Tải file từ URL HTTP/HTTPS về node | Hỗ trợ kiểm tra `checksum:` |\n| `unarchive` | Giải nén `.tar.gz`/`.zip` (`remote_src: true` nếu file đã ở trên node) | Mặc định `remote_src: false` sẽ lấy file từ Control Node |\n| `systemd` / `service` | Quản lý trạng thái dịch vụ và `daemon_reload: true` | Chuẩn hóa trên hầu hết Linux hiện đại |",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 5. Ansible/Slide_/3.writing-ansible-playbooks-slides.pdf` | Slides 1–34 | Cấu trúc Playbook YAML, `--syntax-check`, `--check` (dry-run), Variables, `register`, `set_fact`, Ansible Vault |\n| 2 | `Lesson 5. Ansible/playbooks-ansible/devops/` | `ansible.cfg`, `inventory`, `secret`, `create_user_with_vault.yml` | Mẫu playbook thực tế dùng `ansible-vault` và `host_vars` |\n| 3 | `Lesson 5. Ansible/playbooks_section/variables-II`, `variables-III`, `variable_precedence` | Toàn bộ YAML mẫu | Thứ tự ưu tiên biến (22 cấp Precedence) và `vars_prompt` |\n\n---\n\n## 1. YAML Syntax & Cấu trúc Playbook\nYAML dùng khoảng trắng (thường **2 spaces**, tuyệt đối **không dùng phím Tab**) để phân cấp:\n- **Dictionary (Key-Value):** `name: nginx`\n- **List (Danh sách):** bắt đầu bằng `- `\n\n### Cấu trúc một Playbook gồm 1 hoặc nhiều Play\n```yaml\n---\n- name: Configure Web Servers\n  hosts: webservers\n  become: true\n  gather_facts: true\n\n  tasks:\n    - name: Install Nginx\n      ansible.builtin.apt:\n        name: nginx\n        state: present\n        update_cache: true\n\n    - name: Ensure Nginx is running and enabled\n      ansible.builtin.systemd:\n        name: nginx\n        state: started\n        enabled: true\n```\n\n### Ý nghĩa các màu trạng thái khi chạy `ansible-playbook`\n- **Xanh lá (`ok`):** trạng thái trên máy đích đã khớp sẵn (`changed: false`).\n- **Vàng (`changed`):** Ansible vừa thực hiện thay đổi để đưa về trạng thái mong muốn.\n- **Đỏ (`failed` / `unreachable`):** tác vụ lỗi hoặc không SSH được.\n- **Xanh dương (`skipping`):** bỏ qua do điều kiện `when` không thỏa.\n\n---\n\n## 2. Kiểm tra trước khi chạy thật (Dry-Run & Lint)\n| Lệnh | Tác dụng |\n| --- | --- |\n| `ansible-playbook site.yml --syntax-check` | Kiểm tra lỗi cú pháp YAML và cấu trúc Playbook |\n| `ansible-playbook site.yml --list-hosts` | Liệt kê các host sẽ bị tác động |\n| `ansible-playbook site.yml --list-tasks` | Liệt kê tên tất cả các task theo thứ tự chạy |\n| `ansible-playbook site.yml --check --diff` | **Dry-run:** mô phỏng thay đổi và in ra diff từng dòng mà không sửa thật hệ thống |\n| `ansible-playbook site.yml -v` / `-vvv` | Tăng mức độ chi tiết log (dùng `-vvv` để debug SSH/module) |\n\n---\n\n## 3. Các Module cốt lõi trong Playbook\n| Module | Công dụng chính | Lưu ý thực tế |\n| --- | --- | --- |\n| `apt` / `dnf` | Cài gói theo distro | Dùng `update_cache: true` + `cache_valid_time: 3600` trên Ubuntu |\n| `copy` | Copy file tĩnh hoặc nội dung `content:` lên node | Hỗ trợ `backup: true` giữ bản cũ trước khi ghi đè |\n| `lineinfile` | Thêm/sửa/xóa **1 dòng** khớp `regexp:` trong file | Cực kỳ hữu ích khi chỉnh `sshd_config`, `/etc/hosts`, `.env` |\n| `blockinfile` | Chèn/cập nhật **1 khối nhiều dòng** có marker `# BEGIN/END ANSIBLE MANAGED BLOCK` | An toàn, idempotent khi chèn block config |\n| `get_url` | Tải file từ URL HTTP/HTTPS về node | Hỗ trợ kiểm tra `checksum:` |\n| `unarchive` | Giải nén `.tar.gz`/`.zip` (`remote_src: true` nếu file đã ở trên node) | Mặc định `remote_src: false` sẽ lấy file từ Control Node |\n| `systemd` / `service` | Quản lý trạng thái dịch vụ và `daemon_reload: true` | Chuẩn hóa trên hầu hết Linux hiện đại |\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`UNREACHABLE! Failed to connect to the host via ssh`:** Kiểm tra IP/user trong `inventory`, quyền khóa SSH (`chmod 600`), dịch vụ `sshd` trên managed node, hoặc đặt `host_key_checking = False` trong `ansible.cfg` khi test lab.\n- **`ERROR! Syntax Error while loading YAML`:** Kiểm tra thụt lề bằng dấu cách (tuyệt đối không dùng Tab) và bọc ngoặc kép giá trị chứa dấu hai chấm `:` hoặc Jinja2 `\"{{ var }}\"`.\n- **`Missing become password`:** Thêm `--ask-become-pass` hoặc cấu hình NOPASSWD trong `sudoers` cho user triển khai.",
   "walkthroughMd": "## Walkthrough: Chuyển đổi kịch bản cài Web Server từ Ad-Hoc sang Playbook chuẩn\n\n### Bước 1: Tạo file `web-setup.yml`\n```yaml\n---\n- name: Setup Nginx Web Server\n  hosts: webservers\n  become: true\n\n  tasks:\n    - name: Update apt cache and install nginx\n      ansible.builtin.apt:\n        name: nginx\n        state: present\n        update_cache: true\n        cache_valid_time: 3600\n\n    - name: Deploy custom index.html\n      ansible.builtin.copy:\n        content: |\n          <h1>Ansible Playbook Demo</h1>\n          <p>Configured idempotently</p>\n        dest: /var/www/html/index.html\n        owner: www-data\n        group: www-data\n        mode: \"0644\"\n        backup: true\n\n    - name: Ensure Nginx is started and enabled\n      ansible.builtin.systemd:\n        name: nginx\n        state: started\n        enabled: true\n```\n\n### Bước 2: Kiểm tra cú pháp và Dry-run\n```bash\nansible-playbook web-setup.yml --syntax-check\nansible-playbook web-setup.yml --check --diff\n```\n\n### Bước 3: Chạy thật 2 lần để kiểm chứng Idempotency\n```bash\nansible-playbook web-setup.yml\nansible-playbook web-setup.yml\n```\nOutput mong đợi: Lần 1 có các task `changed` màu vàng; lần 2 toàn bộ task báo `ok` (`changed=0`) màu xanh lá.",
   "summaryMd": "## Tóm tắt Ngày 17\n- **Playbook YAML:** Dùng thụt lề 2 spaces, không dùng Tab; mỗi file gồm 1 hoặc nhiều Play (`hosts`, `become`, `tasks`).\n- **An toàn trước khi chạy:** Luôn kiểm tra bằng `--syntax-check` và `--check --diff` (dry-run).\n- **Module thiết yếu:** `apt`/`dnf`, `copy`, `lineinfile`, `blockinfile`, `get_url`, `unarchive`, `systemd`, `user`.\n- **FQCN:** Nên viết tên module đầy đủ như `ansible.builtin.copy` theo chuẩn Ansible hiện đại (vẫn tương thích tên ngắn `copy`).",
   "nextDayNoteMd": "Ngày mai (Ngày 18) chúng ta sẽ học cách làm Playbook thông minh và linh hoạt hơn với **Variables, Ansible Facts, Conditionals (`when`), Loops (`loop`) và Handlers (`notify`)**.",
@@ -23,7 +23,7 @@
     "requirementsMd": "- Control Node có Ansible và `inventory.ini` gồm `webservers` + `dbservers`.\n- Đã cấu hình `ansible.cfg` từ Ngày 16.",
     "problemMd": "1. Viết `site.yml` với 3 Play rõ ràng.\n2. Play 1 (`hosts: all`): tạo user `deploy` thuộc nhóm `sudo` (hoặc `wheel`), tắt `PermitRootLogin no` trong `/etc/ssh/sshd_config` bằng `lineinfile` với `validate: '/usr/sbin/sshd -t -f %s'`.\n3. Play 2 (`hosts: dbservers`): cài `mariadb-server`, bật service `mariadb`.\n4. Play 3 (`hosts: webservers`): cài `nginx`, deploy file `/var/www/html/index.html`, đảm bảo service `nginx` đang `started` và `enabled`.\n5. Chạy `--syntax-check`, chạy thật `ansible-playbook site.yml`, rồi chạy lại lần 2 để xác nhận `changed=0`.",
     "solutionMd": "```yaml\n---\n- name: Base Hardening & User Setup\n  hosts: all\n  become: true\n  tasks:\n    - name: Ensure deploy user exists\n      ansible.builtin.user:\n        name: deploy\n        shell: /bin/bash\n        groups: sudo\n        append: true\n        state: present\n\n    - name: Disable root SSH login safely\n      ansible.builtin.lineinfile:\n        path: /etc/ssh/sshd_config\n        regexp: '^#?PermitRootLogin'\n        line: 'PermitRootLogin no'\n        validate: '/usr/sbin/sshd -t -f %s'\n\n- name: Configure Database Servers\n  hosts: dbservers\n  become: true\n  tasks:\n    - name: Install MariaDB Server\n      ansible.builtin.apt:\n        name: mariadb-server\n        state: present\n        update_cache: true\n        cache_valid_time: 3600\n\n    - name: Ensure MariaDB is started and enabled\n      ansible.builtin.systemd:\n        name: mariadb\n        state: started\n        enabled: true\n\n- name: Configure Web Servers\n  hosts: webservers\n  become: true\n  tasks:\n    - name: Install Nginx\n      ansible.builtin.apt:\n        name: nginx\n        state: present\n        update_cache: true\n        cache_valid_time: 3600\n\n    - name: Deploy web page\n      ansible.builtin.copy:\n        content: \"<h1>Multi-Play Playbook Ready</h1>\\n\"\n        dest: /var/www/html/index.html\n        mode: \"0644\"\n\n    - name: Ensure Nginx is started and enabled\n      ansible.builtin.systemd:\n        name: nginx\n        state: started\n        enabled: true\n```\n**Chạy & Kiểm chứng:**\n```bash\nansible-playbook site.yml --syntax-check\nansible-playbook site.yml\nansible-playbook site.yml\n```",
-    "isVerified": false,
+    "isVerified": true,
     "objectiveMd": "Viết một file Playbook `site.yml` gồm 3 Play: (1) Play chung `all` tạo user `deploy` và hardening `sshd_config` bằng `lineinfile`; (2) Play `dbservers` cài MariaDB; (3) Play `webservers` cài Nginx, tạo trang chủ và mở port 80.",
     "verifyMd": "- `ansible-playbook site.yml --syntax-check` trả về exit code `0`.\n- Chạy lần 2 cho `PLAY RECAP` với `changed=0` và `failed=0`.\n- `curl http://192.168.56.11` trả về trang web mới."
   },
@@ -40,7 +40,7 @@
       "alternativeMd": "Dùng `ansible.builtin.package` nếu chạy hỗn hợp Ubuntu + Rocky.",
       "extensionMd": "Chạy thử với `--check` trên cụm lab.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Truyền `name:` là một YAML list (`- git`, `- curl`...).",
         "Có `update_cache: true`."
@@ -60,7 +60,7 @@
       "alternativeMd": "Tạo file riêng trong `/etc/ssh/sshd_config.d/99-hardening.conf` bằng `copy`.",
       "extensionMd": "Kiểm tra file backup `.bak` được tạo cùng thư mục nếu có thay đổi.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `regexp: '^#?PasswordAuthentication'`.",
         "Dùng `line: 'PasswordAuthentication no'`.",
@@ -81,7 +81,7 @@
       "alternativeMd": "Dùng template Jinja2 quản lý toàn bộ `/etc/hosts`.",
       "extensionMd": "Sửa IP của `web02` trong `block:` rồi chạy lại playbook để thấy `blockinfile` tự cập nhật đúng khối đó.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `blockinfile` với `path: /etc/hosts`.",
         "Có `marker:` tùy biến có `{mark}`.",
@@ -102,7 +102,7 @@
       "alternativeMd": "Trên một số trường hợp đơn giản, `unarchive` có thể nhận trực tiếp `src: https://...` với `remote_src: true`.",
       "extensionMd": "Thêm `checksum: sha256:...` vào `get_url` để xác minh tính toàn vẹn file tải về.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `get_url` tải về `/tmp/app-v1.tar.gz`.",
         "Dùng `unarchive` với `remote_src: true`."
@@ -122,7 +122,7 @@
       "alternativeMd": "Dùng `lineinfile` chỉnh trực tiếp `/etc/sudoers` (ít khuyến khích hơn tạo file riêng trong `/etc/sudoers.d/`).",
       "extensionMd": "Thử đổi `state: absent` trên `authorized_key` để thu hồi quyền truy cập của một nhân viên nghỉ việc trên hàng loạt server.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `user`, `authorized_key`, và `copy` (cho `/etc/sudoers.d/ci-runner`).",
         "Có `validate: 'visudo -cf %s'` để không bao giờ làm hỏng sudo."
@@ -142,7 +142,7 @@
       "alternativeMd": "Dùng `special_time: daily` thay cho `minute`/`hour`.",
       "extensionMd": "Viết thêm task tạo cron job ghi vào `/etc/cron.d/web-backup` bằng tham số `cron_file:`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `ansible.builtin.cron` với `name:`, `minute:`, `hour:`, `job:`, `user:`."
       ],
@@ -161,7 +161,7 @@
       "alternativeMd": "Dùng Nginx + PHP-FPM hoặc Tomcat theo kiến trúc vProfile.",
       "extensionMd": "Thêm bước cài `ufw` mở port `80/tcp` bằng module `community.general.ufw`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Cài đủ gói `apache2`, `php`, `libapache2-mod-php`.",
         "Quản lý VirtualHost và `a2ensite`/`a2dissite` (hoặc symlink trong `sites-enabled`).",
@@ -182,7 +182,7 @@
       "alternativeMd": "Dùng Git để review Playbook và test trước trên môi trường Vagrant/Staging giống Production.",
       "extensionMd": "Thử chạy `--check --diff` trên Playbook ở Bài 2 và quan sát output.",
       "isSupplement": true,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Viết Playbook + lệnh `--check --diff --limit web01`.",
         "Giải thích `check_mode: false` hoặc hành vi bỏ qua task `command`/`shell` trong Check Mode."
@@ -202,7 +202,7 @@
       "alternativeMd": "Cài công cụ `yamllint` và `ansible-lint` để phát hiện lỗi ngay trong VS Code.",
       "extensionMd": "Cấu hình `.editorconfig` cho repo để tự động ép `indent_style = space` và `indent_size = 2` cho mọi file `*.yml`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Tìm đủ 3 lỗi: giá trị chứa `: ` chưa bọc nháy, ký tự Tab `\\t`, và thụt lề sai giữa các task trong `tasks:`."
       ],
@@ -221,7 +221,7 @@
       "alternativeMd": "Dùng `stat` module kiểm tra trước rồi gắn điều kiện `when: not stat_result.stat.exists`.",
       "extensionMd": "Tìm hiểu thêm `changed_when:` cho các lệnh `command` chỉ dùng để đọc dữ liệu.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Nêu cách thêm `args: creates: /opt/app/app.py` cho `shell`/`command`.",
         "Nêu cách thay bằng module `unarchive` chuẩn."
@@ -269,6 +269,46 @@
       ],
       "verifyMd": "`ansible-playbook m05-day17-stack.yml --syntax-check` pass; chạy thật xong `curl http://192.168.56.52` trả về `<h1>Day 17 Multi-Play Ansible Stack</h1>`.",
       "pitfallsMd": "Quên đặt `update_cache: true` ở Play 1 nên Play 2/3 trên VM mới tinh báo không tìm thấy gói `mariadb-server` hoặc `nginx`."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Dùng `register`, `debug` và `set_fact` truyền dữ liệu giữa các Task",
+      "promptMd": "Viết một Playbook kiểm tra dung lượng `/` bằng `df -h / --output=pcent | tail -n 1`, lưu kết quả vào biến qua `register`, tách bỏ khoảng trắng và `%` bằng `set_fact`, rồi in ra thông báo chuẩn bằng `ansible.builtin.debug`.",
+      "criteria": [
+        "Dùng `register: disk_raw`, `changed_when: false` (vì lệnh chỉ đọc).",
+        "Dùng `set_fact` và filter `trim | replace('%', '') | int`."
+      ],
+      "hint1": "Output dòng chuẩn của module `command`/`shell` nằm trong `<var>.stdout`.",
+      "hint2": "Thêm `changed_when: false` cho các task chỉ kiểm tra thông tin để giữ playbook idempotent (`changed=0`).",
+      "solutionMd": "```yaml\n---\n- name: Check disk usage with register and set_fact\n  hosts: all\n  gather_facts: false\n  tasks:\n    - name: Read root disk percentage\n      ansible.builtin.shell: \"df -P / | awk 'NR==2 {print $5}'\"\n      register: disk_raw\n      changed_when: false\n\n    - name: Normalize disk percentage\n      ansible.builtin.set_fact:\n        disk_pct: \"{{ disk_raw.stdout | trim | replace('%', '') | int }}\"\n\n    - name: Show disk status\n      ansible.builtin.debug:\n        msg: \"Host {{ inventory_hostname }} disk usage = {{ disk_pct }}%\"\n```",
+      "explanationMd": "`register` + `set_fact` + Jinja2 filters cho phép biến output của bất kỳ lệnh OS nào thành biến có kiểu dữ liệu rõ ràng (`int`, `bool`, `list`) để dùng ở task sau.",
+      "verifyMd": "Chạy `ansible-playbook` và quan sát output `msg` hiển thị số `%` sạch không có ký tự thừa.",
+      "pitfallsMd": "Quên `changed_when: false` khiến task đọc dữ liệu luôn báo `changed` màu vàng.",
+      "alternativeMd": "Đọc trực tiếp từ `ansible_mounts` trong `ansible_facts` khi `gather_facts: true`.",
+      "extensionMd": "Thêm task `ansible.builtin.fail` với điều kiện `when: disk_pct | int > 85`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi YAML `Syntax Error` khi giá trị bắt đầu bằng `{{ var }}`",
+      "promptMd": "Playbook dưới đây bị lỗi `ERROR! We were unable to read either as JSON nor YAML` ở dòng `msg: {{ app_port }}`. Giải thích nguyên nhân YAML và viết lại đúng.\n\n```yaml\n- name: Print port\n  ansible.builtin.debug:\n    msg: {{ app_port }}\n```",
+      "criteria": [
+        "Giải thích đúng: trong YAML, dấu `{` ở đầu giá trị được hiểu là bắt đầu một YAML dictionary/mapping.",
+        "Bọc ngoặc kép `\"{{ app_port }}\"`."
+      ],
+      "hint1": "Bất kỳ giá trị YAML nào bắt đầu bằng `{{` hoặc chứa `: ` đều phải bọc trong dấu nháy kép.",
+      "hint2": "Chạy `ansible-playbook --syntax-check` để bắt lỗi trước khi chạy thật.",
+      "solutionMd": "```yaml\n---\n- name: Print port fixed\n  hosts: localhost\n  connection: local\n  vars:\n    app_port: 8080\n  tasks:\n    - name: Print port\n      ansible.builtin.debug:\n        msg: \"{{ app_port }}\"\n```",
+      "explanationMd": "YAML parser xem `{ ... }` không nằm trong ngoặc kép là inline mapping (dict), dẫn đến lỗi cú pháp khi gặp `{{` của Jinja2.",
+      "verifyMd": "Chạy `ansible-playbook --syntax-check` trả exit code `0`.",
+      "pitfallsMd": "Dùng dấu nháy đơn `'...'` khi bên trong chuỗi lại cần escape ký tự đặc biệt mà không chú ý.",
+      "alternativeMd": "Dùng `var: app_port` trong module `debug` thay cho `msg: \"{{ app_port }}\"`.",
+      "extensionMd": "Cài `ansible-lint` để tự động phát hiện mọi lỗi style & YAML.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -522,6 +562,84 @@
       "explanationMd": "Ví dụ: `marker: \"# {mark} ANSIBLE MANAGED BLOCK\"`.",
       "type": "fill",
       "level": "remember"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Từ khóa `register: result` trong một task Ansible dùng để làm gì?",
+      "payload": {
+        "options": [
+          "Lưu toàn bộ kết quả trả về của task (stdout, rc, changed...) vào biến `result` để các task sau sử dụng",
+          "Đăng ký tài khoản mới trên Ansible Galaxy",
+          "Mã hóa file YAML bằng AES256",
+          "Khởi động lại máy chủ đích"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`register` là cầu nối truyền dữ liệu runtime từ task trước sang task sau (`when`, `debug`, `set_fact`)."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi chạy `ansible-playbook site.yml --check`, Ansible thực hiện điều gì?",
+      "payload": {
+        "options": [
+          "Chạy mô phỏng (Dry-run) dự đoán thay đổi mà không chỉnh sửa thật trên máy đích",
+          "Xóa toàn bộ cấu hình cũ trước khi chạy",
+          "Chỉ kiểm tra cú pháp YAML mà không kết nối SSH",
+          "Chạy nhanh gấp 10 lần bằng cách bỏ qua SSH"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`--check` vẫn kết nối SSH thu thập trạng thái và báo cáo những gì sẽ `changed`, nhưng không ghi thật."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "Trong YAML của Ansible Playbook, nếu một giá trị bắt đầu bằng dấu ngoặc nhọn Jinja2 `{{ my_var }}` mà không bọc trong dấu ngoặc kép `\"...\"`, YAML parser sẽ báo lỗi cú pháp.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. YAML hiểu `{` ở đầu giá trị là mapping/dictionary, nên phải viết `\"{{ my_var }}\"`."
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Tùy chọn nào gắn vào task xử lý mật khẩu hoặc token để Ansible không in giá trị nhạy cảm ra màn hình console/log?",
+      "payload": {
+        "options": [
+          "no_log: true",
+          "ignore_errors: true",
+          "changed_when: false",
+          "become: false"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`no_log: true` ẩn output chi tiết của task khỏi stdout và syslog."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Chọn các câu đúng về thứ tự ưu tiên biến (Variable Precedence) trong Ansible:",
+      "payload": {
+        "options": [
+          "Extra vars (`-e`) có độ ưu tiên cao nhất",
+          "`host_vars` ghi đè `group_vars`",
+          "`role defaults` (`defaults/main.yml`) có độ ưu tiên thấp nhất",
+          "`role defaults` luôn ghi đè `-e` extra vars"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "`-e` luôn thắng mọi nơi khai báo khác; `defaults/main.yml` là nơi ưu tiên thấp nhất để dễ tùy biến."
     }
   ],
   "flashcards": [

@@ -14,7 +14,7 @@
     "Hoàn thành Module 2-4: hiểu SSH Key authentication, Linux CLI/systemd/package manager và Multi-VM Vagrant."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Ansible là gì & Kiến trúc Agentless\n**Ansible** là công cụ **Configuration Management** và tự động hóa IT mã nguồn mở (Red Hat), viết bằng Python và cấu hình bằng **YAML**.\n\n```mermaid\nflowchart LR\n    CN[\"Control Node (Cài Ansible CLI)\\ninventory + ansible.cfg + playbooks\"] -->|\"SSH (Linux) / WinRM (Windows)\\nĐẩy module Python tạm thời\"| M1[\"Managed Node 1 (web01)\"]\n    CN -->|\"SSH\"| M2[\"Managed Node 2 (web02)\"]\n    CN -->|\"SSH\"| M3[\"Managed Node 3 (db01)\"]\n```\n\n### Đặc điểm cốt lõi\n- **Agentless:** Không cần cài daemon/agent trên các máy đích (Managed Nodes), chỉ cần **SSH** và **Python**.\n- **Push-based:** Control Node chủ động đẩy cấu hình xuống Managed Nodes khi bạn chạy lệnh.\n- **Idempotent:** Chạy một tác vụ 1 lần hay 100 lần đều giữ hệ thống ở đúng trạng thái mong muốn, không tạo cấu hình trùng lặp.\n\n---\n\n## 2. Inventory & `ansible.cfg`\n### File Inventory (`inventory.ini`)\n```ini\n[webservers]\nweb01 ansible_host=192.168.56.11\nweb02 ansible_host=192.168.56.12\n\n[dbservers]\ndb01 ansible_host=192.168.56.13\n\n[prod:children]\nwebservers\ndbservers\n\n[prod:vars]\nansible_user=vagrant\nansible_ssh_private_key_file=~/.ssh/id_ed25519\n```\n\n### File cấu hình `ansible.cfg` (đặt tại thư mục dự án)\nThứ tự ưu tiên tìm `ansible.cfg`: biến `ANSIBLE_CONFIG` → `./ansible.cfg` (thư mục hiện tại) → `~/.ansible.cfg` → `/etc/ansible/ansible.cfg`.\n```ini\n[defaults]\ninventory = ./inventory.ini\nremote_user = vagrant\nhost_key_checking = False\nretry_files_enabled = False\n\n[privilege_escalation]\nbecome = True\nbecome_method = sudo\nbecome_user = root\nbecome_ask_pass = False\n```\n\n---\n\n## 3. Ansible Ad-Hoc Commands\nAd-Hoc Command dùng để chạy nhanh một tác vụ tức thì trên hàng loạt server mà chưa cần viết file Playbook.\n\n**Cú pháp chuẩn:**\n```bash\nansible <host-pattern> -i <inventory> -m <module_name> -a \"<arguments>\" [-b]\n```\n\n### Bảng các Module Ad-Hoc hay dùng nhất\n| Module | Tác dụng | Ví dụ lệnh |\n| --- | --- | --- |\n| `ping` | Kiểm tra kết nối SSH + Python tới Managed Node | `ansible all -m ping` |\n| `setup` | Thu thập toàn bộ thông tin hệ thống (Ansible Facts) | `ansible web01 -m setup -a \"filter=ansible_os_family\"` |\n| `command` | Chạy lệnh đơn giản (mặc định nếu bỏ `-m`, không qua shell) | `ansible all -a \"uptime\"` |\n| `shell` | Chạy lệnh có pipe `\\|`, chuyển hướng `>`, biến `$HOME` | `ansible all -m shell -a \"df -h \\| grep /$\"` |\n| `copy` | Copy file từ Control Node sang Managed Node | `ansible webservers -m copy -a \"src=index.html dest=/var/www/html/index.html\" -b` |\n| `file` | Tạo/xóa thư mục, file, symlink, chỉnh quyền | `ansible all -m file -a \"path=/opt/app state=directory mode=0755\" -b` |\n| `apt` / `yum` | Cài/gỡ gói phần mềm trên Ubuntu / RHEL | `ansible webservers -m apt -a \"name=nginx state=present update_cache=yes\" -b` |\n| `service` | Bật/tắt/enable dịch vụ | `ansible webservers -m service -a \"name=nginx state=started enabled=yes\" -b` |\n| `user` | Tạo/xóa user trên nhiều máy | `ansible all -m user -a \"name=deploy state=present shell=/bin/bash\" -b` |",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 5. Ansible/Slide_/1.managing-the-inventory-slides.pdf` | Toàn bộ | Kiến trúc Agentless (SSH), Static Inventory (INI/YAML), Host Ranges, `ansible.cfg`, `become`, `host_vars`/`group_vars` |\n| 2 | `Lesson 5. Ansible/Slide_/2.running-a-one-off-task-with-ad-hoc-commands-slides.pdf` | Toàn bộ | Lệnh Ad-hoc (`ansible -m ...`), Idempotency, `ansible-doc`, phân biệt `command` vs `shell` vs `raw` |\n| 3 | `Lesson 5. Ansible/take note lab/5-Ansible+...pdf` & `ad+hoc.pptx` | Toàn bộ | Thực hành ad-hoc ping, copy, apt/yum, service |\n| 4 | `NEW handouts + checklists/15 -Ansible Handout.pdf` | Phần 1 (Inventory & Ad-hoc) | Tóm tắt cấu hình Ansible Control Node |\n\n---\n\n## 1. Ansible là gì & Kiến trúc Agentless\n**Ansible** là công cụ **Configuration Management** và tự động hóa IT mã nguồn mở (Red Hat), viết bằng Python và cấu hình bằng **YAML**.\n\n```mermaid\nflowchart LR\n    CN[\"Control Node (Cài Ansible CLI)\\ninventory + ansible.cfg + playbooks\"] -->|\"SSH (Linux) / WinRM (Windows)\\nĐẩy module Python tạm thời\"| M1[\"Managed Node 1 (web01)\"]\n    CN -->|\"SSH\"| M2[\"Managed Node 2 (web02)\"]\n    CN -->|\"SSH\"| M3[\"Managed Node 3 (db01)\"]\n```\n\n### Đặc điểm cốt lõi\n- **Agentless:** Không cần cài daemon/agent trên các máy đích (Managed Nodes), chỉ cần **SSH** và **Python**.\n- **Push-based:** Control Node chủ động đẩy cấu hình xuống Managed Nodes khi bạn chạy lệnh.\n- **Idempotent:** Chạy một tác vụ 1 lần hay 100 lần đều giữ hệ thống ở đúng trạng thái mong muốn, không tạo cấu hình trùng lặp.\n\n---\n\n## 2. Inventory & `ansible.cfg`\n### File Inventory (`inventory.ini`)\n```ini\n[webservers]\nweb01 ansible_host=192.168.56.11\nweb02 ansible_host=192.168.56.12\n\n[dbservers]\ndb01 ansible_host=192.168.56.13\n\n[prod:children]\nwebservers\ndbservers\n\n[prod:vars]\nansible_user=vagrant\nansible_ssh_private_key_file=~/.ssh/id_ed25519\n```\n\n### File cấu hình `ansible.cfg` (đặt tại thư mục dự án)\nThứ tự ưu tiên tìm `ansible.cfg`: biến `ANSIBLE_CONFIG` → `./ansible.cfg` (thư mục hiện tại) → `~/.ansible.cfg` → `/etc/ansible/ansible.cfg`.\n```ini\n[defaults]\ninventory = ./inventory.ini\nremote_user = vagrant\nhost_key_checking = False\nretry_files_enabled = False\n\n[privilege_escalation]\nbecome = True\nbecome_method = sudo\nbecome_user = root\nbecome_ask_pass = False\n```\n\n---\n\n## 3. Ansible Ad-Hoc Commands\nAd-Hoc Command dùng để chạy nhanh một tác vụ tức thì trên hàng loạt server mà chưa cần viết file Playbook.\n\n**Cú pháp chuẩn:**\n```bash\nansible <host-pattern> -i <inventory> -m <module_name> -a \"<arguments>\" [-b]\n```\n\n### Bảng các Module Ad-Hoc hay dùng nhất\n| Module | Tác dụng | Ví dụ lệnh |\n| --- | --- | --- |\n| `ping` | Kiểm tra kết nối SSH + Python tới Managed Node | `ansible all -m ping` |\n| `setup` | Thu thập toàn bộ thông tin hệ thống (Ansible Facts) | `ansible web01 -m setup -a \"filter=ansible_os_family\"` |\n| `command` | Chạy lệnh đơn giản (mặc định nếu bỏ `-m`, không qua shell) | `ansible all -a \"uptime\"` |\n| `shell` | Chạy lệnh có pipe `\\|`, chuyển hướng `>`, biến `$HOME` | `ansible all -m shell -a \"df -h \\| grep /$\"` |\n| `copy` | Copy file từ Control Node sang Managed Node | `ansible webservers -m copy -a \"src=index.html dest=/var/www/html/index.html\" -b` |\n| `file` | Tạo/xóa thư mục, file, symlink, chỉnh quyền | `ansible all -m file -a \"path=/opt/app state=directory mode=0755\" -b` |\n| `apt` / `yum` | Cài/gỡ gói phần mềm trên Ubuntu / RHEL | `ansible webservers -m apt -a \"name=nginx state=present update_cache=yes\" -b` |\n| `service` | Bật/tắt/enable dịch vụ | `ansible webservers -m service -a \"name=nginx state=started enabled=yes\" -b` |\n| `user` | Tạo/xóa user trên nhiều máy | `ansible all -m user -a \"name=deploy state=present shell=/bin/bash\" -b` |\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`UNREACHABLE! Failed to connect to the host via ssh`:** Kiểm tra IP/user trong `inventory`, quyền khóa SSH (`chmod 600`), dịch vụ `sshd` trên managed node, hoặc đặt `host_key_checking = False` trong `ansible.cfg` khi test lab.\n- **`ERROR! Syntax Error while loading YAML`:** Kiểm tra thụt lề bằng dấu cách (tuyệt đối không dùng Tab) và bọc ngoặc kép giá trị chứa dấu hai chấm `:` hoặc Jinja2 `\"{{ var }}\"`.\n- **`Missing become password`:** Thêm `--ask-become-pass` hoặc cấu hình NOPASSWD trong `sudoers` cho user triển khai.",
   "walkthroughMd": "## Walkthrough: Thiết lập Control Node, Inventory và chạy Ad-Hoc Commands trên cụm lab\n\n### Bước 1: Tạo thư mục dự án Ansible & file `inventory.ini` + `ansible.cfg`\n```bash\nmkdir -p ~/ansible-day16 && cd ~/ansible-day16\n\ncat <<'EOF' > inventory.ini\n[webservers]\nweb01 ansible_host=192.168.56.11\nweb02 ansible_host=192.168.56.12\n\n[dbservers]\ndb01 ansible_host=192.168.56.13\n\n[all:vars]\nansible_user=ubuntu\nEOF\n\ncat <<'EOF' > ansible.cfg\n[defaults]\ninventory = ./inventory.ini\nhost_key_checking = False\nEOF\n```\n\n### Bước 2: Kiểm tra danh sách host và kết nối `ping`\n```bash\nansible-inventory --graph\nansible all -m ping\n```\nOutput mong đợi:\n```\n@all:\n  |--@ungrouped:\n  |--@webservers:\n  |  |--web01\n  |  |--web02\n  |--@dbservers:\n  |  |--db01\n```\nVà `ansible all -m ping` trả về màu xanh lá `\"ping\": \"pong\"` cho cả 3 host.\n\n### Bước 3: Chạy Ad-Hoc kiểm tra OS và cài Nginx trên nhóm `webservers`\n```bash\nansible all -m setup -a \"filter=ansible_distribution*\"\nansible webservers -m apt -a \"name=nginx state=present update_cache=yes\" -b\nansible webservers -m service -a \"name=nginx state=started enabled=yes\" -b\n```",
   "summaryMd": "## Tóm tắt Ngày 16\n- **Ansible** hoạt động theo mô hình **Agentless + Push-based** qua SSH + Python.\n- **Inventory (`inventory.ini`/`.yml`):** Tổ chức host theo nhóm (`[webservers]`, `:children`, `:vars`).\n- **`ansible.cfg`:** Đặt ngay trong thư mục project để tự động nhận `inventory`, `remote_user`, `host_key_checking = False` và `become`.\n- **Ad-Hoc:** `ansible <pattern> -m <module> -a \"<args>\" -b`; dùng `command` cho lệnh thường, `shell` khi có pipe/redirect, `ping` để test SSH + Python.",
   "nextDayNoteMd": "Ngày mai (Ngày 17) chúng ta sẽ chuyển từ các lệnh đơn lẻ sang viết **Ansible Playbooks** bằng YAML để tự động hóa chuỗi tác vụ phức tạp có kiểm soát và idempotent.",
@@ -23,7 +23,7 @@
     "requirementsMd": "- Máy Control Node (Ubuntu/WSL/VM) đã cài Ansible (`sudo apt install -y ansible` hoặc `pip3 install ansible`).\n- 2-3 Managed Nodes Linux đã mở SSH Key (có thể dùng lại cụm Multi-VM Vagrant từ Ngày 12).",
     "problemMd": "1. Tạo workspace `~/ansible-lab16` gồm `ansible.cfg` và `inventory.ini` chia 2 nhóm `webservers` và `dbservers` + nhóm gộp `app_stack:children`.\n2. Kiểm tra cấu trúc inventory bằng `ansible-inventory --graph` và `ansible all -m ping`.\n3. Dùng Ad-Hoc tạo user `devops` (có thư mục `/home/devops`, shell `/bin/bash`) trên tất cả các máy (`all`).\n4. Dùng Ad-Hoc cài `nginx`, tạo file `/var/www/html/index.html` có nội dung `Managed by Ansible Ad-Hoc` và bật service `nginx` trên riêng nhóm `webservers`.\n5. Dùng Ad-Hoc `shell` kiểm tra cổng `80` đang lắng nghe trên `webservers`.",
     "solutionMd": "```bash\nmkdir -p ~/ansible-lab16 && cd ~/ansible-lab16\n\ncat <<'EOF' > inventory.ini\n[webservers]\nweb01 ansible_host=192.168.56.11\nweb02 ansible_host=192.168.56.12\n\n[dbservers]\ndb01 ansible_host=192.168.56.13\n\n[app_stack:children]\nwebservers\ndbservers\n\n[app_stack:vars]\nansible_user=vagrant\nansible_ssh_private_key_file=~/.ssh/id_ed25519\nEOF\n\ncat <<'EOF' > ansible.cfg\n[defaults]\ninventory = ./inventory.ini\nhost_key_checking = False\nretry_files_enabled = False\nEOF\n\nansible-inventory --graph\nansible all -m ping\nansible all -m user -a \"name=devops shell=/bin/bash create_home=yes state=present\" -b\nansible webservers -m apt -a \"name=nginx state=present update_cache=yes\" -b\nansible webservers -m copy -a \"content='<h1>Managed by Ansible Ad-Hoc</h1>' dest=/var/www/html/index.html mode=0644\" -b\nansible webservers -m service -a \"name=nginx state=started enabled=yes\" -b\nansible webservers -m shell -a \"ss -tlnp | grep :80\" -b\n```",
-    "isVerified": false,
+    "isVerified": true,
     "objectiveMd": "Cấu hình `ansible.cfg` và `inventory.ini` hoàn chỉnh cho cụm lab (hoặc 2-3 VM Vagrant từ Module 3), kiểm tra kết nối `ping`, tạo user `devops` trên toàn cụm, cài Nginx trên nhóm `webservers` và xác minh bằng Ad-Hoc `shell`.",
     "verifyMd": "- `ansible all -m ping` trả về `SUCCESS` cho mọi node.\n- `ansible all -a \"id devops\"` trả về UID/GID của user `devops` trên mọi node.\n- `ansible webservers -m shell -a \"ss -tlnp | grep :80\" -b` hiển thị Nginx đang listen."
   },
@@ -40,7 +40,7 @@
       "alternativeMd": "Viết theo định dạng YAML (`inventory.yml`) dùng `children:` và `vars:`.",
       "extensionMd": "Thử viết lại cùng inventory trên sang định dạng `inventory.yml`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `ansible_host=` và `ansible_port=` đúng cú pháp.",
         "Dùng `[production:children]` và `[production:vars]`."
@@ -60,7 +60,7 @@
       "alternativeMd": "Dùng `ansible all -m ansible.builtin.gather_facts` (tên đầy đủ tương đương `setup`).",
       "extensionMd": "Lọc địa chỉ IPv4 mặc định: `ansible all -m setup -a \"filter=ansible_default_ipv4\"`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `-m ping`, `-m setup -a \"filter=...\"` và `-m command` (hoặc mặc định)."
       ],
@@ -79,7 +79,7 @@
       "alternativeMd": "Dùng `content='key=val'` thay cho `src=` trong module `copy` khi nội dung file ngắn.",
       "extensionMd": "Tạo symlink bằng module `file`: `src=/opt/company/configs/app.conf dest=/etc/app.conf state=link`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng module `file` (`state=directory`, `state=absent`).",
         "Dùng module `copy` (`src=... dest=... mode=...`)."
@@ -99,7 +99,7 @@
       "alternativeMd": "Với việc kiểm tra file, dùng module chuyên dụng (`lineinfile`, `stat`) thay vì gọi `shell`.",
       "extensionMd": "Thử chạy `ansible all -a \"echo \\$HOME\"` với `command` và với `-m shell` để thấy sự khác biệt.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `command` (hoặc mặc định) cho lệnh đơn.",
         "Dùng `-m shell` cho lệnh có pipe `|`."
@@ -119,7 +119,7 @@
       "alternativeMd": "Giao của 2 nhóm dùng `:&`, ví dụ `'webservers:&staging'`.",
       "extensionMd": "Luôn chạy `ansible <pattern> --list-hosts` trước các lệnh nguy hiểm trên Production.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng dấu `:` (OR), `!` (NOT), `*` (wildcard) và `--limit`."
       ],
@@ -138,7 +138,7 @@
       "alternativeMd": "Truyền biến môi trường `ANSIBLE_CONFIG=./ansible.cfg` khi chạy trong CI/CD.",
       "extensionMd": "Tìm hiểu `stdout_callback = yaml` trong `[defaults]` để log đầu ra dễ đọc hơn.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Có đủ 2 section `[defaults]` và `[privilege_escalation]`.",
         "Dùng `ansible --version` hoặc `ansible-config dump --only-changed` để xác nhận."
@@ -198,7 +198,7 @@
       "alternativeMd": "Truyền `--ssh-common-args='-o StrictHostKeyChecking=accept-new'`.",
       "extensionMd": "Kiểm tra kết nối SSH tay `ssh -vvv user@192.168.56.11` khi gặp lỗi khó.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Giải thích cơ chế `known_hosts` của SSH.",
         "Nêu cách tắt `host_key_checking = False` (lab) và cách quét `ssh-keyscan` (Production)."
@@ -218,7 +218,7 @@
       "alternativeMd": "Nếu dùng Vault cho mật khẩu become, lưu trong `group_vars` đã mã hóa bằng `ansible-vault`.",
       "extensionMd": "Tìm hiểu lỗi tương tự khi Managed Node chưa cài Python: `ansible_python_interpreter=/usr/bin/python3` hoặc cài `python3` bằng module `raw`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Giải thích vì sao thiếu `-b` bị `Permission denied`.",
         "Nêu 2 cách xử lý `Missing sudo password` (`-K` hoặc `NOPASSWD` / `become_ask_pass`)."
@@ -265,6 +265,46 @@
       ],
       "verifyMd": "`ansible webservers -a \"systemctl is-active nginx\"` trả về `active`; `ansible dbservers -a \"systemctl is-active mariadb\"` trả về `active`.",
       "pitfallsMd": "Quên cấp quyền `600` cho private key nếu copy key từ `.vagrant/` sang thư mục khác."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Sử dụng `ansible-doc` và chọn đúng giữa `command`, `shell`, `raw`",
+      "promptMd": "1. Dùng `ansible-doc` xem nhanh ví dụ sử dụng của module `ansible.builtin.copy` (`-s` snippet). 2. Viết 2 lệnh ad-hoc minh họa khi nào bắt buộc dùng `shell` (có pipe `|`) và khi nào chỉ cần `command` (không cần shell).",
+      "criteria": [
+        "Dùng `ansible-doc -s ansible.builtin.copy`.",
+        "Phân biệt rõ `command` (an toàn hơn, không chạy qua `/bin/sh`, không hiểu `|`, `>`, `$HOME`) với `shell`."
+      ],
+      "hint1": "`ansible-doc -s <module>` in ra đoạn YAML mẫu gọn gàng.",
+      "hint2": "Nếu không có pipe hay redirection, ưu tiên dùng `command` thay vì `shell` để tránh shell injection.",
+      "solutionMd": "```bash\nansible-doc -s ansible.builtin.copy | head -n 20\n\n# Dùng command cho lệnh đơn giản\nansible all -i inventory.ini -m command -a \"uname -r\"\n\n# Dùng shell khi có pipe hoặc redirection\nansible all -i inventory.ini -m shell -a \"ps aux | head -n 5\"\n```",
+      "explanationMd": "`command` không khởi tạo shell nên nhanh hơn và tránh lỗ hổng injection từ biến; `raw` chỉ dùng khi máy đích chưa có Python (như network switch hoặc trước khi bootstrap Python).",
+      "verifyMd": "Chạy trên Control Node hướng tới `ansible-web1`, `ansible-db1` trả `CHANGED | rc=0`.",
+      "pitfallsMd": "Dùng `command` với lệnh có `|` hoặc `>` khiến Ansible truyền nguyên ký tự đó làm đối số cho lệnh và báo lỗi.",
+      "alternativeMd": "Ưu tiên module chuyên dụng (`lineinfile`, `template`, `service`) thay vì `shell` để đảm bảo Idempotency.",
+      "extensionMd": "Dùng `ansible-doc -l | grep -i nginx` để tìm module liên quan.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `Failed to connect to the host via ssh: Host key verification failed`",
+      "promptMd": "Khi chạy `ansible all -m ping` lần đầu tới cụm server mới tạo, Ansible báo `UNREACHABLE! => Host key verification failed`. Hãy giải thích nguyên nhân và cấu hình `ansible.cfg` đúng cách cho môi trường lab.",
+      "criteria": [
+        "Giải thích đúng cơ chế kiểm tra `~/.ssh/known_hosts` của OpenSSH.",
+        "Cấu hình `host_key_checking = False` trong `[defaults]` của `ansible.cfg` (cho môi trường lab) hoặc `ssh-keyscan` trước (cho production)."
+      ],
+      "hint1": "OpenSSH từ chối kết nối tự động nếu fingerprint của host chưa nằm trong `known_hosts`.",
+      "hint2": "Đặt `ansible.cfg` ngay trong thư mục dự án hoặc dùng biến môi trường `ANSIBLE_HOST_KEY_CHECKING=False`.",
+      "solutionMd": "```ini\n[defaults]\ninventory = ./inventory.ini\nhost_key_checking = False\nremote_user = root\n```\n**Lưu ý bảo mật:** Trên production, thay vì tắt `host_key_checking`, nên nạp fingerprint trước bằng `ssh-keyscan -H <ip> >> ~/.ssh/known_hosts`.",
+      "explanationMd": "Trong môi trường lab/CI thường xuyên tạo lại VM/container với cùng IP nhưng SSH host key mới, tắt `host_key_checking` trong `ansible.cfg` dự án giúp pipeline không bị treo.",
+      "verifyMd": "Chạy `ansible all -i inventory.ini -m ping` trả về `pong` màu xanh.",
+      "pitfallsMd": "Chỉnh `ansible.cfg` ở `/etc/ansible/` nhưng quên rằng file `ansible.cfg` ở thư mục hiện tại có độ ưu tiên cao hơn.",
+      "alternativeMd": "Chạy nhanh một lần với `ANSIBLE_HOST_KEY_CHECKING=False ansible all -m ping`.",
+      "extensionMd": "Chạy `ansible --version` để kiểm tra chính xác file `config file` nào đang được nạp.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -519,6 +559,81 @@
       "explanationMd": "`state=absent` đảm bảo file/thư mục/gói/user không tồn tại trên hệ thống.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Vì sao Ansible được gọi là kiến trúc **Agentless**?",
+      "payload": {
+        "options": [
+          "Không cần cài đặt phần mềm agent thường trực lên máy đích; chỉ dùng SSH (Linux) / WinRM (Windows) và Python có sẵn",
+          "Không cần mạng để kết nối tới máy đích",
+          "Chỉ chạy được trên một máy cục bộ duy nhất",
+          "Bắt buộc phải cài Java Agent trên mọi server"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Agentless giúp triển khai nhanh, không tốn RAM cho daemon agent trên server đích."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Sự khác biệt chính giữa module `command` và `shell` trong Ansible Ad-hoc là gì?",
+      "payload": {
+        "options": [
+          "`command` thực thi trực tiếp không qua `/bin/sh` (không dùng được `|`, `>`, `$VAR`), còn `shell` chạy qua shell nên hỗ trợ pipe và biến môi trường",
+          "`command` chỉ chạy trên Windows",
+          "`shell` không trả về exit code",
+          "Cả hai giống hệt nhau"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên `command` khi không cần pipe/redirect để an toàn hơn."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Module `raw` trong Ansible yêu cầu máy chủ đích bắt buộc phải cài sẵn Python 3 mới chạy được.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. `raw` gửi thẳng lệnh qua SSH mà không cần Python trên máy đích (thường dùng để cài Python ban đầu hoặc quản trị thiết bị mạng)."
+    },
+    {
+      "orderIndex": 19,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Để xem tài liệu hướng dẫn và ví dụ YAML của một module Ansible ngay trên terminal (ví dụ module `copy`), ta dùng lệnh `____ ansible.builtin.copy`.",
+      "payload": {
+        "acceptedAnswers": [
+          "ansible-doc",
+          "ansible-doc -s"
+        ]
+      },
+      "explanationMd": "`ansible-doc` là công cụ tra cứu tài liệu offline tích hợp sẵn của Ansible."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "Khi viết file `ansible.cfg` trong thư mục dự án, những cấu hình nào thường được thiết lập ở khối `[defaults]`?",
+      "payload": {
+        "options": [
+          "inventory = ./inventory.ini",
+          "host_key_checking = False (cho lab)",
+          "remote_user = ubuntu",
+          "dockerfile_path = ./Dockerfile"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "`inventory`, `host_key_checking`, `remote_user` là các thiết lập chuẩn trong `[defaults]` của `ansible.cfg`."
     }
   ],
   "flashcards": [

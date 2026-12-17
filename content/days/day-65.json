@@ -16,7 +16,7 @@
     "Git Workflow (M04), Ansible Roles & Vault (M05)"
   ],
   "costWarningMd": "> [!NOTE]\n> Ngày 65 chạy cấu hình Ansible trên EC2 đã tạo (hoặc kiểm chứng hoàn toàn miễn phí trên container Ubuntu/Docker local và kiểm tra `--syntax-check` / `git` workflow).",
-  "theoryMd": "## Mục tiêu Ngày 65 (Capstone 2/6): Config Management & Git Governance\n\nHạ tầng thô từ Terraform (`ci-server`) chỉ là một máy Ubuntu trống. Ngày 65 biến máy đó thành **trạm điều phối CI/CD hoàn chỉnh** bằng Ansible và chuẩn hóa quy trình Git:\n\n```mermaid\nflowchart LR\n  TF[\"Terraform Output (inventory.ini)\"] --> Ans[Ansible Playbook + Vault]\n  Ans --> CI[\"ci-server: Docker + AWS CLI + kubectl + helm + Jenkins\"]\n  Dev[Developer] -->|\"Feature Branch + Pre-commit Hook\"| Git[\"Git Repo (main protected)\"]\n  Git -->|\"PR Approved -> Merge\"| CI\n```\n\n### Checklist nghiệm thu Ngày 65 (2/6)\n- [ ] `ansible-playbook -i inventory.ini site.yml --syntax-check` pass không lỗi.\n- [ ] `ci-server` được cài đủ: `docker`, `aws` CLI v2, `kubectl`, `helm`, `helmfile`, `trivy`.\n- [ ] Container `jenkins` chạy với quyền đọc `/var/run/docker.sock` (khớp GID `docker` trên host, **không** chạy root).\n- [ ] Secrets được mã hóa bằng `ansible-vault`; Repo Git có `.gitignore` chuẩn + Branch Protection trên `main`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Capstone 2/6 — Ansible & Git Workflow)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi áp dụng | Trọng tâm Capstone |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/03 - Git Handout.pdf` & `15 -Ansible Handout.pdf` | Git Flow, Ansible Roles & Vault | Tổ chức repo Capstone và Role cấu hình bảo mật bằng Vault |\n\n---\n\n## Mục tiêu Ngày 65 (Capstone 2/6): Config Management & Git Governance\n\nHạ tầng thô từ Terraform (`ci-server`) chỉ là một máy Ubuntu trống. Ngày 65 biến máy đó thành **trạm điều phối CI/CD hoàn chỉnh** bằng Ansible và chuẩn hóa quy trình Git:\n\n```mermaid\nflowchart LR\n  TF[\"Terraform Output (inventory.ini)\"] --> Ans[Ansible Playbook + Vault]\n  Ans --> CI[\"ci-server: Docker + AWS CLI + kubectl + helm + Jenkins\"]\n  Dev[Developer] -->|\"Feature Branch + Pre-commit Hook\"| Git[\"Git Repo (main protected)\"]\n  Git -->|\"PR Approved -> Merge\"| CI\n```\n\n### Checklist nghiệm thu Ngày 65 (2/6)\n- [ ] `ansible-playbook -i inventory.ini site.yml --syntax-check` pass không lỗi.\n- [ ] `ci-server` được cài đủ: `docker`, `aws` CLI v2, `kubectl`, `helm`, `helmfile`, `trivy`.\n- [ ] Container `jenkins` chạy với quyền đọc `/var/run/docker.sock` (khớp GID `docker` trên host, **không** chạy root).\n- [ ] Secrets được mã hóa bằng `ansible-vault`; Repo Git có `.gitignore` chuẩn + Branch Protection trên `main`.\n\n---\n\n## Lỗi thường gặp & Nguyên tắc vận hành Capstone\n- **Quên dọn tài nguyên Cloud sau khi test:** Luôn xóa K8s LoadBalancer/Helm release trước khi `terraform destroy`; ưu tiên `kind` + `LocalStack` cho môi trường học tập để chi phí bằng 0 USD.\n- **Pipeline chỉ chạy được ở happy-path:** Luôn kiểm thử kịch bản lỗi (rollback `helm --atomic`, `preStop` zero-downtime, `promtool test rules`).",
   "walkthroughMd": "## Kiến trúc mẫu từng bước: Role `jenkins_ci` & Pre-commit Git Hook\n\n### Bước 1: `roles/jenkins_ci/tasks/main.yml` (Lấy GID Docker động & chạy Jenkins)\n```yaml\n- name: Get docker group GID\n  command: getent group docker\n  register: docker_grp\n  changed_when: false\n\n- name: Set docker_gid fact\n  set_fact:\n    docker_gid: \"{{ docker_grp.stdout.split(':')[2] }}\"\n\n- name: Run Jenkins Controller container with docker socket group\n  community.docker.docker_container:\n    name: jenkins\n    image: jenkins/jenkins:lts-jdk17\n    restart_policy: unless-stopped\n    ports:\n      - \"8080:8080\"\n      - \"50000:50000\"\n    groups:\n      - \"{{ docker_gid }}\"\n    volumes:\n      - jenkins_home:/var/jenkins_home\n      - /var/run/docker.sock:/var/run/docker.sock\n```\n\n### Bước 2: `.githooks/pre-commit` chặn commit nhầm `*.tfstate` hoặc AWS Key\n```bash\n#!/usr/bin/env bash\nset -e\nif git diff --cached --name-only | grep -E '(\\.tfstate|\\.vault_pass|\\.pem)$'; then\n  echo \"BLOCKED: Khong duoc commit file nhay cam (.tfstate/.vault_pass/.pem)!\"\n  exit 1\nfi\n```",
   "summaryMd": "- Đã hoàn thành tầng **Ansible Roles & Vault** cấu hình tự động `ci-server` với đầy đủ công cụ CI/CD (`docker`, `aws`, `kubectl`, `helm`, `jenkins`).\n- Đã thiết lập **Git Governance** (`.gitignore`, Pre-commit hook, Branch Protection) chuẩn bị cho Jenkins Pipeline ở Ngày 66.",
   "nextDayNoteMd": "Ngày mai (Ngày 66 — Capstone 3/6), chúng ta xây dựng **Multi-stage Dockerfiles**, **Jenkins Shared Library** và **Multibranch Pipeline** đẩy image lên ECR/Nexus.",
@@ -259,6 +259,46 @@
       "extensionMd": "Tích hợp kiểm tra YAML syntax cho các file Ansible playbook vào cùng script.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 65: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 65 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 65.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 65\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 65\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 65.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 65: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 65, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -404,7 +444,11 @@
           "Cấm force push và cấm xóa nhánh `main`",
           "Cho phép mọi thành viên push trực tiếp không cần review"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "Bảo vệ nhánh `main` bằng PR review + CI status checks + chặn force push.",
       "error": null
@@ -415,7 +459,9 @@
       "level": "remember",
       "questionMd": "Khi chạy `ansible-playbook` có sử dụng file mã hóa bởi `ansible-vault`, ta truyền cờ `--vault-password-______` để chỉ định file chứa mật khẩu giải mã trong tự động hóa.",
       "payload": {
-        "acceptedAnswers": ["file"]
+        "acceptedAnswers": [
+          "file"
+        ]
       },
       "explanationMd": "`--vault-password-file <path>` (hoặc `--ask-vault-pass` để nhập tay).",
       "error": null
@@ -525,6 +571,84 @@
       },
       "explanationMd": "Kết hợp Client-side (nhanh) và Server-side (cứng) tạo thành hàng rào bảo vệ toàn diện.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 65] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 65] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 65] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 65] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 65] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

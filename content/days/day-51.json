@@ -16,7 +16,7 @@
     "AWS VPC, Subnet, IGW, Security Group, EC2 User Data (M11)"
   ],
   "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud Lab (theo ASSUMPTIONS.md):**\n> - **Lab miễn phí 0 đồng:** Sử dụng `local` Module (chạy thật trong Docker) hoặc **LocalStack** (`http://localhost:4566`) để test cấu trúc AWS VPC/EC2 mà không tốn phí.\n> - **Nếu chạy trên AWS thật:** EC2 `t2.micro`/`t3.micro` dùng Free Tier (750h/tháng năm đầu); VPC, Subnet, IGW, SG miễn phí. Nếu thêm NAT Gateway sẽ tốn ~$0.045/giờ. **BẮT BUỘC** chạy `terraform destroy -auto-approve` ngay sau khi thực hành xong!",
-  "theoryMd": "## 1. Hạ tầng AWS VPC + EC2 bằng Terraform (`12 - Terraform Handout` p15–17)\n\n```mermaid\nflowchart TB\n  VPC[aws_vpc: 10.0.0.0/16] --> Sub[aws_subnet: 10.0.10.0/24]\n  VPC --> IGW[aws_internet_gateway]\n  VPC --> RT[aws_route_table: 0.0.0.0/0 -> IGW]\n  RT -->|aws_route_table_association| Sub\n  Sub --> EC2[aws_instance + aws_security_group + aws_key_pair]\n```\n\nTerraform tự động tính toán **đồ thị phụ thuộc (Dependency Graph)** nhờ các tham chiếu như `vpc_id = aws_vpc.myapp_vpc.id` — khi `apply` sẽ tạo VPC trước, rồi tạo Subnet/IGW/SG, cuối cùng tạo EC2; khi `destroy` sẽ xóa ngược lại sạch sẽ.\n\n---\n\n## 2. `user_data` vs Provisioners (`12 - Terraform Handout` p18)\n\n| Tiêu chí | `user_data` (Khuyến nghị) | Provisioners (`remote-exec`, `local-exec`, `file`) |\n|---|---|---|\n| Bản chất | Tham số gốc của AWS EC2 (`cloud-init` chạy 1 lần lúc boot) | Chạy script/SSH từ máy chạy Terraform (imperative) |\n| Cần mở SSH / Public IP? | **Không** | `remote-exec` **cần SSH & Private Key** |\n| Theo dõi State? | Đổi `user_data` → Terraform biết để recreate | Terraform **không** biết lệnh bên trong đã chạy gì (`tainted` nếu fail) |\n| Khuyến nghị | **Ưu tiên dùng** (`file(\"entry.sh\")`) | HashiCorp coi là **Last Resort** (chỉ dùng khi không còn cách nào khác) |\n\n---\n\n## 3. Terraform Modules (`12 - Terraform Handout` p19–20)\n\nModule là một thư mục chứa tập hợp file `.tf` có thể tái sử dụng (`main.tf`, `variables.tf`, `outputs.tf`) giống như hàm/thư viện trong lập trình:\n\n```text\nproject/\n├── main.tf            # Root module gọi các child modules\n├── variables.tf\n├── outputs.tf\n└── modules/\n    ├── subnet/\n    │   ├── main.tf\n    │   ├── variables.tf\n    │   └── outputs.tf\n    └── webserver/\n        ├── main.tf\n        ├── variables.tf\n        └── outputs.tf\n```\n\n- Truyền dữ liệu từ `module.subnet` sang `module.webserver` qua `outputs.tf`: `subnet_id = module.subnet.subnet_id`.\n- Có thể dùng Module cộng đồng uy tín từ Terraform Registry (vd `terraform-aws-modules/vpc/aws`).",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/12 - Terraform Handout.pdf` | Phần 2 (Variables, Outputs, Modules & Loops) | `variables.tf`, `tfvars`, `output`, `sensitive`, `count` vs `for_each`, tái sử dụng Modules |\n\n---\n\n## 1. Hạ tầng AWS VPC + EC2 bằng Terraform (`12 - Terraform Handout` p15–17)\n\n```mermaid\nflowchart TB\n  VPC[aws_vpc: 10.0.0.0/16] --> Sub[aws_subnet: 10.0.10.0/24]\n  VPC --> IGW[aws_internet_gateway]\n  VPC --> RT[aws_route_table: 0.0.0.0/0 -> IGW]\n  RT -->|aws_route_table_association| Sub\n  Sub --> EC2[aws_instance + aws_security_group + aws_key_pair]\n```\n\nTerraform tự động tính toán **đồ thị phụ thuộc (Dependency Graph)** nhờ các tham chiếu như `vpc_id = aws_vpc.myapp_vpc.id` — khi `apply` sẽ tạo VPC trước, rồi tạo Subnet/IGW/SG, cuối cùng tạo EC2; khi `destroy` sẽ xóa ngược lại sạch sẽ.\n\n---\n\n## 2. `user_data` vs Provisioners (`12 - Terraform Handout` p18)\n\n| Tiêu chí | `user_data` (Khuyến nghị) | Provisioners (`remote-exec`, `local-exec`, `file`) |\n|---|---|---|\n| Bản chất | Tham số gốc của AWS EC2 (`cloud-init` chạy 1 lần lúc boot) | Chạy script/SSH từ máy chạy Terraform (imperative) |\n| Cần mở SSH / Public IP? | **Không** | `remote-exec` **cần SSH & Private Key** |\n| Theo dõi State? | Đổi `user_data` → Terraform biết để recreate | Terraform **không** biết lệnh bên trong đã chạy gì (`tainted` nếu fail) |\n| Khuyến nghị | **Ưu tiên dùng** (`file(\"entry.sh\")`) | HashiCorp coi là **Last Resort** (chỉ dùng khi không còn cách nào khác) |\n\n---\n\n## 3. Terraform Modules (`12 - Terraform Handout` p19–20)\n\nModule là một thư mục chứa tập hợp file `.tf` có thể tái sử dụng (`main.tf`, `variables.tf`, `outputs.tf`) giống như hàm/thư viện trong lập trình:\n\n```text\nproject/\n├── main.tf            # Root module gọi các child modules\n├── variables.tf\n├── outputs.tf\n└── modules/\n    ├── subnet/\n    │   ├── main.tf\n    │   ├── variables.tf\n    │   └── outputs.tf\n    └── webserver/\n        ├── main.tf\n        ├── variables.tf\n        └── outputs.tf\n```\n\n- Truyền dữ liệu từ `module.subnet` sang `module.webserver` qua `outputs.tf`: `subnet_id = module.subnet.subnet_id`.\n- Có thể dùng Module cộng đồng uy tín từ Terraform Registry (vd `terraform-aws-modules/vpc/aws`).\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`Error acquiring the state lock`:** Có phiên `terraform apply` khác đang chạy hoặc bị tắt đột ngột; xác nhận không còn ai chạy rồi mới dùng `terraform force-unlock <LOCK_ID>`.\n- **`terraform destroy` kẹt khi xóa VPC/Subnet:** Thường do LoadBalancer/ENI tạo ngoài Terraform (như K8s Service `type: LoadBalancer`) chưa được xóa trước.\n- **Sửa tay trên AWS Console gây State Drift:** Chạy `terraform plan -refresh-only` để đồng bộ hoặc đưa thay đổi vào code `.tf`.",
   "walkthroughMd": "## Demo từng bước: Gọi Child Module và Cấu hình LocalStack Endpoint\n\n### Bước 1: Gọi Child Module trong Root `main.tf`\n```hcl\nmodule \"myapp_subnet\" {\n  source              = \"./modules/subnet\"\n  vpc_id              = aws_vpc.myapp_vpc.id\n  subnet_cidr_block   = \"10.0.10.0/24\"\n  availability_zone   = \"ap-southeast-1a\"\n  env_prefix          = var.env_prefix\n}\n\nmodule \"myapp_server\" {\n  source              = \"./modules/webserver\"\n  vpc_id              = aws_vpc.myapp_vpc.id\n  subnet_id           = module.myapp_subnet.subnet.id\n  my_ip               = var.my_ip\n  env_prefix          = var.env_prefix\n}\n```\n\n### Bước 2: Chạy thử AWS Provider không tốn tiền với LocalStack\n```hcl\nprovider \"aws\" {\n  region                      = \"ap-southeast-1\"\n  access_key                  = \"test\"\n  secret_key                  = \"test\"\n  skip_credentials_validation = true\n  skip_metadata_api_check     = true\n  skip_requesting_account_id  = true\n\n  endpoints {\n    ec2 = \"http://localhost:4566\"\n    s3  = \"http://localhost:4566\"\n  }\n}\n```\n\n### Bước 3: Dọn dẹp sau khi chạy thật\n```bash\nterraform destroy -auto-approve\n```",
   "summaryMd": "- **AWS Networking bằng Terraform:** VPC, Subnet, IGW, Route Table, SG liên kết qua reference ID tạo đồ thị phụ thuộc tự động.\n- **`user_data` > Provisioners:** Luôn ưu tiên `user_data` + `templatefile`/`file` hoặc Ansible/Packer thay cho `remote-exec`.\n- **Terraform Modules:** Tách `modules/<ten>` có `variables.tf` + `outputs.tf` giúp tái sử dụng giữa `dev`/`staging`/`prod` và tránh lặp code.",
   "nextDayNoteMd": "Ngày mai (Ngày 52) là ngày cuối của Module 13: **Terraform + EKS, Jenkins + Terraform CI/CD, Ansible + Terraform, Remote State S3 & Project cuối Module 13**.",
@@ -266,6 +266,46 @@
       "extensionMd": "Thêm `validation` vào `var.env` bên trong module.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 51: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 51 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 51.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 51\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 51\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 51.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 51: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 51, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -411,7 +451,11 @@
           "Chạy `terraform validate` và `terraform plan` (không `apply`)",
           "Tạo EKS + 3 NAT Gateway trên `ap-southeast-1` để test thử 1 tuần"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "EKS + 3 NAT Gateway chạy 1 tuần sẽ tốn hàng chục USD; 3 cách đầu hoàn toàn miễn phí.",
       "error": null
@@ -422,7 +466,9 @@
       "level": "remember",
       "questionMd": "Trong `provider \"aws\"`, block dùng để trỏ các API AWS về LocalStack (`http://localhost:4566`) là `______ { ... }`.",
       "payload": {
-        "acceptedAnswers": ["endpoints"]
+        "acceptedAnswers": [
+          "endpoints"
+        ]
       },
       "explanationMd": "Block `endpoints { ec2 = \"http://localhost:4566\" ... }` ghi đè URL API của AWS Provider.",
       "error": null
@@ -433,7 +479,12 @@
       "level": "understand",
       "questionMd": "Trong `local-exec` provisioner nằm bên trong một resource, từ khóa nào dùng để tham chiếu chính thuộc tính của resource đang tạo (như `self.public_ip` hoặc `self.filename`)?",
       "payload": {
-        "options": ["this", "self", "parent", "current"],
+        "options": [
+          "this",
+          "self",
+          "parent",
+          "current"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "Terraform bắt buộc dùng `self.<attribute>` trong `provisioner` và `connection` block.",
@@ -445,7 +496,12 @@
       "level": "apply",
       "questionMd": "Hàm HCL nào cho phép truyền biến động vào một file template script (ví dụ `entry.sh.tftpl`) trước khi gán vào `user_data`?",
       "payload": {
-        "options": ["readfile()", "templatefile()", "render()", "envsubst()"],
+        "options": [
+          "readfile()",
+          "templatefile()",
+          "render()",
+          "envsubst()"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`templatefile(\"${path.module}/entry.sh.tftpl\", { port = 8080 })` render template và trả về chuỗi cho `user_data`.",
@@ -522,6 +578,84 @@
       },
       "explanationMd": "Resource bị taint sẽ bị destroy và recreate ở lần `apply` kế tiếp vì Terraform không đảm bảo trạng thái nửa vời bên trong OS.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 51] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 51] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 51] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 51] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 51] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

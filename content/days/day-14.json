@@ -14,8 +14,8 @@
     "Hoàn thành Ngày 8 đến Ngày 13."
   ],
   "costWarningMd": null,
-  "theoryMd": "## Tổng hợp kiến thức Tuần 2\n\n```mermaid\nflowchart LR\n    D8[\"Ngày 8: Package & Disk/LVM\"] --> D9[\"Ngày 9: Process, Systemd, Cron & Net\"]\n    D9 --> D10[\"Ngày 10: Bash Script & SSH Security\"]\n    D10 --> D11[\"Ngày 11-12: Vagrant & Multi-VM\"]\n    D11 --> D13[\"Ngày 13: Git Core & Branching\"]\n```\n\n### Bảng rà soát nhanh 6 ngày Tuần 2\n| Chủ đề | Lệnh / Khái niệm trọng tâm |\n| --- | --- |\n| **Package & Disk (N8)** | `apt`/`dnf`, `lsblk`, `df -h`, `mount`, `/etc/fstab`, LVM (`pvcreate` → `vgcreate` → `lvcreate` → `lvextend -r`) |\n| **Process, Systemd, Cron, Net (N9)** | `ps aux`, `kill -15/-9`, `systemctl daemon-reload / enable --now`, `journalctl -u -f`, `crontab -e`, `ip a`, `ss -tulpn`, `dig`, `ufw`/`firewall-cmd` |\n| **Bash & SSH (N10)** | `set -euo pipefail`, `$1/$#/$@/$?`, `[[ ]]`, `trap`, `ssh-keygen -t ed25519`, `PermitRootLogin no`, `PasswordAuthentication no`, `sshd -t` |\n| **Vagrant (N11-12)** | `Vagrantfile`, `up/halt/reload/destroy`, `forwarded_port`, `private_network`, `synced_folder`, `shell` provisioner, Multi-VM `config.vm.define`, `snapshot` |\n| **Git Core (N13)** | Working Dir → Staging → Local Repo, `.gitignore`, `git rm --cached`, `switch -c`, `merge --no-ff`, conflict resolution, `reflog` |",
-  "walkthroughMd": "## Walkthrough Ôn tập: Quy trình chuẩn đoán & Tự động hóa kết hợp Tuần 2\n\n### Tình huống tích hợp\nKhi bạn dựng một cụm Multi-VM bằng Vagrant để chạy ứng dụng, làm sao kiểm tra nhanh mọi lớp từ Git → Vagrant → Systemd → Mạng?\n1. **Git:** `git status` kiểm tra `.gitignore` có chặn `.vagrant/` và `.env` chưa.\n2. **Vagrant:** `vagrant validate && vagrant status` kiểm tra cú pháp `Vagrantfile` và trạng thái VM.\n3. **Linux Systemd & Network:** `vagrant ssh web01 -c \"systemctl is-active nginx && ss -tlnp | grep 80\"`.\n4. **Host Curl:** `curl -I http://localhost:8080`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Ôn tập Tuần 2)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi ôn tập | Trọng tâm kiểm tra |\n|---|---|---|---|\n| 1 | `Lesson 4. Vagrant/Vagrant.pdf` | Toàn bộ 47 slides | Vòng đời VM, Multi-VM, Network, Synced Folder, Provisioning |\n| 2 | `Lesson 7.Git/Git.pdf` & `Introduction_Source_Version_Control.pdf` | Slides cơ bản | 3 vùng của Git, `add/commit/diff/log`, `.gitignore` |\n| 3 | `NEW handouts + checklists/03 - Git Checklist.pdf` | Mục Cơ bản | Tự đánh giá thao tác Git hàng ngày |\n\n---\n\n## Tổng hợp kiến thức Tuần 2\n\n```mermaid\nflowchart LR\n    D8[\"Ngày 8: Package & Disk/LVM\"] --> D9[\"Ngày 9: Process, Systemd, Cron & Net\"]\n    D9 --> D10[\"Ngày 10: Bash Script & SSH Security\"]\n    D10 --> D11[\"Ngày 11-12: Vagrant & Multi-VM\"]\n    D11 --> D13[\"Ngày 13: Git Core & Branching\"]\n```\n\n### Bảng rà soát nhanh 6 ngày Tuần 2\n| Chủ đề | Lệnh / Khái niệm trọng tâm |\n| --- | --- |\n| **Package & Disk (N8)** | `apt`/`dnf`, `lsblk`, `df -h`, `mount`, `/etc/fstab`, LVM (`pvcreate` → `vgcreate` → `lvcreate` → `lvextend -r`) |\n| **Process, Systemd, Cron, Net (N9)** | `ps aux`, `kill -15/-9`, `systemctl daemon-reload / enable --now`, `journalctl -u -f`, `crontab -e`, `ip a`, `ss -tulpn`, `dig`, `ufw`/`firewall-cmd` |\n| **Bash & SSH (N10)** | `set -euo pipefail`, `$1/$#/$@/$?`, `[[ ]]`, `trap`, `ssh-keygen -t ed25519`, `PermitRootLogin no`, `PasswordAuthentication no`, `sshd -t` |\n| **Vagrant (N11-12)** | `Vagrantfile`, `up/halt/reload/destroy`, `forwarded_port`, `private_network`, `synced_folder`, `shell` provisioner, Multi-VM `config.vm.define`, `snapshot` |\n| **Git Core (N13)** | Working Dir → Staging → Local Repo, `.gitignore`, `git rm --cached`, `switch -c`, `merge --no-ff`, conflict resolution, `reflog` |\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`fatal: refusing to merge unrelated histories`:** Hai nhánh không có chung commit gốc (thường khi `git init` mới rồi pull remote đã có README); thêm `--allow-unrelated-histories` nếu cố ý gộp.\n- **`detached HEAD` sau khi checkout commit hash:** Tạo ngay nhánh mới `git checkout -b fix-branch` trước khi commit để không mất commit.\n- **Commit nhầm file `.env` chứa secret lên Git:** Xóa khỏi tracking bằng `git rm --cached .env`, thêm vào `.gitignore`, và **xoay (rotate) secret ngay lập tức** vì lịch sử Git vẫn lưu bản cũ.",
+  "walkthroughMd": "### Walkthrough Ôn tập Tuần 2: Chuỗi kiểm tra Git & Vagrantfile chuẩn\n\n#### Bước 1: Kiểm tra lịch sử và hoàn tác thay đổi nhầm trong Working Tree\n```bash\ncd /tmp/git-demo\necho \"broken line\" >> app.py\ngit diff\ngit checkout -- app.py   # Hoặc: git restore app.py\ngit status -s            # Clean working tree\n```\n\n#### Bước 2: Kiểm tra cú pháp `Vagrantfile` bằng Ruby (nếu có) hoặc đọc cấu trúc\n- Đảm bảo mọi `Vagrantfile` đều định nghĩa rõ `config.vm.box`, `config.vm.network`, và khối `provision` idempotent.",
   "summaryMd": "## Tóm tắt Ôn tập Tuần 2\n- Bạn đã đi qua trọn vẹn phần Linux quản trị hệ thống nâng cao, Bash Scripting, bảo mật SSH, tự động hóa môi trường VM bằng Vagrant và quản lý mã nguồn với Git Core.\n- Bước sang Tuần 3, mọi kỹ năng này sẽ kết hợp trực tiếp với **GitLab/Git nâng cao** (Ngày 15) và **Ansible** (Module 5, Ngày 16-21).",
   "nextDayNoteMd": "Ngày mai (Ngày 15) chúng ta hoàn tất Module 4 với **Git Nâng cao** (`rebase`, `stash`, `cherry-pick`, `reset` vs `revert`, `tag`) và **Remote Workflow / GitLab CE**.",
   "lab": {
@@ -191,6 +191,86 @@
       ],
       "verifyMd": "Áp dụng từng lệnh sửa cho ra log cron, port mới trong `vagrant port`, và `git status` không còn báo `app.log`.",
       "pitfallsMd": "Nhầm `git rm app.log` (xóa luôn file trên đĩa) với `git rm --cached app.log`."
+    },
+    {
+      "orderIndex": 9,
+      "level": "weekly",
+      "title": "Tuần 2 - Bài 9: Đọc hiểu `Vagrantfile` Multi-VM kết hợp Provisioning",
+      "promptMd": "Viết một `Vagrantfile` hoàn chỉnh định nghĩa 2 VM (`app` IP `192.168.56.21`, RAM `1024MB`; `db` IP `192.168.56.22`, RAM `1024MB`) dùng box `ubuntu/jammy64` và forward cổng `8080` trên `app` ra cổng `8089` của máy host.",
+      "criteria": [
+        "Dùng `config.vm.define` cho cả `app` và `db`.",
+        "Có `vb.memory = \"1024\"` và `forwarded_port` đúng cổng."
+      ],
+      "hint1": "Cấu hình RAM nằm trong block `node.vm.provider \"virtualbox\" do |vb| ... end`.",
+      "hint2": "Mỗi VM có biến block riêng (`app.vm.network`, `db.vm.network`).",
+      "solutionMd": "```ruby\nVagrant.configure(\"2\") do |config|\n  config.vm.box = \"ubuntu/jammy64\"\n  config.vm.provider \"virtualbox\" do |vb|\n    vb.memory = \"1024\"\n  end\n\n  config.vm.define \"app\" do |app|\n    app.vm.hostname = \"app\"\n    app.vm.network \"private_network\", ip: \"192.168.56.21\"\n    app.vm.network \"forwarded_port\", guest: 8080, host: 8089\n  end\n\n  config.vm.define \"db\" do |db|\n    db.vm.hostname = \"db\"\n    db.vm.network \"private_network\", ip: \"192.168.56.22\"\n  end\nend\n```",
+      "explanationMd": "Khai báo `provider` ở cấp `config` giúp áp dụng RAM 1024MB chung cho cả 2 VM mà không bị lặp code.",
+      "verifyMd": "Chạy `vagrant validate` kiểm tra cú pháp `Vagrantfile` không lỗi.",
+      "pitfallsMd": "Dùng chung `config.vm.network \"forwarded_port\"` ở ngoài `define` khiến cả 2 VM cùng giành port 8089 trên máy host.",
+      "alternativeMd": "Dùng vòng lặp Ruby `(1..2).each` trong `Vagrantfile` khi cần dựng nhiều node giống nhau.",
+      "extensionMd": "Thêm `config.vm.provision \"shell\"` cài `curl` cho cả 2 VM.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "weekly",
+      "title": "Tuần 2 - Bài 10: Git Audit — Tìm commit làm hỏng file bằng `git log -p` và `git blame`",
+      "promptMd": "Một dòng cấu hình sai vừa xuất hiện trong file `app.conf`. Hãy viết 2 lệnh Git để: (1) xem ai là người sửa từng dòng của `app.conf` kèm commit hash (`git blame`), và (2) xem lịch sử các diff đã thay đổi trên riêng file `app.conf` (`git log -p`).",
+      "criteria": [
+        "Dùng `git blame app.conf`.",
+        "Dùng `git log -p -n 5 -- app.conf`."
+      ],
+      "hint1": "`git blame` hiển thị commit hash, tác giả, thời gian ở đầu mỗi dòng.",
+      "hint2": "Dấu `--` tách option của `git log` khỏi tên file.",
+      "solutionMd": "```bash\ngit blame app.conf\ngit log -p -n 5 -- app.conf\n```",
+      "explanationMd": "`git blame` + `git log -p` giúp truy vết chính xác commit nào đưa lỗi vào cấu hình để hiểu ngữ cảnh hoặc `git revert` đúng commit.",
+      "verifyMd": "Chạy thử trên repo Git local có ít nhất 2 commit sửa cùng 1 file.",
+      "pitfallsMd": "Chỉ chạy `git log` không có `-- <file>` làm khó tìm giữa hàng trăm commit của repo lớn.",
+      "alternativeMd": "Dùng `git log -S \"PORT=9090\" -p` (pickaxe search) để tìm commit nào thêm/xóa đúng chuỗi `PORT=9090`.",
+      "extensionMd": "Tìm hiểu `git bisect` để tìm nhị phân commit gây lỗi test.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 11,
+      "level": "weekly",
+      "title": "Tuần 2 - Bài 11: Chuỗi Git `stash` → chuyển nhánh sửa Hotfix → `stash pop`",
+      "promptMd": "Bạn đang code dở trên nhánh `feature/login` (chưa muốn commit) thì có sự cố cần chuyển ngay sang `main` tạo `hotfix/typo`. Viết đầy đủ chuỗi lệnh cất code dở bằng `git stash`, sửa xong trên `hotfix`, rồi quay lại lấy code dở ra tiếp tục làm.",
+      "criteria": [
+        "Dùng `git stash push -m \"wip login\"`.",
+        "Quay lại `feature/login` và dùng `git stash pop`."
+      ],
+      "hint1": "Nếu file mới chưa từng `git add` (untracked), cần thêm cờ `-u` vào `git stash push -u`.",
+      "hint2": "`stash pop` vừa áp dụng lại thay đổi vừa xóa khỏi danh sách stash (nếu không conflict).",
+      "solutionMd": "```bash\ngit stash push -u -m \"wip login\"\ngit switch main\ngit switch -c hotfix/typo\n# ... sửa file & commit hotfix ...\ngit switch feature/login\ngit stash pop\n```",
+      "explanationMd": "`git stash` giúp chuyển ngữ cảnh nhanh gọn mà không tạo các commit rác kiểu `WIP` lên lịch sử nhánh.",
+      "verifyMd": "Chạy `git stash list` thấy stash trống sau khi `pop` thành công.",
+      "pitfallsMd": "Quên cờ `-u` khiến file mới tạo bị bỏ lại ở working tree khi chuyển nhánh.",
+      "alternativeMd": "Dùng `git worktree add ../hotfix main` để mở song song thư mục riêng cho nhánh hotfix mà không cần stash.",
+      "extensionMd": "Dùng `git stash apply stash@{0}` nếu muốn giữ lại bản sao trong stash phòng hờ.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 12,
+      "level": "weekly",
+      "title": "Tuần 2 - Bài 12: Mini-Project Ôn Tuần 2 — Quy trình Git Workflow + Vagrantfile chuẩn",
+      "promptMd": "Tạo một repository Git mới, đặt nhánh mặc định `main`, thêm `.gitignore` chuẩn (bỏ qua `.vagrant/`, `*.log`, `.env`), commit một `Vagrantfile` 1-VM và tạo tag phiên bản `v1.0.0`.",
+      "criteria": [
+        "`.gitignore` chặn được `.vagrant/` và `.env`.",
+        "Có ít nhất 2 commit sạch và 1 annotated tag `v1.0.0`."
+      ],
+      "hint1": "Annotated tag tạo bằng `git tag -a v1.0.0 -m \"Release v1.0.0\"`.",
+      "hint2": "Kiểm tra tag bằng `git show v1.0.0`.",
+      "solutionMd": "```bash\nmkdir -p /tmp/w2-repo && cd /tmp/w2-repo\ngit init -b main\ngit config user.name \"DevOps\" && git config user.email \"devops@example.com\"\nprintf \".vagrant/\n*.log\n.env\n\" > .gitignore\ngit add .gitignore && git commit -m \"chore: add gitignore\"\nprintf 'Vagrant.configure(\"2\") do |c|\n  c.vm.box = \"ubuntu/jammy64\"\nend\n' > Vagrantfile\ngit add Vagrantfile && git commit -m \"feat: add base Vagrantfile\"\ngit tag -a v1.0.0 -m \"Week 2 baseline\"\ngit log --oneline --decorate\n```",
+      "explanationMd": "Kết hợp Git + `.gitignore` + Tagging để quản lý Infrastructure-as-Code (`Vagrantfile`) theo chuẩn phiên bản.",
+      "verifyMd": "`git status` sạch và `git tag -l` hiển thị `v1.0.0`.",
+      "pitfallsMd": "Lỡ commit thư mục `.vagrant/` nặng hàng trăm MB và chứa private key tạm vào Git.",
+      "alternativeMd": "Đẩy tag lên remote bằng `git push origin --tags`.",
+      "extensionMd": "Tạo nhánh `feature/multi-vm` mở rộng `Vagrantfile` thành 2 VM rồi merge về `main`.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -479,6 +559,38 @@
       "explanationMd": "`private_network` tạo giao diện Host-Only giao tiếp nội bộ giữa các VM và máy host.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi đang sửa dở code trên nhánh `feature/a` và cần chuyển sang nhánh `main` gấp mà chưa muốn commit, lệnh nào giúp cất tạm thay đổi?",
+      "payload": {
+        "options": [
+          "git stash push -u -m \"wip\"",
+          "git commit --amend",
+          "git tag temp",
+          "git clean -fx"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`git stash push -u` cất cả file đã track lẫn untracked vào ngăn tạm."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để xem ai là người sửa từng dòng trong file `nginx.conf` kèm mã commit tương ứng, ta dùng lệnh nào?",
+      "payload": {
+        "options": [
+          "git blame nginx.conf",
+          "git status nginx.conf",
+          "git branch nginx.conf",
+          "git init nginx.conf"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`git blame` hiển thị metadata từng dòng code."
     }
   ],
   "flashcards": [

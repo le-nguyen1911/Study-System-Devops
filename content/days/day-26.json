@@ -15,7 +15,7 @@
     "Hoàn thành Ngày 25: hiểu CRUD, Replication, Backup và Performance Database."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Không có một Database 'vạn năng' — 6 loại Database phổ biến\nTheo tài liệu `Bonus - Databases Handout`, mỗi loại bài toán dữ liệu cần một loại cơ sở dữ liệu phù hợp:\n\n| Loại Database | Đại diện tiêu biểu | Mô hình dữ liệu | Use Case điển hình |\n| --- | --- | --- | --- |\n| **1. Relational (SQL)** | PostgreSQL, MySQL, MariaDB | Bảng (Rows/Columns), Schema chặt chẽ, JOIN, **ACID** | Tài chính, đơn hàng ERP, người dùng, dữ liệu có quan hệ chặt |\n| **2. Key-Value** | **Redis**, Memcached, DynamoDB | Cặp `key -> value` trong RAM/đĩa cực nhanh ($O(1)$) | Caching, Session store, Rate limiting, Leaderboard |\n| **3. Document** | **MongoDB**, CouchDB | Tài liệu JSON / BSON linh hoạt (schema-less) | Catalog sản phẩm đa dạng thuộc tính, CMS, hồ sơ linh hoạt |\n| **4. Wide-Column** | **Apache Cassandra**, HBase | Hàng có thể có tập cột động, phân tán ngang cực lớn | IoT time-series, lịch sử chat/tin nhắn, dữ liệu ghi cực lớn |\n| **5. Graph** | **Neo4j**, Amazon Neptune | Nút (Nodes) & Cạnh (Relationships/Edges) | Mạng xã hội, gợi ý kết bạn, phát hiện gian lận (Fraud detection) |\n| **6. Search-Engine** | **Elasticsearch**, OpenSearch | Inverted Index (chỉ mục đảo ngược) | Tìm kiếm toàn văn (Full-text search), phân tích log (ELK Stack) |\n\n---\n\n## 2. ACID (Relational) vs BASE / Eventual Consistency (NoSQL)\n- **ACID (SQL):**\n  - **A**tomicity (Toàn vẹn: hoặc thành công hết, hoặc rollback hết).\n  - **C**onsistency (Nhất quán theo mọi ràng buộc schema/foreign key).\n  - **I**solation (Cô lập giữa các giao dịch chạy đồng thời).\n  - **D**urability (Bền vững sau khi commit dù mất điện).\n- **NoSQL Scale-out:** Nhiều NoSQL đánh đổi tính nhất quán tức thời để đạt tốc độ ghi và mở rộng ngang (Horizontal Scaling / Sharding) qua hàng chục node theo định lý **CAP** (*Consistency, Availability, Partition Tolerance*).\n\n---\n\n## 3. Polyglot Persistence (Đa dạng hóa lưu trữ trong Microservices)\n```mermaid\nflowchart TB\n    App[\"Ứng dụng E-Commerce\"] --> PG[\"PostgreSQL (Đơn hàng & Thanh toán - ACID)\"]\n    App --> RD[\"Redis (Session & Cache sản phẩm - ms)\"]\n    App --> MG[\"MongoDB (Catalog sản phẩm linh hoạt)\"]\n    App --> ES[\"Elasticsearch (Tìm kiếm toàn văn & Log)\"]\n```\nThay vì ép mọi thứ vào một SQL DB duy nhất, **Polyglot Persistence** chọn đúng công cụ cho từng microservice.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/Bonus - Databases Handout.pdf` | Phần 2 (Backup, Replication & NoSQL) | `pg_dump`/`pg_restore`, Primary-Replica, Connection Pooling, Redis caching |\n\n---\n\n## 1. Không có một Database 'vạn năng' — 6 loại Database phổ biến\nTheo tài liệu `Bonus - Databases Handout`, mỗi loại bài toán dữ liệu cần một loại cơ sở dữ liệu phù hợp:\n\n| Loại Database | Đại diện tiêu biểu | Mô hình dữ liệu | Use Case điển hình |\n| --- | --- | --- | --- |\n| **1. Relational (SQL)** | PostgreSQL, MySQL, MariaDB | Bảng (Rows/Columns), Schema chặt chẽ, JOIN, **ACID** | Tài chính, đơn hàng ERP, người dùng, dữ liệu có quan hệ chặt |\n| **2. Key-Value** | **Redis**, Memcached, DynamoDB | Cặp `key -> value` trong RAM/đĩa cực nhanh ($O(1)$) | Caching, Session store, Rate limiting, Leaderboard |\n| **3. Document** | **MongoDB**, CouchDB | Tài liệu JSON / BSON linh hoạt (schema-less) | Catalog sản phẩm đa dạng thuộc tính, CMS, hồ sơ linh hoạt |\n| **4. Wide-Column** | **Apache Cassandra**, HBase | Hàng có thể có tập cột động, phân tán ngang cực lớn | IoT time-series, lịch sử chat/tin nhắn, dữ liệu ghi cực lớn |\n| **5. Graph** | **Neo4j**, Amazon Neptune | Nút (Nodes) & Cạnh (Relationships/Edges) | Mạng xã hội, gợi ý kết bạn, phát hiện gian lận (Fraud detection) |\n| **6. Search-Engine** | **Elasticsearch**, OpenSearch | Inverted Index (chỉ mục đảo ngược) | Tìm kiếm toàn văn (Full-text search), phân tích log (ELK Stack) |\n\n---\n\n## 2. ACID (Relational) vs BASE / Eventual Consistency (NoSQL)\n- **ACID (SQL):**\n  - **A**tomicity (Toàn vẹn: hoặc thành công hết, hoặc rollback hết).\n  - **C**onsistency (Nhất quán theo mọi ràng buộc schema/foreign key).\n  - **I**solation (Cô lập giữa các giao dịch chạy đồng thời).\n  - **D**urability (Bền vững sau khi commit dù mất điện).\n- **NoSQL Scale-out:** Nhiều NoSQL đánh đổi tính nhất quán tức thời để đạt tốc độ ghi và mở rộng ngang (Horizontal Scaling / Sharding) qua hàng chục node theo định lý **CAP** (*Consistency, Availability, Partition Tolerance*).\n\n---\n\n## 3. Polyglot Persistence (Đa dạng hóa lưu trữ trong Microservices)\n```mermaid\nflowchart TB\n    App[\"Ứng dụng E-Commerce\"] --> PG[\"PostgreSQL (Đơn hàng & Thanh toán - ACID)\"]\n    App --> RD[\"Redis (Session & Cache sản phẩm - ms)\"]\n    App --> MG[\"MongoDB (Catalog sản phẩm linh hoạt)\"]\n    App --> ES[\"Elasticsearch (Tìm kiếm toàn văn & Log)\"]\n```\nThay vì ép mọi thứ vào một SQL DB duy nhất, **Polyglot Persistence** chọn đúng công cụ cho từng microservice.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`FATAL: password authentication failed` hoặc `connection refused`:** Kiểm tra host/port (PostgreSQL `5432`), biến môi trường `POSTGRES_PASSWORD`, và file `pg_hba.conf`.\n- **Query chạy chậm dù bảng nhỏ/vừa:** Chạy `EXPLAIN ANALYZE` kiểm tra xem có bị `Seq Scan` do thiếu Index ở cột `WHERE`/`JOIN` hay không.\n- **Hết kết nối (`too many clients already`):** Bổ sung Connection Pooler (PgBouncer/HikariCP) và đảm bảo đóng connection sau khi dùng.",
   "walkthroughMd": "## Walkthrough: Thực hành Redis (Key-Value) & Cache-Aside Pattern với Docker\n\n### Bước 1: Chạy Redis container và thao tác cơ bản\n```bash\ndocker run -d --name redis-day26 redis:7-alpine\ndocker exec -it redis-day26 redis-cli ping\n```\nThao tác với Key-Value, TTL (Time-To-Live) và Hash:\n```bash\ndocker exec redis-day26 redis-cli SET session:u101 \"alice\" EX 60\ndocker exec redis-day26 redis-cli GET session:u101\ndocker exec redis-day26 redis-cli TTL session:u101\ndocker exec redis-day26 redis-cli HSET user:101 name \"Alice\" role \"devops\"\ndocker exec redis-day26 redis-cli HGETALL user:101\n```\n\n### Bước 2: Thử Rate Limiting đơn giản bằng `INCR` + `EXPIRE`\n```bash\ndocker exec redis-day26 redis-cli INCR ratelimit:10.0.0.5\ndocker exec redis-day26 redis-cli EXPIRE ratelimit:10.0.0.5 60\n```\n\n### Bước 3: Dọn dẹp\n```bash\ndocker rm -f redis-day26\n```",
   "summaryMd": "## Tóm tắt Ngày 26\n- **6 loại Database:** Relational (PostgreSQL/MySQL), Key-Value (Redis), Document (MongoDB), Wide-Column (Cassandra), Graph (Neo4j), Search-Engine (Elasticsearch).\n- **ACID vs Scale-out:** SQL mạnh về giao dịch tài chính, JOIN và toàn vẹn; NoSQL mạnh về schema linh hoạt, tốc độ sub-millisecond hoặc phân tán quy mô lớn.\n- **Polyglot Persistence:** Kết hợp nhiều loại DB trong cùng một hệ thống để tối ưu đúng thế mạnh từng phần.\n- **Kết thúc Module 7 (Databases):** Bạn đã sẵn sàng bước sang **Module 8: Docker & Containerization**.",
   "nextDayNoteMd": "Ngày mai (Ngày 27) chúng ta bắt đầu **Module 8: Docker & Containerization** — hiểu sâu kiến trúc Container, Linux Namespaces/cgroups, các lệnh Docker CLI cốt lõi và Debug container.",
@@ -269,6 +269,46 @@
       ],
       "verifyMd": "Output in tuần tự: `[CACHE MISS -> DB] ... dev`, `[CACHE HIT] ... dev`, `[INVALIDATED CACHE]`, `[CACHE MISS -> DB] ... sre`.",
       "pitfallsMd": "Quên `pg.commit()` (hoặc `with pg:`) khi `UPDATE` trong `psycopg2` làm thay đổi không được lưu vào PostgreSQL."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Kiểm tra số lượng kết nối & phát hiện truy vấn treo (`pg_stat_activity`)",
+      "promptMd": "Khi ứng dụng báo `too many clients already`, hãy viết 2 câu SQL trên PostgreSQL để: (1) thống kê số kết nối theo `state` (`active`, `idle`, `idle in transaction`), và (2) tìm các query đang chạy quá 30 giây.",
+      "criteria": [
+        "Truy vấn bảng hệ thống `pg_stat_activity`.",
+        "Lọc `now() - query_start > interval '30 seconds'`."
+      ],
+      "hint1": "Bảng hệ thống lưu trạng thái các phiên kết nối trong PostgreSQL là `pg_stat_activity`.",
+      "hint2": "Dùng `pg_terminate_backend(pid)` khi cần ngắt khẩn cấp một phiên bị treo.",
+      "solutionMd": "```sql\n-- 1. Thống kê kết nối theo trạng thái\nSELECT state, COUNT(*) FROM pg_stat_activity GROUP BY state ORDER BY 2 DESC;\n\n-- 2. Tìm query chạy lâu > 30s\nSELECT pid, usename, state, now() - query_start AS duration, left(query, 80) AS query_snippet\nFROM pg_stat_activity\nWHERE state <> 'idle' AND now() - query_start > interval '30 seconds'\nORDER BY duration DESC;\n```",
+      "explanationMd": "Trạng thái `idle in transaction` lâu là dấu hiệu code quên `commit`/`rollback`, giữ lock và chiếm hết connection pool.",
+      "verifyMd": "Chạy thử 2 câu SQL trên `studysystem-db` trả kết quả hợp lệ.",
+      "pitfallsMd": "Chỉ tăng `max_connections` lên 2000 thay vì dùng PgBouncer và xử lý query chậm.",
+      "alternativeMd": "Cấu hình `idle_in_transaction_session_timeout = '60s'` trong `postgresql.conf`.",
+      "extensionMd": "Đặt `statement_timeout = '30s'` để tự động hủy các query chạy quá lâu.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi Redis hết RAM (`OOM command not allowed when used memory > 'maxmemory'`)",
+      "promptMd": "Ứng dụng dùng Redis làm cache bỗng báo lỗi `OOM command not allowed`. Giải thích nguyên nhân và viết cấu hình Redis (`maxmemory` & `maxmemory-policy`) phù hợp cho mục đích caching.",
+      "criteria": [
+        "Giải thích đúng: Redis chạm ngưỡng `maxmemory` với chính sách mặc định `noeviction`.",
+        "Đổi `maxmemory-policy` sang `allkeys-lru` (hoặc `volatile-lru`) và đặt TTL cho key."
+      ],
+      "hint1": "`noeviction` từ chối mọi lệnh ghi mới khi đầy RAM.",
+      "hint2": "`allkeys-lru` tự động xóa các key ít được dùng gần đây nhất (Least Recently Used).",
+      "solutionMd": "```ini\n# redis.conf cho mục đích Cache\nmaxmemory 512mb\nmaxmemory-policy allkeys-lru\n```\nHoặc chạy kiểm tra qua `redis-cli`:\n```bash\nredis-cli CONFIG SET maxmemory 512mb\nredis-cli CONFIG SET maxmemory-policy allkeys-lru\n```",
+      "explanationMd": "Khi dùng Redis làm Cache, phải luôn thiết lập `maxmemory` và `allkeys-lru` (kèm `EX` TTL khi `SET`) để Redis tự dọn key cũ thay vì từ chối ứng dụng.",
+      "verifyMd": "Chạy `CONFIG GET maxmemory-policy` trên `erp-redis` hoặc container `redis:7-alpine`.",
+      "pitfallsMd": "Dùng `allkeys-lru` cho Redis đang vừa làm Cache vừa làm Message Queue/Session quan trọng (dữ liệu quan trọng có thể bị đuổi khỏi RAM; nên tách riêng instance hoặc dùng `volatile-lru` chỉ đuổi key có TTL).",
+      "alternativeMd": "Tách 2 instance Redis riêng: 1 cho Cache (`allkeys-lru`), 1 cho Session/Queue (`noeviction` + AOF).",
+      "extensionMd": "Theo dõi `evicted_keys` và `used_memory` qua `redis-cli INFO memory`.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -524,6 +564,80 @@
       "explanationMd": "`EX` đặt thời gian sống theo giây (TTL); `PX` đặt theo mili-giây.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Công cụ dòng lệnh chuẩn của PostgreSQL dùng để sao lưu logic một database sang file `.dump` (custom format) là gì?",
+      "payload": {
+        "options": [
+          "pg_dump -Fc",
+          "pg_backup",
+          "mysqldump",
+          "psql -export"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`pg_dump -Fc` tạo file custom format nén, dùng kèm `pg_restore`."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi dùng Redis làm Cache, chính sách `maxmemory-policy` nào tự động xóa các key ít được truy cập gần đây nhất khi hết RAM?",
+      "payload": {
+        "options": [
+          "allkeys-lru",
+          "noeviction",
+          "appendonly",
+          "rdb-save"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`allkeys-lru` giữ cache hoạt động liên tục thay vì báo lỗi OOM như `noeviction`."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Trong kiến trúc Database Primary–Replica (Master–Slave), Replica thường dùng để chia tải các truy vấn đọc (`SELECT`) và làm dự phòng khi Primary gặp sự cố.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Ghi vào Primary, phân tải đọc sang các Replica."
+    },
+    {
+      "orderIndex": 19,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Bảng hệ thống trong PostgreSQL dùng để xem các kết nối đang mở và các truy vấn đang chạy/treo là `____`.",
+      "payload": {
+        "acceptedAnswers": [
+          "pg_stat_activity"
+        ]
+      },
+      "explanationMd": "`SELECT * FROM pg_stat_activity` giúp chẩn đoán connection leak và slow query."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "Những giải pháp giảm áp lực kết nối (Connection Exhaustion) lên PostgreSQL:",
+      "payload": {
+        "options": [
+          "Dùng Connection Pooler như PgBouncer hoặc HikariCP",
+          "Đặt `idle_in_transaction_session_timeout` để dọn phiên treo",
+          "Đảm bảo đóng connection trong khối `finally`/`with`",
+          "Tăng `max_connections` lên 50.000 trên máy RAM 2GB"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Tăng `max_connections` quá cao sẽ làm cạn kiệt RAM của PostgreSQL."
     }
   ],
   "flashcards": [

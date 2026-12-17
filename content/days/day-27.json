@@ -14,8 +14,8 @@
     "Hoàn thành Module 2-7: hiểu Linux process, networking, filesystem và đã cài đặt Docker Desktop / Docker Engine."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Tại sao cần Container? ('Matrix from Hell' & VM vs Container)\nTrước khi có Container, việc cài đặt nhiều ứng dụng (Node 14 vs Node 20, Python 3.8 vs 3.12, thư viện hệ thống xung đột) trên cùng 1 server hoặc chạy lệch môi trường giữa Dev/Test/Prod gọi là **Matrix from Hell**.\n\n### Virtual Machine vs Container\n```mermaid\nflowchart TB\n    subgraph VM[\"Virtual Machine (Nặng GB, boot phút)\"]\n        A1[\"App A + Bins\"] --> G1[\"Guest OS (Kernel riêng)\"]\n        G1 --> H[\"Hypervisor (VirtualBox / KVM)\"]\n    end\n    subgraph CT[\"Docker Container (Nhẹ MB, boot giây)\"]\n        A2[\"App A + Bins\"] --> DE[\"Container Runtime (Docker / containerd)\"]\n        A3[\"App B + Bins\"] --> DE\n        DE --> HK[\"Host Linux Kernel (Dùng chung)\"]\n    end\n```\n- **Image vs Container:** **Image** là gói đóng gói bất biến (read-only template gồm code + runtime + thư viện); **Container** là một tiến trình đang chạy được tạo ra từ Image (có thêm 1 lớp Read-Write mỏng ở trên).\n\n---\n\n## 2. Kiến trúc Docker & Linux Kernel Isolation\n- **Docker CLI (`docker`):** Công cụ dòng lệnh gửi yêu cầu tới REST API của Docker Daemon.\n- **Docker Daemon (`dockerd`):** Quản lý images, containers, networks, volumes (giao tiếp qua `/var/run/docker.sock` hoặc TCP).\n- **2 cơ chế nhân Linux tạo nên Container:**\n  1. **Namespaces (Cô lập tầm nhìn):** `pid` (tiến trình riêng), `net` (card mạng/IP/port riêng), `mnt` (filesystem riêng), `ipc`, `uts` (hostname riêng).\n  2. **cgroups (Control Groups - Giới hạn tài nguyên):** Chống 1 container chiếm hết RAM (`--memory`) hoặc CPU (`--cpus`) của cả máy chủ.\n\n---\n\n## 3. Bộ lệnh Docker CLI cốt lõi & Debug\n| Lệnh | Công dụng | Ví dụ |\n| --- | --- | --- |\n| `docker pull <image>:<tag>` | Tải image từ Registry (mặc định Docker Hub) | `docker pull nginx:1.27-alpine` |\n| `docker run -d --name web -p 8080:80 nginx` | Tạo và chạy container nền (`-d`), map cổng `host:container` | Truy cập `http://localhost:8080` |\n| `docker run -it --rm ubuntu:22.04 bash` | Chạy tương tác (`-it`), tự xóa sau khi thoát (`--rm`) | Test nhanh môi trường Ubuntu |\n| `docker run -d -e APP_COLOR=blue ...` | Truyền biến môi trường (`-e`) vào container | Externalize config |\n| `docker ps` / `docker ps -a` | Liệt kê container đang chạy / tất cả (kể cả đã dừng) | Kiểm tra trạng thái & port |\n| `docker logs -f --tail 50 <name>` | Xem log stdout/stderr của container theo thời gian thực | Debug lỗi app khi khởi động |\n| `docker exec -it <name> sh` | Mở shell vào bên trong container đang chạy | Kiểm tra file, biến môi trường, mạng |\n| `docker inspect <name>` | Xem toàn bộ metadata JSON (IP, Mounts, Env, State) | Kiểm tra OOMKilled, IP |\n| `docker stop` / `docker rm -f` | Dừng êm (`SIGTERM` rồi `SIGKILL`) / Xóa container | `docker rm -f web` |\n| `docker images` / `docker rmi` | Liệt kê / xóa Docker image | `docker image prune` dọn rác |",
-  "walkthroughMd": "## Walkthrough: Vòng đời Docker Container & Debug thực tế\n\n### Bước 1: Chạy Nginx container ở chế độ nền và map cổng\n```bash\ndocker run -d --name demo-nginx -p 8091:80 nginx:alpine\ndocker ps\ncurl -I http://localhost:8091\n```\nOutput mong đợi: `HTTP/1.1 200 OK`.\n\n### Bước 2: Xem logs, exec vào trong sửa thử file và inspect\n```bash\ndocker logs --tail 10 demo-nginx\ndocker exec demo-nginx sh -c \"echo '<h1>Hello from Exec</h1>' > /usr/share/nginx/html/index.html\"\ncurl -s http://localhost:8091\ndocker inspect -f '{{.State.Status}} | IP={{.NetworkSettings.IPAddress}}' demo-nginx\n```\n\n### Bước 3: Dừng và dọn dẹp container\n```bash\ndocker stop demo-nginx\ndocker rm demo-nginx\n```",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 6. Docker/Docker+for+Beginners-Mumshad+Mannambeth.pdf` | Slides 1–49 | Container vs VM, kiến trúc Docker Engine, `run`, `ps`, `exec`, `logs`, `inspect`, Env vars |\n| 2 | `Lesson 6. Docker/diagrams.zip` | Thư mục `01..11/diagrams.xml` | Sơ đồ Namespaces, Cgroups, Image vs Container |\n| 3 | `NEW handouts + checklists/07 - Docker Handout.pdf` | Phần 1 (Docker CLI) | Tóm tắt các lệnh Docker cơ bản |\n\n---\n\n## 1. Tại sao cần Container? ('Matrix from Hell' & VM vs Container)\nTrước khi có Container, việc cài đặt nhiều ứng dụng (Node 14 vs Node 20, Python 3.8 vs 3.12, thư viện hệ thống xung đột) trên cùng 1 server hoặc chạy lệch môi trường giữa Dev/Test/Prod gọi là **Matrix from Hell**.\n\n### Virtual Machine vs Container\n```mermaid\nflowchart TB\n    subgraph VM[\"Virtual Machine (Nặng GB, boot phút)\"]\n        A1[\"App A + Bins\"] --> G1[\"Guest OS (Kernel riêng)\"]\n        G1 --> H[\"Hypervisor (VirtualBox / KVM)\"]\n    end\n    subgraph CT[\"Docker Container (Nhẹ MB, boot giây)\"]\n        A2[\"App A + Bins\"] --> DE[\"Container Runtime (Docker / containerd)\"]\n        A3[\"App B + Bins\"] --> DE\n        DE --> HK[\"Host Linux Kernel (Dùng chung)\"]\n    end\n```\n- **Image vs Container:** **Image** là gói đóng gói bất biến (read-only template gồm code + runtime + thư viện); **Container** là một tiến trình đang chạy được tạo ra từ Image (có thêm 1 lớp Read-Write mỏng ở trên).\n\n---\n\n## 2. Kiến trúc Docker & Linux Kernel Isolation\n- **Docker CLI (`docker`):** Công cụ dòng lệnh gửi yêu cầu tới REST API của Docker Daemon.\n- **Docker Daemon (`dockerd`):** Quản lý images, containers, networks, volumes (giao tiếp qua `/var/run/docker.sock` hoặc TCP).\n- **2 cơ chế nhân Linux tạo nên Container:**\n  1. **Namespaces (Cô lập tầm nhìn):** `pid` (tiến trình riêng), `net` (card mạng/IP/port riêng), `mnt` (filesystem riêng), `ipc`, `uts` (hostname riêng).\n  2. **cgroups (Control Groups - Giới hạn tài nguyên):** Chống 1 container chiếm hết RAM (`--memory`) hoặc CPU (`--cpus`) của cả máy chủ.\n\n---\n\n## 3. Bộ lệnh Docker CLI cốt lõi & Debug\n| Lệnh | Công dụng | Ví dụ |\n| --- | --- | --- |\n| `docker pull <image>:<tag>` | Tải image từ Registry (mặc định Docker Hub) | `docker pull nginx:1.27-alpine` |\n| `docker run -d --name web -p 8080:80 nginx` | Tạo và chạy container nền (`-d`), map cổng `host:container` | Truy cập `http://localhost:8080` |\n| `docker run -it --rm ubuntu:22.04 bash` | Chạy tương tác (`-it`), tự xóa sau khi thoát (`--rm`) | Test nhanh môi trường Ubuntu |\n| `docker run -d -e APP_COLOR=blue ...` | Truyền biến môi trường (`-e`) vào container | Externalize config |\n| `docker ps` / `docker ps -a` | Liệt kê container đang chạy / tất cả (kể cả đã dừng) | Kiểm tra trạng thái & port |\n| `docker logs -f --tail 50 <name>` | Xem log stdout/stderr của container theo thời gian thực | Debug lỗi app khi khởi động |\n| `docker exec -it <name> sh` | Mở shell vào bên trong container đang chạy | Kiểm tra file, biến môi trường, mạng |\n| `docker inspect <name>` | Xem toàn bộ metadata JSON (IP, Mounts, Env, State) | Kiểm tra OOMKilled, IP |\n| `docker stop` / `docker rm -f` | Dừng êm (`SIGTERM` rồi `SIGKILL`) / Xóa container | `docker rm -f web` |\n| `docker images` / `docker rmi` | Liệt kê / xóa Docker image | `docker image prune` dọn rác |\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`Bind for 0.0.0.0:8080 failed: port is already allocated`:** Đổi cổng host (`-p 8089:8080`) hoặc dừng container đang chiếm cổng đó.\n- **Container vừa chạy xong đã thoát ngay (`Exited (0)`):** Tiến trình chính trong `CMD`/`ENTRYPOINT` chạy nền (daemon) thay vì foreground; với Nginx phải chạy `nginx -g \"daemon off;\"`.\n- **Dữ liệu Database biến mất sau `docker compose down`:** Kiểm tra đường dẫn mount volume trong container (PostgreSQL là `/var/lib/postgresql/data`) và tránh dùng cờ `-v` khi không muốn xóa volume.",
+  "walkthroughMd": "### Walkthrough chi tiết: Vòng đời Docker Container & Kiểm tra nội bộ\n\n#### Bước 1: Chạy Nginx container ở chế độ nền (`-d`) và ánh xạ cổng (`-p`)\n```bash\ndocker run -d --name demo-web -p 8089:80 -e NGINX_HOST=localhost nginx:1.27-alpine\ndocker ps --filter \"name=demo-web\"\n```\n- **Output mong đợi:** Container trạng thái `Up`, cổng `0.0.0.0:8089->80/tcp`.\n\n#### Bước 2: Kiểm tra log, truy cập dịch vụ và vào shell bên trong (`exec`)\n```bash\ncurl -I http://localhost:8089\ndocker logs --tail 5 demo-web\ndocker exec demo-web nginx -v\n```\n\n#### Bước 3: Xem metadata cấu hình bằng `docker inspect` và dọn dẹp\n```bash\ndocker inspect -f '{{.State.Status}} IP={{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' demo-web\ndocker rm -f demo-web\n```",
   "summaryMd": "## Tóm tắt Ngày 27\n- **Container vs VM:** Container chia sẻ Host Linux Kernel nên nhẹ (MB) và khởi động trong tích tắc; cô lập bằng **Namespaces** và giới hạn tài nguyên bằng **cgroups**.\n- **Image vs Container:** Image là template read-only nhiều layer; Container là instance đang chạy từ Image.\n- **CLI cốt lõi:** `run` (`-d`, `-it`, `-p`, `-e`, `--name`, `--rm`, `--memory`, `--cpus`), `ps -a`, `logs`, `exec -it`, `inspect`, `stop`, `rm`, `rmi`.",
   "nextDayNoteMd": "Ngày mai (Ngày 28) là ngày **Ôn tập & Kiểm tra tổng hợp Tuần 4** (Python/Boto3, Databases và Docker Core). Ngày 29 chúng ta sẽ tự viết `Dockerfile` và tối ưu Image Multi-stage.",
   "lab": {
@@ -268,6 +268,46 @@
       ],
       "verifyMd": "`curl http://localhost:8094` in `<h1>BLUE v1</h1>`; `curl http://localhost:8095` in `<h1>GREEN v2</h1>`.",
       "pitfallsMd": "Quên dọn container có `--restart=unless-stopped` khiến chúng tự bật lại mỗi khi mở Docker Desktop."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Giới hạn tài nguyên CPU/RAM và chính sách tự khởi động lại (`--restart`) cho Container",
+      "promptMd": "Chạy một container `nginx:1.27-alpine` tên `limited-web` với giới hạn tối đa `256MB` RAM, `0.5` CPU và tự động khởi động lại khi gặp lỗi (`unless-stopped`). Sau đó kiểm tra lại cấu hình giới hạn bằng `docker inspect`.",
+      "criteria": [
+        "Dùng `--memory 256m`, `--cpus 0.5`, `--restart unless-stopped`.",
+        "Kiểm tra bằng `docker inspect`."
+      ],
+      "hint1": "Các cờ giới hạn tài nguyên truyền trực tiếp vào `docker run`.",
+      "hint2": "Dùng `docker stats --no-stream limited-web` để xem mức dùng thực tế.",
+      "solutionMd": "```bash\ndocker run -d --name limited-web --memory 256m --cpus 0.5 --restart unless-stopped nginx:1.27-alpine\ndocker inspect -f 'Mem={{.HostConfig.Memory}} Restart={{.HostConfig.RestartPolicy.Name}}' limited-web\ndocker rm -f limited-web\n```",
+      "explanationMd": "Giới hạn tài nguyên ngăn một container bị memory leak làm sập toàn bộ máy chủ host (OOM).",
+      "verifyMd": "Chạy trên Docker Engine thấy container lên và `docker inspect` trả về `268435456` bytes (256MB).",
+      "pitfallsMd": "Không đặt `--memory` khiến 1 container ngốn hết RAM của cả server.",
+      "alternativeMd": "Khai báo trong `deploy.resources.limits` của `docker-compose.yml`.",
+      "extensionMd": "So sánh 4 chế độ `--restart`: `no`, `on-failure`, `always`, `unless-stopped`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi Container tự thoát ngay (`Exited (0)`) khi chạy Nginx hoặc Script nền",
+      "promptMd": "Khi chạy `docker run -d nginx:1.27-alpine nginx`, container lập tức chuyển sang trạng thái `Exited (0)` thay vì chạy liên tục. Giải thích nguyên nhân PID 1 trong Docker và cách sửa.",
+      "criteria": [
+        "Giải thích: container chỉ sống khi tiến trình `PID 1` chạy ở foreground.",
+        "Chạy Nginx với `nginx -g 'daemon off;'`."
+      ],
+      "hint1": "Mặc định `nginx` tự fork ra background daemon rồi thoát tiến trình cha (`PID 1`).",
+      "hint2": "Docker thấy `PID 1` thoát nên kết thúc luôn container.",
+      "solutionMd": "```bash\n# Lệnh sai (nginx chạy daemon nền rồi thoát PID 1):\n# docker run -d nginx:1.27-alpine nginx\n\n# Lệnh đúng (giữ PID 1 ở foreground):\ndocker run -d --name fg-nginx nginx:1.27-alpine nginx -g 'daemon off;'\ndocker ps --filter name=fg-nginx\ndocker rm -f fg-nginx\n```",
+      "explanationMd": "Mọi container đều gắn vòng đời với tiến trình `PID 1`. Bất kỳ dịch vụ nào (Nginx, Apache, PHP-FPM) đều phải tắt chế độ daemonize khi chạy trong Docker.",
+      "verifyMd": "`docker ps` hiển thị `fg-nginx` ở trạng thái `Up`.",
+      "pitfallsMd": "Dùng `service nginx start && tail -f /dev/null` làm mẹo giữ container sống (sai kiến trúc vì Docker không bắt được signal/exit code của Nginx).",
+      "alternativeMd": "Dùng `CMD` mặc định của official image `nginx` vốn đã đặt sẵn `nginx -g 'daemon off;'`.",
+      "extensionMd": "Kiểm tra `CMD` mặc định của image bằng `docker image inspect -f '{{.Config.Cmd}}' nginx:1.27-alpine`.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -522,6 +562,84 @@
       "explanationMd": "Cờ `-e` hoặc `--env` truyền từng biến môi trường (hoặc `--env-file` để truyền cả file).",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 27] Khi kiểm tra cấu hình thực tế trên môi trường CI/Container, nguyên tắc nào đảm bảo kết quả build và chạy luôn nhất quán giữa máy Dev và Production?",
+      "payload": {
+        "options": [
+          "Ghim phiên bản phụ thuộc/image cụ thể (lockfile, tag bất biến) và dùng biến môi trường",
+          "Dùng tag `:latest` ở mọi nơi và cài gói thủ công",
+          "Chạy mọi dịch vụ dưới quyền `root`",
+          "Tắt toàn bộ log để chạy nhanh hơn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ghim phiên bản (immutable tag, `package-lock.json`, `pom.xml`) là nền tảng của reproducible build."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 27] Trong môi trường Container/CI hiện đại, thông tin nhạy cảm (mật khẩu DB, token Registry) nên được truyền qua biến môi trường/Credentials Store lúc chạy thay vì ghi cứng vào Dockerfile hoặc mã nguồn Git.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Ghi cứng vào Dockerfile sẽ lưu vĩnh viễn secret trong lịch sử image layer (`docker history`)."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 27] Hành động nào giúp phát hiện sớm lỗi cú pháp/bảo mật (Shift-Left) trước khi triển khai lên môi trường chính thức?",
+      "payload": {
+        "options": [
+          "Chạy bước kiểm tra tự động (lint, unit test, security scan) ngay trong pipeline CI",
+          "Đợi người dùng báo lỗi rồi mới kiểm tra log",
+          "Bỏ qua bước test để deploy nhanh hơn",
+          "Chỉ kiểm tra bằng mắt thường"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Shift-Left đưa kiểm thử và bảo mật về giai đoạn sớm nhất của quy trình CI/CD."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 27] Chọn các thực hành tốt (Best Practices) khi vận hành Container & Pipeline CI/CD:",
+      "payload": {
+        "options": [
+          "Tận dụng cache hợp lý nhưng không làm sai lệch phiên bản phụ thuộc",
+          "Chạy tiến trình ứng dụng với user non-root (Least Privilege)",
+          "Kiểm tra mã thoát (exit code) và log khi bước tự động thất bại",
+          "Lưu mật khẩu dạng plaintext trong file cấu hình công khai"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bao giờ lưu mật khẩu plaintext công khai; các ý còn lại là chuẩn DevOps."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 27] Khi một bước trong chuỗi tự động hóa bị lỗi, thông tin đầu tiên cần kiểm tra để chẩn đoán nguyên nhân gốc là gì?",
+      "payload": {
+        "options": [
+          "Output lỗi/stderr, mã thoát (exit code) và log gần nhất của bước bị fail",
+          "Thử chạy lại ngẫu nhiên 10 lần mà không đọc log",
+          "Xóa toàn bộ hệ thống cài lại từ đầu",
+          "Đổi tên nhánh Git"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Đọc log và exit code giúp khoanh vùng đúng lỗi (mạng, quyền, cú pháp hay thiếu biến)."
     }
   ],
   "flashcards": [

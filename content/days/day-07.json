@@ -16,8 +16,8 @@
     "Thời lượng: Tổng hợp lý thuyết (45p) · Lab tích hợp (60p) · Bộ bài tập tuần 10 bài (120p) · Trắc nghiệm & Flashcards (45p)."
   ],
   "costWarningMd": null,
-  "theoryMd": "## Tổng hợp Kiến thức Trọng tâm Tuần 1 (Ngày 1–6)\n\n```mermaid\nflowchart TD\n  W1[\"Tuần 1: Nền tảng DevOps & Linux Core\"] --> D12[\"Ngày 1–2: DevOps Culture, CI/CD, IaC, Hypervisor & Lab Setup\"]\n  W1 --> D3[\"Ngày 3: Kernel, Boot (systemd), FHS (18 dirs), CLI Navigation\"]\n  W1 --> D4[\"Ngày 4: Vim/Nano/Emacs, cp/mv/rm, Symlink, tar, find/locate\"]\n  W1 --> D5[\"Ngày 5: stdin/stdout/stderr, Redirection, Pipes, grep/cut/awk/sed/diff\"]\n  W1 --> D6[\"Ngày 6: Users/Groups, rwx/chmod/chown/umask, visudo\"]\n```\n\n### Bảng đối chiếu nhanh các lệnh cốt lõi Tuần 1\n| Nhóm | Lệnh / Khái niệm cần thuộc lòng |\n|---|---|\n| **Hệ thống & Điều hướng** | `uname -r`, `cat /etc/os-release`, `free -m`, `df -hP`, `pwd`, `cd -`, `ls -latr`, `mkdir -p`, `type`, `$PATH` |\n| **Soạn thảo & File** | `vim` (`i`, `Esc`, `dd`, `yy`, `p`, `:%s/a/b/g`, `:wq`, `:q!`), `ln -s`, `unlink`, `tar -czvf/-xzvf/-tf`, `find`, `updatedb`/`locate` |\n| **Luồng & Lọc văn bản** | `>` / `>>` / `2>` / `&>` / `2>&1` / `/dev/null`, `|`, `tee`, `grep -ivnr`, `cut -d: -f1`, `awk -F':'`, `sed -i.bak`, `diff -u`, `sdiff` |\n| **User & Phân quyền** | `/etc/passwd`, `/etc/shadow`, `/etc/group`, `useradd -m`, `usermod -aG`, `userdel -r`, `chmod 750/640/400`, `chown -R`, `umask 022`, `visudo` |",
-  "walkthroughMd": "### Walkthrough Tích hợp Tuần 1: Kiểm tra bảo mật & dọn log hệ thống\n```bash\n# 1. Tạo thư mục lab tích hợp và file giả lập\nmkdir -p /tmp/w1_review/{logs,config}\nprintf \"2026-01-01 INFO ok\\n2026-01-01 ERROR db_fail\\n\" > /tmp/w1_review/logs/app.log\n\n# 2. Lọc lỗi, đếm và lưu bằng tee\ngrep -n \"ERROR\" /tmp/w1_review/logs/app.log | tee /tmp/w1_review/errors.txt\n\n# 3. Đặt quyền bảo mật 640 và nén backup\nchmod 640 /tmp/w1_review/errors.txt\ntar -czvf /tmp/w1_review_backup.tar.gz -C /tmp w1_review\ntar -tf /tmp/w1_review_backup.tar.gz\n```",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Ôn tập Tuần 1)\nHãy rà soát lại các tài liệu trọng tâm của Ngày 1–6 trước khi làm bài kiểm tra tổng hợp:\n\n| STT | Tên tài liệu & Đường dẫn | Phạm vi ôn tập | Trọng tâm kiểm tra |\n|---|---|---|---|\n| 1 | `Lesson 1. DevOps Fundamentals/Buoi 01_Lesson 1. DevOps Fundamentals_DevOps_Introduction.pdf` & `Lesson 2/.../Buoi 02...pdf` | Toàn bộ | Tư duy DevOps vs Silos, CI/CD, IaC, CM, Hypervisor |\n| 2 | `Lesson 3. Linux Server Administration/Linux Command.pdf` | Nhóm lệnh 1–8 | Điều hướng, Vi/Vim, File, Symlink, Redirection, Pipes, Permissions |\n| 3 | `NEW handouts + checklists/02 - Linux Checklist.pdf` | Mục 1–4 | Tự kiểm tra các kỹ năng CLI, file, permission đã nắm |\n\n---\n\n## Tổng hợp Kiến thức Trọng tâm Tuần 1 (Ngày 1–6)\n\n```mermaid\nflowchart TD\n  W1[\"Tuần 1: Nền tảng DevOps & Linux Core\"] --> D12[\"Ngày 1–2: DevOps Culture, CI/CD, IaC, Hypervisor & Lab Setup\"]\n  W1 --> D3[\"Ngày 3: Kernel, Boot (systemd), FHS (18 dirs), CLI Navigation\"]\n  W1 --> D4[\"Ngày 4: Vim/Nano/Emacs, cp/mv/rm, Symlink, tar, find/locate\"]\n  W1 --> D5[\"Ngày 5: stdin/stdout/stderr, Redirection, Pipes, grep/cut/awk/sed/diff\"]\n  W1 --> D6[\"Ngày 6: Users/Groups, rwx/chmod/chown/umask, visudo\"]\n```\n\n### Bảng đối chiếu nhanh các lệnh cốt lõi Tuần 1\n| Nhóm | Lệnh / Khái niệm cần thuộc lòng |\n|---|---|\n| **Hệ thống & Điều hướng** | `uname -r`, `cat /etc/os-release`, `free -m`, `df -hP`, `pwd`, `cd -`, `ls -latr`, `mkdir -p`, `type`, `$PATH` |\n| **Soạn thảo & File** | `vim` (`i`, `Esc`, `dd`, `yy`, `p`, `:%s/a/b/g`, `:wq`, `:q!`), `ln -s`, `unlink`, `tar -czvf/-xzvf/-tf`, `find`, `updatedb`/`locate` |\n| **Luồng & Lọc văn bản** | `>` / `>>` / `2>` / `&>` / `2>&1` / `/dev/null`, `|`, `tee`, `grep -ivnr`, `cut -d: -f1`, `awk -F':'`, `sed -i.bak`, `diff -u`, `sdiff` |\n| **User & Phân quyền** | `/etc/passwd`, `/etc/shadow`, `/etc/group`, `useradd -m`, `usermod -aG`, `userdel -r`, `chmod 750/640/400`, `chown -R`, `umask 022`, `visudo` |\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **Lỗi `Permission denied` khi chạy script hoặc mở file:** Kiểm tra quyền thực thi (`ls -l`), thêm `chmod +x` cho script hoặc kiểm tra nhóm user (`id`) và quyền thư mục cha.\n- **Lỗi `No such file or directory` dù nhìn thấy tên file:** Kiểm tra đường dẫn tương đối vs tuyệt đối (`pwd`), dấu cách trong tên file (cần bọc ngoặc kép `\"$FILE\"`), hoặc file dùng line ending `CRLF` từ Windows (xử lý bằng `sed -i 's/\\r$//' file`).\n- **Lỗi `command not found`:** Kiểm tra lại tên lệnh, biến `$PATH` (`echo $PATH`), hoặc cài đặt gói còn thiếu bằng `apt`/`yum`.",
+  "walkthroughMd": "### Walkthrough Ôn tập Tuần 1: Chuỗi kiểm tra tổng hợp Linux CLI + Permissions + Pipes\n\n#### Bước 1: Kiểm tra cấu trúc thư mục và phân quyền an toàn\n```bash\nmkdir -p /tmp/w1-audit/{logs,configs}\nchmod 750 /tmp/w1-audit/configs\nprintf \"PORT=8080\nENV=prod\n\" > /tmp/w1-audit/configs/app.env\nchmod 640 /tmp/w1-audit/configs/app.env\nstat -c \"%n -> mode=%a owner=%U group=%G\" /tmp/w1-audit/configs/app.env\n```\n\n#### Bước 2: Lọc dữ liệu hệ thống bằng Pipes\n```bash\nawk -F: '$3 >= 1000 {print $1, $3, $7}' /etc/passwd | sort -k2 -n\n```\n- **Giải thích:** Lọc tất cả tài khoản người dùng thường (UID >= 1000) từ `/etc/passwd`, in tên user, UID và shell đăng nhập, sắp xếp tăng dần theo UID.",
   "summaryMd": "- Tuần 1 đặt nền móng tư duy DevOps (Speed + Stability, Automation-first) và kỹ năng thao tác Linux cốt lõi.\n- Luôn nhớ quy tắc an toàn: kiểm tra `pwd` trước `rm`, dùng `find -ls` trước khi xóa, dùng `usermod -aG` (có `-a`), dùng `visudo` thay vì sửa tay `/etc/sudoers`.",
   "nextDayNoteMd": "Tuần 2 (**Ngày 8–14**) bắt đầu với phần Linux nâng cao: Quản lý gói phần mềm (`rpm/yum/dnf` vs `dpkg/apt/snap`), Lưu trữ & **LVM**, Tiến trình/`systemd`/Mạng Linux, Bash Scripting, rồi bước sang **Vagrant** và **Git**.",
   "lab": {
@@ -25,14 +25,17 @@
     "objectiveMd": "Tích hợp kỹ năng Ngày 3–6 để kiểm tra, lọc dữ liệu, phân quyền và đóng gói sao lưu một cây thư mục ứng dụng.",
     "requirementsMd": "1. Tạo cây `/tmp/w1_app/{bin,etc,logs}`.\n2. Tạo file `/tmp/w1_app/etc/app.conf` chứa `mode=dev` và `port=8080`, dùng `sed -i.bak` đổi `dev` → `prod`, đối chiếu bằng `diff`.\n3. Tạo symlink `/tmp/w1_current` trỏ tới `/tmp/w1_app`.\n4. Đặt quyền `/tmp/w1_app/etc/app.conf` là `640`, thư mục `/tmp/w1_app` là `750`.\n5. Nén toàn bộ `/tmp/w1_app` thành `/tmp/w1_app.tar.gz` và kiểm tra bằng `tar -tf`.",
     "verifyMd": "`grep prod /tmp/w1_app/etc/app.conf`, `stat -c '%a' /tmp/w1_app/etc/app.conf` trả về `640`, `tar -tf /tmp/w1_app.tar.gz` liệt kê đủ file.",
-    "solutionMd": "```bash\nmkdir -p /tmp/w1_app/{bin,etc,logs}\nprintf \"mode=dev\\nport=8080\\n\" > /tmp/w1_app/etc/app.conf\nsed -i.bak 's/dev/prod/g' /tmp/w1_app/etc/app.conf\ndiff /tmp/w1_app/etc/app.conf.bak /tmp/w1_app/etc/app.conf\nln -sfn /tmp/w1_app /tmp/w1_current\nchmod 750 /tmp/w1_app\nchmod 640 /tmp/w1_app/etc/app.conf\ntar -czvf /tmp/w1_app.tar.gz -C /tmp w1_app\ntar -tf /tmp/w1_app.tar.gz\n```"
+    "solutionMd": "```bash\nmkdir -p /tmp/w1_app/{bin,etc,logs}\nprintf \"mode=dev\\nport=8080\\n\" > /tmp/w1_app/etc/app.conf\nsed -i.bak 's/dev/prod/g' /tmp/w1_app/etc/app.conf\ndiff /tmp/w1_app/etc/app.conf.bak /tmp/w1_app/etc/app.conf\nln -sfn /tmp/w1_app /tmp/w1_current\nchmod 750 /tmp/w1_app\nchmod 640 /tmp/w1_app/etc/app.conf\ntar -czvf /tmp/w1_app.tar.gz -C /tmp w1_app\ntar -tf /tmp/w1_app.tar.gz\n```",
+    "isVerified": true
   },
   "exercises": [
     {
       "level": "weekly",
       "title": "Tuần 1 - Bài 1: Phân tích Silos & Đề xuất quy trình DevOps",
       "promptMd": "Một đội dev cứ 2 tuần mới ghép code 1 lần và thường mất 3 ngày sửa xung đột, sau đó gửi file `.war` cho Ops cài tay lên Tomcat. Hãy chỉ ra 3 khái niệm DevOps (từ Ngày 1–2) giải quyết trực tiếp 3 vấn đề trên.",
-      "criteria": ["Nêu đúng CI, Build Automation, Configuration Management/IaC"],
+      "criteria": [
+        "Nêu đúng CI, Build Automation, Configuration Management/IaC"
+      ],
       "hint1": "Ghép code 2 tuần 1 lần -> CI; cài tay trên server -> CM/IaC.",
       "hint2": "File `.war` build trên máy dev -> Build Automation độc lập IDE.",
       "solutionMd": "1. **Continuous Integration (CI):** Merge code hàng ngày + test tự động để bỏ cảnh dồn 2 tuần mới ghép.\n2. **Build Automation (CLI):** Build `.war` tự động trên CI server thay vì máy cá nhân.\n3. **Configuration Management / IaC (Ansible/Terraform) hoặc Docker:** Triển khai Tomcat và ứng dụng đồng nhất, loại bỏ cài tay và Configuration Drift.",
@@ -42,13 +45,16 @@
       "alternativeMd": "Kết hợp Jenkins + Docker để đóng gói cả Tomcat + `.war`.",
       "extensionMd": "Vẽ sơ đồ 6 bước vòng lặp DevOps cho đội này.",
       "isSupplement": false,
-      "isVerified": true
+      "isVerified": true,
+      "orderIndex": 1
     },
     {
       "level": "weekly",
       "title": "Tuần 1 - Bài 2: Tạo cây thư mục & File bằng 2 lệnh",
       "promptMd": "Tạo cây `/tmp/wk1/{api,web}/{src,logs}` và tạo 3 file `err1.txt`..`err3.txt` trong `/tmp/wk1/api/logs`.",
-      "criteria": ["Dùng `mkdir -p` và brace expansion `{...}`"],
+      "criteria": [
+        "Dùng `mkdir -p` và brace expansion `{...}`"
+      ],
       "hint1": "Có thể lồng `{api,web}/{src,logs}` trong `mkdir -p`.",
       "hint2": "`touch /tmp/wk1/api/logs/err{1..3}.txt`.",
       "solutionMd": "```bash\nmkdir -p /tmp/wk1/{api,web}/{src,logs}\ntouch /tmp/wk1/api/logs/err{1..3}.txt\n```",
@@ -58,13 +64,16 @@
       "alternativeMd": "Dùng `tree /tmp/wk1` để xem trực quan.",
       "extensionMd": "Xóa toàn bộ `/tmp/wk1` an toàn sau khi kiểm tra.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 2
     },
     {
       "level": "weekly",
       "title": "Tuần 1 - Bài 3: Chỉnh sửa nhanh file cấu hình trong Vim",
       "promptMd": "Mô tả các lệnh trong `vim` để: mở `/tmp/app.yml`, bật số dòng, nhảy tới dòng 20, copy 2 dòng đó, dán xuống dưới, và thay toàn bộ `localhost` thành `10.0.0.5`.",
-      "criteria": ["Đúng `:set nu`, `:20` (hoặc `20G`), `2yy`, `p`, `:%s/localhost/10.0.0.5/g`"],
+      "criteria": [
+        "Đúng `:set nu`, `:20` (hoặc `20G`), `2yy`, `p`, `:%s/localhost/10.0.0.5/g`"
+      ],
       "hint1": "Copy N dòng trong Vim dùng `Nyy`.",
       "hint2": "Thay toàn file dùng `:%s/old/new/g`.",
       "solutionMd": "1. `vim /tmp/app.yml`\n2. `:set nu`\n3. `20G` (hoặc `:20`)\n4. `2yy` rồi `p`\n5. `:%s/localhost/10.0.0.5/g` rồi `:wq`",
@@ -74,13 +83,16 @@
       "alternativeMd": "Dùng `sed -i 's/localhost/10.0.0.5/g' /tmp/app.yml` từ shell.",
       "extensionMd": "Thử lưu bằng `:x`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 3
     },
     {
       "level": "weekly",
       "title": "Tuần 1 - Bài 4: Xử lý Pipeline `grep` + `awk` + `sort`",
       "promptMd": "Từ `/etc/passwd`, tìm các tài khoản KHÔNG chứa `nologin`, lấy tên user và login shell (cột 1 và cột 7), sắp xếp theo shell rồi lưu vào `/tmp/valid_shells.txt`.",
-      "criteria": ["Dùng `grep -v`, `awk -F':' '{print $7, $1}'` hoặc `sort -k2`"],
+      "criteria": [
+        "Dùng `grep -v`, `awk -F':' '{print $7, $1}'` hoặc `sort -k2`"
+      ],
       "hint1": "Cột 7 của `/etc/passwd` là shell.",
       "hint2": "`sort -k2` sắp xếp theo cột thứ 2.",
       "solutionMd": "```bash\ngrep -v \"nologin\" /etc/passwd | awk -F':' '{print $1, $7}' | sort -k2 > /tmp/valid_shells.txt\ncat /tmp/valid_shells.txt\n```",
@@ -90,13 +102,16 @@
       "alternativeMd": "Dùng `cut -d: -f1,7 | tr ':' ' '` thay cho `awk`.",
       "extensionMd": "Đếm số user theo từng loại shell bằng `uniq -c`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 4
     },
     {
       "level": "weekly",
       "title": "Tuần 1 - Bài 5: Tách luồng `stdout` và `stderr` & `find`",
       "promptMd": "Tìm tất cả file `.conf` trong `/etc`, lưu danh sách tìm được vào `/tmp/confs.txt` và đẩy toàn bộ lỗi `Permission denied` vào `/dev/null`.",
-      "criteria": ["Dùng `find /etc -type f -name \"*.conf\" 1> /tmp/confs.txt 2> /dev/null`"],
+      "criteria": [
+        "Dùng `find /etc -type f -name \"*.conf\" 1> /tmp/confs.txt 2> /dev/null`"
+      ],
       "hint1": "`1>` là stdout, `2>` là stderr.",
       "hint2": "Đừng quên ngoặc kép quanh `\"*.conf\"`.",
       "solutionMd": "```bash\nfind /etc -type f -name \"*.conf\" > /tmp/confs.txt 2> /dev/null\nwc -l < /tmp/confs.txt\n```",
@@ -106,13 +121,16 @@
       "alternativeMd": "Ghi lỗi sang `/tmp/find_err.log` nếu cần kiểm toán.",
       "extensionMd": "Đếm xem có bao nhiêu file `.conf` bằng `wc -l`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 5
     },
     {
       "level": "weekly",
       "title": "Tuần 1 - Bài 6: Phân quyền User, Group, `chmod` & `chown`",
       "promptMd": "Tạo group `qa`, tạo user `tester1` thuộc group `qa`, tạo thư mục `/opt/qa_reports` thuộc `tester1:qa` với quyền `750`, và đảm bảo `other` không có bất kỳ quyền nào.",
-      "criteria": ["Đủ lệnh `groupadd`, `useradd -m -G`, `chown`, `chmod 750`"],
+      "criteria": [
+        "Đủ lệnh `groupadd`, `useradd -m -G`, `chown`, `chmod 750`"
+      ],
       "hint1": "`750` = `rwxr-x---`.",
       "hint2": "Dùng `sudo` cho các lệnh tạo user và ghi vào `/opt`.",
       "solutionMd": "```bash\nsudo groupadd qa\nsudo useradd -m -s /bin/bash -G qa tester1\nsudo mkdir -p /opt/qa_reports\nsudo chown -R tester1:qa /opt/qa_reports\nsudo chmod 750 /opt/qa_reports\n```",
@@ -122,13 +140,17 @@
       "alternativeMd": "Dùng `chmod u=rwx,g=rx,o= /opt/qa_reports`.",
       "extensionMd": "Kiểm tra `id tester1`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 6
     },
     {
       "level": "weekly",
       "title": "Tuần 1 - Bài 7: Debug lỗi `usermod` + `sudo`",
       "promptMd": "User `deploy` bị mất quyền `sudo` sau khi admin chạy `sudo usermod -G www-data deploy`. Viết lệnh khôi phục và giải thích cách cấu hình `NOPASSWD` cho riêng lệnh `/usr/bin/systemctl restart nginx` trong `/etc/sudoers.d/deploy`.",
-      "criteria": ["Khôi phục bằng `usermod -aG sudo,www-data deploy`", "Cấu hình `/etc/sudoers.d/deploy` quyền `440` và test `visudo -c`"],
+      "criteria": [
+        "Khôi phục bằng `usermod -aG sudo,www-data deploy`",
+        "Cấu hình `/etc/sudoers.d/deploy` quyền `440` và test `visudo -c`"
+      ],
       "hint1": "Thiếu `-a` làm ghi đè group cũ.",
       "hint2": "On CentOS group admin là `wheel`, trên Ubuntu là `sudo`.",
       "solutionMd": "```bash\nsudo usermod -aG sudo,www-data deploy\necho \"deploy ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart nginx\" | sudo tee /etc/sudoers.d/deploy\nsudo chmod 440 /etc/sudoers.d/deploy\nsudo visudo -c\n```",
@@ -138,13 +160,17 @@
       "alternativeMd": "Dùng `gpasswd -a deploy www-data`.",
       "extensionMd": "Thử kiểm tra bằng `sudo -l -U deploy`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 7
     },
     {
       "level": "weekly",
       "title": "Tuần 1 - Bài 8: Tính toán `umask` và `chmod` cho SSH Key",
       "promptMd": "Nếu `umask` hiện tại là `027`, file mới tạo có quyền gì? Nếu bạn tạo file `~/.ssh/id_rsa` trong điều kiện đó, quyền mặc định đó có đủ an toàn cho SSH chưa hay vẫn cần `chmod` lại?",
-      "criteria": ["Tính đúng `666 - 027 = 640`", "Giải thích được `640` vẫn cho group đọc nên SSH sẽ từ chối, phải `chmod 600` hoặc `400`"],
+      "criteria": [
+        "Tính đúng `666 - 027 = 640`",
+        "Giải thích được `640` vẫn cho group đọc nên SSH sẽ từ chối, phải `chmod 600` hoặc `400`"
+      ],
       "hint1": "Base của file là `666`.",
       "hint2": "SSH yêu cầu cả group và other đều không được có quyền đọc/ghi (`00`).",
       "solutionMd": "- Với `umask 027`, file mới tạo có quyền `666 - 027 = 640` (`rw-r-----`).\n- Quyền `640` vẫn cho phép `group` đọc (`r`), nên OpenSSH sẽ báo lỗi `Permissions 0640 are too open`. Bắt buộc phải chạy `chmod 600 ~/.ssh/id_rsa` (hoặc `400`).",
@@ -154,13 +180,16 @@
       "alternativeMd": "Đặt `umask 077` trước khi sinh key thủ công (lệnh `ssh-keygen` tự đặt `600`).",
       "extensionMd": "Kiểm tra quyền thực tế của `~/.ssh` trên máy bạn.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 8
     },
     {
       "level": "weekly",
       "title": "Tuần 1 - Bài 9: Đóng gói & So sánh Cấu hình trước khi Deploy",
       "promptMd": "Viết chuỗi lệnh: backup `/etc/nginx` thành `/tmp/nginx_bak.tar.gz`, so sánh `/tmp/nginx.conf.new` với `/etc/nginx/nginx.conf` bằng `diff -u`, và giải nén bản backup sang `/tmp/test_restore` để kiểm tra.",
-      "criteria": ["Đủ 3 lệnh `tar -czvf`, `diff -u`, `tar -xzvf ... -C`"],
+      "criteria": [
+        "Đủ 3 lệnh `tar -czvf`, `diff -u`, `tar -xzvf ... -C`"
+      ],
       "hint1": "Dùng `-C /tmp/test_restore` khi giải nén.",
       "hint2": "`mkdir -p /tmp/test_restore` trước khi giải nén.",
       "solutionMd": "```bash\nsudo tar -czvf /tmp/nginx_bak.tar.gz /etc/nginx\ndiff -u /etc/nginx/nginx.conf /tmp/nginx.conf.new\nmkdir -p /tmp/test_restore\ntar -xzvf /tmp/nginx_bak.tar.gz -C /tmp/test_restore\n```",
@@ -170,13 +199,16 @@
       "alternativeMd": "Dùng `sdiff` để xem 2 cột.",
       "extensionMd": "Thêm ngày tháng vào tên file backup bằng `$(date +%F)`.",
       "isSupplement": true,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 9
     },
     {
       "level": "weekly",
       "title": "Tuần 1 - Bài 10: Tình huống tổng hợp (Incident Full-Stack Tuần 1)",
       "promptMd": "Server web báo chậm. Bạn đăng nhập vào và cần: (1) xem RAM trống & dung lượng đĩa, (2) tìm thư mục lớn nhất trong `/var/log`, (3) lọc 20 dòng cuối của `/var/log/messages` có chữ `error` (không phân biệt hoa thường), (4) kiểm tra user `web` có tồn tại và thuộc group nào không.",
-      "criteria": ["Đủ 4 bước lệnh chính xác, an toàn, chỉ đọc"],
+      "criteria": [
+        "Đủ 4 bước lệnh chính xác, an toàn, chỉ đọc"
+      ],
       "hint1": "Kết hợp `free -m`, `df -hP`, `du -sh`, `tail`, `grep`, `id`.",
       "hint2": "`tail -n 20 /var/log/messages | grep -i error`.",
       "solutionMd": "```bash\nfree -m && df -hP\nsudo du -sh /var/log/* | sort -hr | head -n 5\nsudo tail -n 20 /var/log/messages | grep -i \"error\"\nid web\n```",
@@ -186,7 +218,48 @@
       "alternativeMd": "Dùng `grep -i error /var/log/messages | tail -n 20` để chắc chắn lấy đủ 20 dòng lỗi gần nhất.",
       "extensionMd": "Kiểm tra thêm `uptime` để xem load average.",
       "isSupplement": true,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 10
+    },
+    {
+      "orderIndex": 11,
+      "level": "weekly",
+      "title": "Tuần 1 - Bài 11: Chuỗi lệnh tổng hợp Audit User, Quyền Sudo & File nhạy cảm",
+      "promptMd": "Viết một đoạn script kiểm tra nhanh bảo mật cơ bản trên Linux: (1) liệt kê các user có shell đăng nhập thực sự (khác `nologin`/`false`), (2) liệt kê các file có bit SUID trong `/usr/bin`, (3) kiểm tra quyền của `/etc/shadow`.",
+      "criteria": [
+        "Lọc đúng `/etc/passwd` với `grep -Ev '(nologin|false)$'`.",
+        "Tìm SUID bằng `find /usr/bin -perm -4000` và kiểm tra `/etc/shadow`."
+      ],
+      "hint1": "Bit SUID có mask bát phân `4000`.",
+      "hint2": "`/etc/shadow` chỉ nên cho `root` đọc/ghi (`640` hoặc `600`).",
+      "solutionMd": "```bash\n# 1. User có interactive login shell\ngrep -Ev '(nologin|false|sync)$' /etc/passwd | cut -d: -f1,7\n\n# 2. Tìm binary có SUID trong /usr/bin\nfind /usr/bin -perm -4000 -type f 2>/dev/null\n\n# 3. Kiểm tra quyền /etc/shadow\nstat -c \"%a %U:%G %n\" /etc/shadow\n```",
+      "explanationMd": "Đây là 3 bước audit nhanh thường dùng khi tiếp quản một máy chủ Linux mới để phát hiện tài khoản lạ hoặc lỗ hổng leo thang đặc quyền.",
+      "verifyMd": "Chạy cả 3 lệnh trên Ubuntu container và kiểm tra `/etc/shadow` có quyền `640` hoặc `600`.",
+      "pitfallsMd": "Quên `2>/dev/null` khi chạy `find` dưới user thường gây tràn màn hình thông báo `Permission denied`.",
+      "alternativeMd": "Dùng công cụ chuyên dụng `lynis audit system` cho báo cáo bảo mật đầy đủ.",
+      "extensionMd": "Kiểm tra thêm file cấu hình trong `/etc/sudoers.d/` bằng `ls -la /etc/sudoers.d/`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 12,
+      "level": "weekly",
+      "title": "Tuần 1 - Bài 12: Mini-Project Ôn Tuần 1 — Script Thu thập & Phân tích Log Tự động",
+      "promptMd": "Kết hợp Kiến thức Ngày 3–6: viết script Bash `w1_log_report.sh` tạo thư mục báo cáo `/tmp/w1_report` quyền `750`, lọc tất cả dòng `ERROR` hoặc `WARN` từ `/tmp/sample_app.log`, đếm số lượng theo mức độ bằng `awk`, và nén kết quả thành `.tar.gz` kèm `sha256sum`.",
+      "criteria": [
+        "Script chạy với `set -euo pipefail`.",
+        "Thư mục kết quả có quyền `750`, file archive kiểm tra được bằng `tar -tzf`."
+      ],
+      "hint1": "Dùng `awk '{cnt[$1]++} END {for (k in cnt) print k, cnt[k]}'` nếu cột 1 là mức log.",
+      "hint2": "Ghi báo cáo vào `/tmp/w1_report/summary.txt` rồi nén.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nmkdir -p /tmp/w1_report\nchmod 750 /tmp/w1_report\n\nprintf \"INFO ok\\nWARN disk 82%%\\nERROR db timeout\\nERROR auth fail\\n\" > /tmp/sample_app.log\ngrep -E '^(WARN|ERROR)' /tmp/sample_app.log | awk '{cnt[$1]++} END {for (k in cnt) print k, cnt[k]}' > /tmp/w1_report/summary.txt\n\ntar -czf /tmp/w1_report.tar.gz -C /tmp w1_report\ntar -tzf /tmp/w1_report.tar.gz\nsha256sum /tmp/w1_report.tar.gz\n```",
+      "explanationMd": "Bài tổng hợp rèn luyện đồng thời `mkdir`/`chmod`, `grep`, `awk`, redirection `>` và đóng gói kiểm chứng `tar` + `sha256sum`.",
+      "verifyMd": "Chạy script trên Ubuntu container, kiểm tra `summary.txt` có `ERROR 2` và `WARN 1`.",
+      "pitfallsMd": "Dùng `%%` thừa hoặc thiếu dấu nháy khi viết `printf` trong Bash.",
+      "alternativeMd": "Dùng `sort | uniq -c` thay cho mảng kết hợp trong `awk`.",
+      "extensionMd": "Thêm biến ngày giờ `$(date +%Y%m%d)` vào tên file `.tar.gz`.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -208,113 +281,247 @@
       "type": "single",
       "level": "remember",
       "questionMd": "DevOps là gì theo bài học Ngày 1?",
-      "payload": { "options": ["Một sản phẩm phần mềm", "Văn hóa hợp tác Dev & Ops + các thực hành tự động hóa", "Một chuẩn ISO", "Chỉ là việc dùng Docker"], "correctIndex": 1 },
-      "explanationMd": "DevOps là văn hóa hợp tác và thực hành, không phải tool, product hay standard."
+      "payload": {
+        "options": [
+          "Một sản phẩm phần mềm",
+          "Văn hóa hợp tác Dev & Ops + các thực hành tự động hóa",
+          "Một chuẩn ISO",
+          "Chỉ là việc dùng Docker"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "DevOps là văn hóa hợp tác và thực hành, không phải tool, product hay standard.",
+      "orderIndex": 1
     },
     {
       "type": "single",
       "level": "understand",
       "questionMd": "Điểm khác biệt giữa Continuous Delivery và Continuous Deployment là gì?",
-      "payload": { "options": ["Delivery luôn sẵn sàng deploy (có thể duyệt tay), Deployment tự động đẩy thẳng lên Production", "Delivery không cần test", "Deployment chỉ chạy local", "Giống hệt nhau"], "correctIndex": 0 },
-      "explanationMd": "Continuous Deployment tự động hóa hoàn toàn bước đưa lên Production."
+      "payload": {
+        "options": [
+          "Delivery luôn sẵn sàng deploy (có thể duyệt tay), Deployment tự động đẩy thẳng lên Production",
+          "Delivery không cần test",
+          "Deployment chỉ chạy local",
+          "Giống hệt nhau"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Continuous Deployment tự động hóa hoàn toàn bước đưa lên Production.",
+      "orderIndex": 2
     },
     {
       "type": "single",
       "level": "remember",
       "questionMd": "Hypervisor Type 1 và Type 2 khác nhau ở đâu?",
-      "payload": { "options": ["Type 1 chạy trực tiếp trên phần cứng (bare metal), Type 2 chạy trên Host OS", "Type 2 chạy trên bare metal", "Type 1 chỉ dùng để học", "Không khác nhau"], "correctIndex": 0 },
-      "explanationMd": "Type 1 (ESXi, Hyper-V) chạy trên bare metal; Type 2 (VirtualBox, UTM) chạy trên Host OS."
+      "payload": {
+        "options": [
+          "Type 1 chạy trực tiếp trên phần cứng (bare metal), Type 2 chạy trên Host OS",
+          "Type 2 chạy trên bare metal",
+          "Type 1 chỉ dùng để học",
+          "Không khác nhau"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Type 1 (ESXi, Hyper-V) chạy trên bare metal; Type 2 (VirtualBox, UTM) chạy trên Host OS.",
+      "orderIndex": 3
     },
     {
       "type": "single",
       "level": "remember",
       "questionMd": "Thư mục nào chứa các file cấu hình văn bản của hệ thống Linux?",
-      "payload": { "options": ["/bin", "/etc", "/tmp", "/proc"], "correctIndex": 1 },
-      "explanationMd": "`/etc` lưu cấu hình hệ thống; `/proc` là thông tin kernel ảo."
+      "payload": {
+        "options": [
+          "/bin",
+          "/etc",
+          "/tmp",
+          "/proc"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`/etc` lưu cấu hình hệ thống; `/proc` là thông tin kernel ảo.",
+      "orderIndex": 4
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Lệnh nào tạo được cây `/tmp/a/b/c` dù `/tmp/a` chưa tồn tại?",
-      "payload": { "options": ["mkdir /tmp/a/b/c", "mkdir -p /tmp/a/b/c", "touch -p /tmp/a/b/c", "ln -s /tmp/a/b/c"], "correctIndex": 1 },
-      "explanationMd": "`mkdir -p` tự tạo các thư mục cha còn thiếu."
+      "payload": {
+        "options": [
+          "mkdir /tmp/a/b/c",
+          "mkdir -p /tmp/a/b/c",
+          "touch -p /tmp/a/b/c",
+          "ln -s /tmp/a/b/c"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`mkdir -p` tự tạo các thư mục cha còn thiếu.",
+      "orderIndex": 5
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Trong Vim, lệnh nào thoát mà KHÔNG lưu các thay đổi vừa sửa?",
-      "payload": { "options": [":wq", ":x", ":q!", ":w"], "correctIndex": 2 },
-      "explanationMd": "`:q!` buộc thoát và bỏ qua thay đổi chưa lưu."
+      "payload": {
+        "options": [
+          ":wq",
+          ":x",
+          ":q!",
+          ":w"
+        ],
+        "correctIndex": 2
+      },
+      "explanationMd": "`:q!` buộc thoát và bỏ qua thay đổi chưa lưu.",
+      "orderIndex": 6
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Để giải nén `app.tar.gz` vào `/opt`, lệnh nào đúng?",
-      "payload": { "options": ["tar -xzvf app.tar.gz -C /opt", "tar -czvf app.tar.gz /opt", "tar -tf app.tar.gz /opt", "gzip -d app.tar.gz /opt"], "correctIndex": 0 },
-      "explanationMd": "`-x` extract, `-z` gzip, `-C /opt` chọn thư mục đích."
+      "payload": {
+        "options": [
+          "tar -xzvf app.tar.gz -C /opt",
+          "tar -czvf app.tar.gz /opt",
+          "tar -tf app.tar.gz /opt",
+          "gzip -d app.tar.gz /opt"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`-x` extract, `-z` gzip, `-C /opt` chọn thư mục đích.",
+      "orderIndex": 7
     },
     {
       "type": "truefalse",
       "level": "understand",
       "questionMd": "`find` tìm kiếm qua database index nên không thấy file vừa mới tạo trong 1 phút trước.",
-      "payload": { "answer": false },
-      "explanationMd": "Sai. Đó là `locate`; `find` quét trực tiếp ổ đĩa theo thời gian thực."
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Đó là `locate`; `find` quét trực tiếp ổ đĩa theo thời gian thực.",
+      "orderIndex": 8
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Lệnh nào đúng để gộp cả `stdout` và `stderr` vào `/tmp/run.log`?",
-      "payload": { "options": ["cmd 2>&1 > /tmp/run.log", "cmd > /tmp/run.log 2>&1", "cmd 2> /tmp/run.log", "cmd | /tmp/run.log"], "correctIndex": 1 },
-      "explanationMd": "Phải chuyển hướng FD 1 vào file trước (`> /tmp/run.log`) rồi mới trỏ FD 2 sang FD 1 (`2>&1`)."
+      "payload": {
+        "options": [
+          "cmd 2>&1 > /tmp/run.log",
+          "cmd > /tmp/run.log 2>&1",
+          "cmd 2> /tmp/run.log",
+          "cmd | /tmp/run.log"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Phải chuyển hướng FD 1 vào file trước (`> /tmp/run.log`) rồi mới trỏ FD 2 sang FD 1 (`2>&1`).",
+      "orderIndex": 9
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Để lọc các dòng KHÔNG chứa chữ `INFO` (không phân biệt hoa thường) trong `app.log`, dùng lệnh nào?",
-      "payload": { "options": ["grep -iv INFO app.log", "grep -in INFO app.log", "grep -r INFO app.log", "cut -v INFO app.log"], "correctIndex": 0 },
-      "explanationMd": "`-i` bỏ phân biệt hoa thường, `-v` đảo ngược kết quả."
+      "payload": {
+        "options": [
+          "grep -iv INFO app.log",
+          "grep -in INFO app.log",
+          "grep -r INFO app.log",
+          "cut -v INFO app.log"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`-i` bỏ phân biệt hoa thường, `-v` đảo ngược kết quả.",
+      "orderIndex": 10
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Cột 1 và cột 3 của `/etc/passwd` ngăn cách bởi `:`. Lệnh nào in ra 2 cột này?",
-      "payload": { "options": ["cut -d: -f1,3 /etc/passwd", "cut -f: -d1,3 /etc/passwd", "sed -d: -f1,3 /etc/passwd", "diff -d: /etc/passwd"], "correctIndex": 0 },
-      "explanationMd": "`cut -d:` đặt delimiter là `:`, `-f1,3` chọn trường 1 và 3."
+      "payload": {
+        "options": [
+          "cut -d: -f1,3 /etc/passwd",
+          "cut -f: -d1,3 /etc/passwd",
+          "sed -d: -f1,3 /etc/passwd",
+          "diff -d: /etc/passwd"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`cut -d:` đặt delimiter là `:`, `-f1,3` chọn trường 1 và 3.",
+      "orderIndex": 11
     },
     {
       "type": "single",
       "level": "remember",
       "questionMd": "Tài khoản dịch vụ (Service account) thường có UID trong khoảng nào?",
-      "payload": { "options": ["0", "1–999", "1000–60000", "Trên 100000"], "correctIndex": 1 },
-      "explanationMd": "Root là `0`, Service account thường `1–999`, Regular user `>=1000`."
+      "payload": {
+        "options": [
+          "0",
+          "1–999",
+          "1000–60000",
+          "Trên 100000"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Root là `0`, Service account thường `1–999`, Regular user `>=1000`.",
+      "orderIndex": 12
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Quyền Octal của `rwxrw-r--` là bao nhiêu?",
-      "payload": { "options": ["754", "764", "644", "755"], "correctIndex": 1 },
-      "explanationMd": "`rwx`=7, `rw-`=6, `r--`=4 → `764`."
+      "payload": {
+        "options": [
+          "754",
+          "764",
+          "644",
+          "755"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`rwx`=7, `rw-`=6, `r--`=4 → `764`.",
+      "orderIndex": 13
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Với `umask 022`, file mới tạo bằng `touch` và thư mục mới tạo bằng `mkdir` có quyền gì?",
-      "payload": { "options": ["File 644, Dir 755", "File 755, Dir 644", "File 664, Dir 775", "File 600, Dir 700"], "correctIndex": 0 },
-      "explanationMd": "`666-022=644` cho file, `777-022=755` cho thư mục."
+      "payload": {
+        "options": [
+          "File 644, Dir 755",
+          "File 755, Dir 644",
+          "File 664, Dir 775",
+          "File 600, Dir 700"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`666-022=644` cho file, `777-022=755` cho thư mục.",
+      "orderIndex": 14
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Lệnh nào thêm user `bob` vào group `devops` mà vẫn giữ các group phụ cũ?",
-      "payload": { "options": ["usermod -G devops bob", "usermod -aG devops bob", "useradd -G devops bob", "chown devops bob"], "correctIndex": 1 },
-      "explanationMd": "Cờ `-a` (`--append`) giữ nguyên các group phụ cũ."
+      "payload": {
+        "options": [
+          "usermod -G devops bob",
+          "usermod -aG devops bob",
+          "useradd -G devops bob",
+          "chown devops bob"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Cờ `-a` (`--append`) giữ nguyên các group phụ cũ.",
+      "orderIndex": 15
     },
     {
       "type": "fill",
       "level": "remember",
       "questionMd": "Điền tên lệnh kiểm tra cú pháp an toàn trước khi lưu cấu hình `/etc/sudoers`:",
-      "payload": { "acceptedAnswers": ["visudo"] },
-      "explanationMd": "`visudo` ngăn chặn lỗi cú pháp làm tê liệt `sudo`."
+      "payload": {
+        "acceptedAnswers": [
+          "visudo"
+        ]
+      },
+      "explanationMd": "`visudo` ngăn chặn lỗi cú pháp làm tê liệt `sudo`.",
+      "orderIndex": 16
     },
     {
       "type": "multi",
@@ -327,9 +534,14 @@
           "`rm -rf app.log`",
           "`> app.log`"
         ],
-        "correctIndices": [0, 1, 3]
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
       },
-      "explanationMd": "`rm -rf` xóa file (làm mất tên file nhưng tiến trình vẫn giữ inode chiếm đĩa); 3 cách còn lại đều làm rỗng file tại chỗ."
+      "explanationMd": "`rm -rf` xóa file (làm mất tên file nhưng tiến trình vẫn giữ inode chiếm đĩa); 3 cách còn lại đều làm rỗng file tại chỗ.",
+      "orderIndex": 17
     },
     {
       "type": "single",
@@ -344,30 +556,108 @@
         ],
         "correctIndex": 1
       },
-      "explanationMd": "Thiếu quyền `x` trên bất kỳ thư mục cha nào cũng chặn quyền truy cập vào file bên trong."
+      "explanationMd": "Thiếu quyền `x` trên bất kỳ thư mục cha nào cũng chặn quyền truy cập vào file bên trong.",
+      "orderIndex": 18
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Sự khác biệt giữa `>` và `>>` trong Bash redirection là gì?",
+      "payload": {
+        "options": [
+          "`>` ghi đè (xóa nội dung cũ của file), còn `>>` ghi nối tiếp vào cuối file",
+          "`>` chỉ ghi lỗi, `>>` ghi kết quả đúng",
+          "`>` tạo thư mục, `>>` tạo file",
+          "Không có sự khác nhau nào"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Dùng nhầm `>` thay vì `>>` lên file cấu hình/log đang chạy sẽ làm mất sạch dữ liệu cũ."
+    },
+    {
+      "orderIndex": 20,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Lệnh `chmod 755 script.sh` cấp quyền đọc, ghi, thực thi cho Owner, và chỉ đọc, thực thi (không ghi) cho Group và Others.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng: `7` = `rwx`, `5` = `r-x`."
     }
   ],
   "flashcards": [
-    { "frontMd": "Tổng hợp 4 trụ cột DevOps Tuần 1?", "backMd": "Culture (Văn hóa), Automation (CI/CD, IaC), Measurement (KPI, Monitoring), Sharing (Blameless Postmortem).", "tags": ["Week1", "DevOps"] },
-    { "frontMd": "Lệnh kiểm tra nhanh hệ thống Linux mới vào?", "backMd": "`whoami`, `uname -r`, `cat /etc/os-release`, `uptime`, `free -m`, `df -hP`.", "tags": ["Week1", "Linux"] },
-    { "frontMd": "Chuỗi pipeline thống kê log kinh điển?", "backMd": "`awk '{print $1}' access.log | sort | uniq -c | sort -nr | head`.", "tags": ["Week1", "Pipes"] },
-    { "frontMd": "Quyền chuẩn cho thư mục app, file config, SSH key, sudoers?", "backMd": "Dir: `750`/`755`, Config: `640`/`644`, SSH key: `400`/`600`, Sudoers: `440`.", "tags": ["Week1", "Permissions"] }
+    {
+      "frontMd": "Tổng hợp 4 trụ cột DevOps Tuần 1?",
+      "backMd": "Culture (Văn hóa), Automation (CI/CD, IaC), Measurement (KPI, Monitoring), Sharing (Blameless Postmortem).",
+      "tags": [
+        "Week1",
+        "DevOps"
+      ]
+    },
+    {
+      "frontMd": "Lệnh kiểm tra nhanh hệ thống Linux mới vào?",
+      "backMd": "`whoami`, `uname -r`, `cat /etc/os-release`, `uptime`, `free -m`, `df -hP`.",
+      "tags": [
+        "Week1",
+        "Linux"
+      ]
+    },
+    {
+      "frontMd": "Chuỗi pipeline thống kê log kinh điển?",
+      "backMd": "`awk '{print $1}' access.log | sort | uniq -c | sort -nr | head`.",
+      "tags": [
+        "Week1",
+        "Pipes"
+      ]
+    },
+    {
+      "frontMd": "Quyền chuẩn cho thư mục app, file config, SSH key, sudoers?",
+      "backMd": "Dir: `750`/`755`, Config: `640`/`644`, SSH key: `400`/`600`, Sudoers: `440`.",
+      "tags": [
+        "Week1",
+        "Permissions"
+      ]
+    }
   ],
   "interviewQuestions": [
     {
       "questionMd": "Khi vừa SSH vào một server Linux báo chậm và đầy đĩa, 5 lệnh đầu tiên bạn chạy là gì?",
       "answerMd": "1. `uptime` (xem load average)\n2. `free -m` (xem RAM/Swap)\n3. `df -hP` (xem phân vùng đầy)\n4. `sudo du -sh /var/log/* | sort -hr | head` (tìm thư mục phình to)\n5. `tail -n 50 /var/log/messages` hoặc `/var/log/syslog` (xem lỗi gần nhất).",
       "difficulty": "medium",
-      "tags": ["Week1", "Troubleshooting"]
+      "tags": [
+        "Week1",
+        "Troubleshooting"
+      ]
     },
     {
       "questionMd": "Tại sao DevOps kết hợp chặt chẽ cả văn hóa lẫn tự động hóa (Build Automation, CI/CD, IaC)?",
       "answerMd": "Vì văn hóa hợp tác xóa bỏ rào cản đổ lỗi giữa Dev và Ops, còn tự động hóa biến quy trình phát hành thành lặp lại, nhất quán và có thể rollback tức thì — từ đó đạt được cả tốc độ (Speed) lẫn độ ổn định (Stability).",
       "difficulty": "easy",
-      "tags": ["Week1", "DevOps"]
+      "tags": [
+        "Week1",
+        "DevOps"
+      ]
     }
   ],
   "resources": [
-    { "title": "Tổng hợp tài liệu Tuần 1 (Ngày 1–6)", "sourcePath": "Lesson 1–3 & NEW handouts + checklists 00–02", "resourceType": "review", "note": "Ôn tập tổng hợp Tuần 1" }
+    {
+      "title": "Buổi 01 & 02: DevOps Introduction & Build Automation",
+      "sourcePath": "Lesson 1. DevOps Fundamentals/Buoi 01_Lesson 1. DevOps Fundamentals_DevOps_Introduction.pdf",
+      "resourceType": "slides",
+      "note": "Ôn lý thuyết DevOps"
+    },
+    {
+      "title": "Linux Command Reference (Nhóm 1–8)",
+      "sourcePath": "Lesson 3. Linux Server Administration/Linux Command.pdf",
+      "resourceType": "cheatsheet",
+      "note": "100+ lệnh Linux"
+    },
+    {
+      "title": "02 - Linux Checklist",
+      "sourcePath": "NEW handouts + checklists/02 - Linux Checklist.pdf",
+      "resourceType": "checklist",
+      "note": "Kiểm tra kỹ năng Tuần 1"
+    }
   ]
 }

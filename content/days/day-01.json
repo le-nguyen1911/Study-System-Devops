@@ -16,8 +16,8 @@
     "Thời lượng phân bổ hôm nay (~270 phút): Lý thuyết + Demo (90p) · Lab chính (60p) · 12 Bài tập (90p) · Mindset + Trắc nghiệm + Flashcards (30p)."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. DevOps là gì? (Từ gốc rễ)\n\nTheo **Lesson 1 (`Buoi 01_Lesson 1. DevOps Fundamentals_DevOps_Introduction.pdf`)**, `DevOps = Dev (Development) + Ops (Operations)`.\n\n> **Định nghĩa chuẩn (Wikipedia trích trong tài liệu):** DevOps là một văn hóa kỹ nghệ phần mềm và tập hợp các thực hành nhằm thống nhất phát triển phần mềm (**Dev**) và vận hành hệ thống (**Ops**), hướng tới chu kỳ phát triển ngắn hơn, tần suất phát hành cao hơn, các bản phát hành đáng tin cậy hơn và gắn chặt với mục tiêu kinh doanh.\n\n### DevOps LÀ gì vs KHÔNG PHẢI là gì\n| DevOps LÀ | DevOps KHÔNG PHẢI LÀ |\n|---|---|\n| **Văn hóa (Culture)** hợp tác giữa Dev và Ops | **Không phải Tools** (dù tools rất thiết yếu để thành công) |\n| **Tập hợp các Thực hành (Practices)** sinh ra từ văn hóa đó | **Không phải một Chuẩn (Standard)** cứng nhắc |\n| **Phong trào từ thực tiễn (Grassroots movement)** bởi người làm thực tế | **Không phải một Sản phẩm (Product)** mua về là xong |\n| Mục tiêu chung: **Speed + Stability** | **Không chỉ là một Chức danh (Job title)** |\n\n---\n\n## 2. Lịch sử hình thành DevOps (2007–2009)\nDevOps phát triển từ phong trào **Agile Software Development** (phát triển theo chu kỳ nhỏ, thường xuyên để phản hồi nhanh nhu cầu kinh doanh):\n- **2007:** Agile phổ biến nhưng làm lộ rõ hố sâu ngăn cách giữa Dev và Ops. **Patrick Debois** (có kinh nghiệm cả Dev lẫn Ops) cảm thấy bức xúc khi làm kiểm thử dự án vì sự chia cắt này.\n- **2008:** **Patrick Debois** và **Andrew Shafer** gặp nhau tại hội nghị **Agile2008** (Toronto, Canada), khởi xướng cuộc thảo luận thu hẹp khoảng cách Dev–Ops.\n- **24/06/2009:** **John Allspaw** và **Paul Hammond** trình bày bài nói kinh điển *\"10+ Deploy Per Day: Dev and Ops Cooperation at Flickr\"* tại Velocity Conference. Patrick xem livestream và cộng đồng bắt đầu thảo luận sôi nổi trên Twitter.\n- **30–31/10/2009:** Patrick Debois tổ chức hội nghị **DevOpsDays** đầu tiên tại **Ghent, Bỉ** — đánh dấu sự ra đời của hashtag `#devops`.\n\n---\n\n## 3. Traditional Silos vs DevOps (Câu chuyện của một đoạn Code)\n\n### Mô hình Traditional Silos (Hộp đen & Đổ lỗi)\n```mermaid\nflowchart LR\n  Dev[\"Developers<br/>(Đo bằng tốc độ ra feature)\"] -->|\"Ném code qua tường\"| QA[\"QA Team\"]\n  QA -->|\"Lỗi -> Ném trả lại\"| Dev\n  QA -->|\"Ném qua tường\"| Ops[\"Operations<br/>(Đo bằng Uptime/Stability)\"]\n  Ops -->|\"Sự cố -> Ném trả lại\"| Dev\n```\n- Mỗi nhóm là một **\"black box\"** (hộp đen) đối với nhóm khác → mất niềm tin, đổ lỗi lẫn nhau (*\"Hệ thống chúng tôi ổn!\"* vs *\"Code chạy ngon trên máy tôi mà!\"*).\n- **Xung đột KPI:** Dev được đánh giá bằng tính năng mới (tức là thay đổi), còn Ops được đánh giá bằng uptime (mà thay đổi lại dễ gây mất ổn định).\n\n### Mô hình DevOps (Speed + Stability)\n```mermaid\nflowchart LR\n  Idea[\"Idea\"] --> Impl[\"Implement (Code)\"]\n  Impl --> Test[\"Automated Build & Test\"]\n  Test --> Deploy[\"Automated Deploy\"]\n  Deploy --> Observe[\"Monitoring & Feedback\"]\n  Observe -->|\"Rollback nhanh / Cải tiến\"| Idea\n```\n- Commit code kích hoạt **build, tích hợp và kiểm thử tự động**; QA tiếp cận bản dựng gần như tức thì.\n- Nếu bản deploy mới gây lỗi production, **automated monitoring** cảnh báo ngay lập tức và đội ngũ **rollback** về phiên bản ổn định trước đó trước khi người dùng kịp nhận ra.\n- **Kết quả:** Fast **Time-to-Market (TTM)**, ít lỗi production, khôi phục tức thì, nhân sự hạnh phúc hơn (ít chữa cháy) và khách hàng hài lòng hơn.\n\n---\n\n## 4. Agile, DevOps, SRE & Vai trò DevOps Engineer\nTheo `Devops Online-Class_Minh_buoi02.pdf`, `DevOps roadmap.pdf` và `01 - Intro to DevOps Handout.pdf`:\n- **Agile vs DevOps:** Agile kết nối **Customer ↔ Developer**; DevOps kết nối **Developer ↔ IT Operations**.\n- **4 Nguyên tắc DevOps (CAMS/CLAMS trong tài liệu):** Culture (Văn hóa), Automation (Tự động hóa), Measurement (Đo lường KPI), Sharing (Chia sẻ kiến thức).\n- **DevOps vs SRE:** *\"Nếu coi DevOps như một interface trong lập trình, thì class SRE implements DevOps.\"*\n- **8 mẫu thực hành cốt lõi:** Planning & Collaboration, Package Management, Source Code Management (Git), CI/CD (Jenkins/GitLab), Infrastructure as Code (Terraform/Ansible), Container & Orchestration (Docker/Kubernetes), Cloud (AWS/GCP/Azure), Continuous Monitoring (Prometheus/Grafana/ELK).\n- **Công việc hàng ngày của DevOps Engineer:** Viết tài liệu (`git wiki`, `git issue`, `markdown`, `confluence`), phân tích hệ thống, phát triển/scripting, lập kế hoạch, kiểm thử, triển khai, giám sát, bảo trì & xử lý sự cố.\n\n---\n\n## 5. Lỗi nhận thức thường gặp (Troubleshooting tư duy)\n| Hiểu lầm phổ biến | Thực tế đúng theo tài liệu |\n|---|---|\n| \"Mua Jenkins + Docker là công ty đã làm DevOps\" | Công cụ chỉ hỗ trợ; thiếu văn hóa hợp tác và quy trình tự động thì vẫn là Silos dùng tool mới. |\n| \"DevOps nghĩa là Dev tự làm hết việc của Ops\" | Vai trò có thể giao thoa nhưng cốt lõi là **cùng chia sẻ trách nhiệm** về tốc độ và độ ổn định. |\n| \"Deploy càng nhiều càng dễ sập\" | Thay đổi nhỏ + kiểm thử tự động + rollback nhanh giúp giảm rủi ro so với dồn vài tuần mới merge một lần. |",
-  "walkthroughMd": "### Walkthrough: Mô phỏng kiểm tra vòng đời sự cố theo tư duy Silos vs DevOps (Bổ sung minh họa)\n*(Lưu ý: Ngày 1 tập trung vào tư duy & quy trình; phần lệnh minh họa dưới đây là **Bổ sung** để làm quen CLI kiểm tra log/trạng thái trước khi vào Linux ở Module 2.)*\n\n```bash\n# Bước 1: Kiểm tra trạng thái bản phát hành hiện tại (mô phỏng ghi nhận commit đang chạy)\ngit --version\n# Kết quả mong đợi: git version 2.x.x\n\n# Bước 2: Mô phỏng ghi nhật ký một sự kiện Postmortem không đổ lỗi (Blameless Postmortem)\ncat << 'EOF'\n[POSTMORTEM] Sự cố: Lỗi cấu hình biến môi trường sau deploy\n- Thời gian phát hiện (MTTD): 1 phút (qua Monitoring Alert)\n- Thời gian khôi phục (MTTR): 2 phút (Rollback tự động)\n- Nguyên nhân gốc: Thiếu kiểm tra tự động biến môi trường ở bước CI\n- Hành động khắc phục: Thêm bước validate config vào pipeline\nEOF\n```\n**Giải thích:** Trong DevOps, thay vì hỏi *\"Ai đã làm sập server?\"*, đội ngũ đo thời gian phát hiện/khôi phục và tự động hóa hàng rào kiểm tra để lỗi không thể lặp lại.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\nTrước khi thực hành, hãy đọc kỹ theo đúng thứ tự các tài liệu gốc sau trong thư mục học tập:\n\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 1. DevOps Fundamentals/Buoi 01_Lesson 1. DevOps Fundamentals_DevOps_Introduction.pdf` | Toàn bộ (Slide 1–23) | Định nghĩa DevOps, 4 điều DevOps KHÔNG PHẢI là (Slide 5), lịch sử 2007–2009 (Slide 7–8), Traditional Silos vs DevOps (Slide 13–21) |\n| 2 | `NEW handouts + checklists/01 - Intro to DevOps Handout.pdf` | Toàn bộ (Slide 1–11) | Tóm tắt xung đột KPI Dev vs Ops, mục tiêu Speed + Stability |\n| 3 | `Lesson 1. DevOps Fundamentals/DevOps roadmap.pdf` & `DevOps RoadMap.jpg` | Toàn bộ (20 slides + sơ đồ) | Vai trò, 8 nhóm kỹ năng cốt lõi và lộ trình nghề nghiệp DevOps Engineer |\n| 4 | `Lesson 2. Do Lab Everything/Devops Online-Class_Minh_buoi02.pdf` | Slide 1–20 | Mô hình CAMS/CALMS, mối quan hệ Agile – DevOps – SRE |\n\n---\n\n## 1. DevOps là gì? (Từ gốc rễ)\n\nTheo **Lesson 1 (`Buoi 01_Lesson 1. DevOps Fundamentals_DevOps_Introduction.pdf`)**, `DevOps = Dev (Development) + Ops (Operations)`.\n\n> **Định nghĩa chuẩn (Wikipedia trích trong tài liệu):** DevOps là một văn hóa kỹ nghệ phần mềm và tập hợp các thực hành nhằm thống nhất phát triển phần mềm (**Dev**) và vận hành hệ thống (**Ops**), hướng tới chu kỳ phát triển ngắn hơn, tần suất phát hành cao hơn, các bản phát hành đáng tin cậy hơn và gắn chặt với mục tiêu kinh doanh.\n\n### DevOps LÀ gì vs KHÔNG PHẢI là gì\n| DevOps LÀ | DevOps KHÔNG PHẢI LÀ |\n|---|---|\n| **Văn hóa (Culture)** hợp tác giữa Dev và Ops | **Không phải Tools** (dù tools rất thiết yếu để thành công) |\n| **Tập hợp các Thực hành (Practices)** sinh ra từ văn hóa đó | **Không phải một Chuẩn (Standard)** cứng nhắc |\n| **Phong trào từ thực tiễn (Grassroots movement)** bởi người làm thực tế | **Không phải một Sản phẩm (Product)** mua về là xong |\n| Mục tiêu chung: **Speed + Stability** | **Không chỉ là một Chức danh (Job title)** |\n\n---\n\n## 2. Lịch sử hình thành DevOps (2007–2009)\nDevOps phát triển từ phong trào **Agile Software Development** (phát triển theo chu kỳ nhỏ, thường xuyên để phản hồi nhanh nhu cầu kinh doanh):\n- **2007:** Agile phổ biến nhưng làm lộ rõ hố sâu ngăn cách giữa Dev và Ops. **Patrick Debois** (có kinh nghiệm cả Dev lẫn Ops) cảm thấy bức xúc khi làm kiểm thử dự án vì sự chia cắt này.\n- **2008:** **Patrick Debois** và **Andrew Shafer** gặp nhau tại hội nghị **Agile2008** (Toronto, Canada), khởi xướng cuộc thảo luận thu hẹp khoảng cách Dev–Ops.\n- **24/06/2009:** **John Allspaw** và **Paul Hammond** trình bày bài nói kinh điển *\"10+ Deploy Per Day: Dev and Ops Cooperation at Flickr\"* tại Velocity Conference. Patrick xem livestream và cộng đồng bắt đầu thảo luận sôi nổi trên Twitter.\n- **30–31/10/2009:** Patrick Debois tổ chức hội nghị **DevOpsDays** đầu tiên tại **Ghent, Bỉ** — đánh dấu sự ra đời của hashtag `#devops`.\n\n---\n\n## 3. Traditional Silos vs DevOps (Câu chuyện của một đoạn Code)\n\n### Mô hình Traditional Silos (Hộp đen & Đổ lỗi)\n```mermaid\nflowchart LR\n  Dev[\"Developers<br/>(Đo bằng tốc độ ra feature)\"] -->|\"Ném code qua tường\"| QA[\"QA Team\"]\n  QA -->|\"Lỗi -> Ném trả lại\"| Dev\n  QA -->|\"Ném qua tường\"| Ops[\"Operations<br/>(Đo bằng Uptime/Stability)\"]\n  Ops -->|\"Sự cố -> Ném trả lại\"| Dev\n```\n- Mỗi nhóm là một **\"black box\"** (hộp đen) đối với nhóm khác → mất niềm tin, đổ lỗi lẫn nhau (*\"Hệ thống chúng tôi ổn!\"* vs *\"Code chạy ngon trên máy tôi mà!\"*).\n- **Xung đột KPI:** Dev được đánh giá bằng tính năng mới (tức là thay đổi), còn Ops được đánh giá bằng uptime (mà thay đổi lại dễ gây mất ổn định).\n\n### Mô hình DevOps (Speed + Stability)\n```mermaid\nflowchart LR\n  Idea[\"Idea\"] --> Impl[\"Implement (Code)\"]\n  Impl --> Test[\"Automated Build & Test\"]\n  Test --> Deploy[\"Automated Deploy\"]\n  Deploy --> Observe[\"Monitoring & Feedback\"]\n  Observe -->|\"Rollback nhanh / Cải tiến\"| Idea\n```\n- Commit code kích hoạt **build, tích hợp và kiểm thử tự động**; QA tiếp cận bản dựng gần như tức thì.\n- Nếu bản deploy mới gây lỗi production, **automated monitoring** cảnh báo ngay lập tức và đội ngũ **rollback** về phiên bản ổn định trước đó trước khi người dùng kịp nhận ra.\n- **Kết quả:** Fast **Time-to-Market (TTM)**, ít lỗi production, khôi phục tức thì, nhân sự hạnh phúc hơn (ít chữa cháy) và khách hàng hài lòng hơn.\n\n---\n\n## 4. Agile, DevOps, SRE & Vai trò DevOps Engineer\nTheo `Devops Online-Class_Minh_buoi02.pdf`, `DevOps roadmap.pdf` và `01 - Intro to DevOps Handout.pdf`:\n- **Agile vs DevOps:** Agile kết nối **Customer ↔ Developer**; DevOps kết nối **Developer ↔ IT Operations**.\n- **4 Nguyên tắc DevOps (CAMS/CLAMS trong tài liệu):** Culture (Văn hóa), Automation (Tự động hóa), Measurement (Đo lường KPI), Sharing (Chia sẻ kiến thức).\n- **DevOps vs SRE:** *\"Nếu coi DevOps như một interface trong lập trình, thì class SRE implements DevOps.\"*\n- **8 mẫu thực hành cốt lõi:** Planning & Collaboration, Package Management, Source Code Management (Git), CI/CD (Jenkins/GitLab), Infrastructure as Code (Terraform/Ansible), Container & Orchestration (Docker/Kubernetes), Cloud (AWS/GCP/Azure), Continuous Monitoring (Prometheus/Grafana/ELK).\n- **Công việc hàng ngày của DevOps Engineer:** Viết tài liệu (`git wiki`, `git issue`, `markdown`, `confluence`), phân tích hệ thống, phát triển/scripting, lập kế hoạch, kiểm thử, triển khai, giám sát, bảo trì & xử lý sự cố.\n\n---\n\n## 5. Lỗi nhận thức thường gặp (Troubleshooting tư duy)\n| Hiểu lầm phổ biến | Thực tế đúng theo tài liệu |\n|---|---|\n| \"Mua Jenkins + Docker là công ty đã làm DevOps\" | Công cụ chỉ hỗ trợ; thiếu văn hóa hợp tác và quy trình tự động thì vẫn là Silos dùng tool mới. |\n| \"DevOps nghĩa là Dev tự làm hết việc của Ops\" | Vai trò có thể giao thoa nhưng cốt lõi là **cùng chia sẻ trách nhiệm** về tốc độ và độ ổn định. |\n| \"Deploy càng nhiều càng dễ sập\" | Thay đổi nhỏ + kiểm thử tự động + rollback nhanh giúp giảm rủi ro so với dồn vài tuần mới merge một lần. |",
+  "walkthroughMd": "### Walkthrough: Mô phỏng kiểm tra vòng đời sự cố & đo lường theo tư duy Silos vs DevOps (Bổ sung minh họa)\n*(Lưu ý: Ngày 1 tập trung vào tư duy & quy trình; phần lệnh minh họa dưới đây là **Bổ sung** để làm quen CLI ghi nhận thông số deploy và log sự cố trước khi vào Linux ở Module 2.)*\n\n#### Bước 1: Kiểm tra công cụ quản lý mã nguồn & lịch sử thay đổi\n```bash\n# Kiểm tra phiên bản Git đang cài trên máy\ngit --version\n```\n- **Output mong đợi:** `git version 2.x.x`\n- **Giải thích:** Trong mô hình DevOps, mọi thay đổi (code, cấu hình, hạ tầng) đều phải được đánh phiên bản (versioned) để truy vết được ai đổi gì và rollback ngay lập tức khi lỗi.\n\n#### Bước 2: Mô phỏng ghi nhận 4 chỉ số DORA sau 1 đợt phát hành\n```bash\ncat << 'EOF'\n[RELEASE METRICS - v1.4.2]\n- Deployment Frequency : 3 lần/ngày (thay vì 1 lần/3 tuần ở Silos)\n- Lead Time for Changes: 25 phút từ lúc merge PR đến Production\n- Change Failure Rate  : 0% (pipeline CI đã chạy 120 unit + integration test)\n- MTTR (khi có sự cố) : 2 phút (tự động rollback bằng tag trước đó)\nEOF\n```\n- **Giải thích:** Thay vì đo bằng cảm tính (*\"hệ thống dạo này ổn\"*), DevOps đo lường khách quan bằng **Measurement (chữ M trong CALMS)** để biết quy trình đang nhanh lên hay chậm đi.\n\n#### Bước 3: Mô phỏng ghi nhật ký Blameless Postmortem\n```bash\ncat << 'EOF'\n[BLAMELESS POSTMORTEM #2026-01]\n- Triệu chứng: API trả HTTP 500 sau khi deploy v1.4.3\n- MTTD (Thời gian phát hiện): 45 giây (Alertmanager báo ngay khi 5xx > 1%)\n- MTTR (Thời gian khôi phục): 90 giây (Rollback về v1.4.2)\n- Nguyên nhân gốc (Systemic): Thiếu bước kiểm tra biến môi trường DB_HOST trong CI\n- Hành động khắc phục: Thêm script validate env vào Jenkins/CI (không đổ lỗi cá nhân)\nEOF\n```\n- **Output mong đợi:** In ra báo cáo sự cố có cấu trúc rõ ràng, tập trung vào lỗ hổng quy trình thay vì quy trách nhiệm cá nhân.",
   "summaryMd": "### Điểm cần nhớ hôm nay\n1. DevOps = Văn hóa hợp tác (Culture) + Thực hành (Practices), **không phải** chỉ là công cụ, chuẩn, sản phẩm hay chức danh.\n2. Cột mốc lịch sử: Agile2008 (Debois & Shafer) → 06/2009 Flickr *10+ Deploy Per Day* → 10/2009 DevOpsDays đầu tiên tại Ghent, Bỉ.\n3. DevOps xóa bỏ **Traditional Silos** (*\"throw code over the wall\"*), hợp nhất **Speed** (Dev) và **Stability** (Ops).\n4. 3 mục tiêu cốt lõi: Fast Time-to-Market (TTM), ít lỗi production, khôi phục tức thì (immediate recovery).\n\n### Checklist tự đánh giá \"Tôi đã nắm được gì\"\n- [ ] Giải thích được cho người mới hiểu DevOps là gì trong 1 phút mà không chỉ kể tên công cụ.\n- [ ] Kể được 4 điều DevOps KHÔNG PHẢI là.\n- [ ] Phân tích được vì sao KPI của Dev và Ops xung đột trong mô hình truyền thống.\n- [ ] Nắm được 6 bước vòng lặp DevOps: Idea → Implement → Test → Build → Deploy → Observe.",
   "nextDayNoteMd": "Ngày mai (**Ngày 2**), bạn sẽ học các khái niệm kỹ thuật nền tảng (**Build Automation, CI/CD, IaC, Configuration Management, Orchestration, Microservices**), hiểu về **Ảo hóa (Hypervisor Type 1/2)** và thực hành **cài đặt bộ công cụ Lab DevOps** để chuẩn bị bước vào Linux ở Ngày 3.",
   "lab": {
@@ -32,7 +32,10 @@
       "level": "basic",
       "title": "4 điều DevOps KHÔNG PHẢI là",
       "promptMd": "Dựa trên Slide 5 của `Buoi 01_Lesson 1. DevOps Fundamentals_DevOps_Introduction.pdf`, liệt kê và giải thích ngắn gọn 4 điều DevOps KHÔNG PHẢI là.",
-      "criteria": ["Nêu đủ 4 ý: Tools, Standard, Product, Job title", "Giải thích được ý nghĩa thực tế của từng ý"],
+      "criteria": [
+        "Nêu đủ 4 ý: Tools, Standard, Product, Job title",
+        "Giải thích được ý nghĩa thực tế của từng ý"
+      ],
       "hint1": "Nhớ lại 4 dòng chữ trên Slide 5 có chữ 'DevOps is NOT...'.",
       "hint2": "Tools rất quan trọng nhưng không phải bản chất; DevOps không phải chuẩn ISO hay phần mềm đóng gói.",
       "solutionMd": "1. **DevOps is NOT tools:** Công cụ rất thiết yếu nhưng bản thân DevOps là văn hóa và thực hành, không phải danh sách phần mềm.\n2. **DevOps is NOT a standard:** Không có bộ quy chuẩn cứng nhắc duy nhất áp dụng cho mọi tổ chức.\n3. **DevOps is NOT a product:** Không thể mua 'phần mềm DevOps' về cài là xong.\n4. **DevOps is NOT a job title:** Dù thị trường có vị trí DevOps Engineer, bản chất DevOps là trách nhiệm chung của cả đội Dev và Ops.",
@@ -48,7 +51,10 @@
       "level": "basic",
       "title": "Dòng thời gian lịch sử DevOps (2007–2009)",
       "promptMd": "Sắp xếp và mô tả 4 cột mốc lịch sử hình thành DevOps từ năm 2007 đến tháng 10/2009 theo tài liệu gốc.",
-      "criteria": ["Đủ 4 mốc: 2007, 2008, 06/2009, 10/2009", "Đúng tên nhân vật và sự kiện"],
+      "criteria": [
+        "Đủ 4 mốc: 2007, 2008, 06/2009, 10/2009",
+        "Đúng tên nhân vật và sự kiện"
+      ],
       "hint1": "Nhân vật trung tâm là Patrick Debois.",
       "hint2": "Có 2 hội nghị lớn là Agile2008 (Toronto) và Velocity 2009 (Flickr).",
       "solutionMd": "1. **2007:** Patrick Debois làm kiểm thử dự án và bức xúc trước sự chia cắt giữa Dev và Ops.\n2. **2008:** Patrick Debois và Andrew Shafer gặp nhau tại hội nghị **Agile2008** (Toronto, Canada) bàn cách thu hẹp khoảng cách Dev–Ops.\n3. **24/06/2009:** John Allspaw và Paul Hammond thuyết trình *\"10+ Deploy Per Day: Dev and Ops Cooperation at Flickr\"* tại Velocity Conference.\n4. **30–31/10/2009:** Patrick Debois tổ chức **DevOpsDays** đầu tiên tại Ghent, Bỉ và phổ biến hashtag `#devops`.",
@@ -64,7 +70,9 @@
       "level": "basic",
       "title": "3 mục tiêu chính của văn hóa DevOps",
       "promptMd": "Liệt kê 3 mục tiêu cụ thể mà Dev và Ops cùng hướng tới khi áp dụng DevOps (Slide 12 Buổi 01).",
-      "criteria": ["Nêu đúng 3 mục tiêu: Fast TTM, Few production failures, Immediate recovery"],
+      "criteria": [
+        "Nêu đúng 3 mục tiêu: Fast TTM, Few production failures, Immediate recovery"
+      ],
       "hint1": "Liên quan đến tốc độ ra thị trường, số lỗi và tốc độ khắc phục.",
       "hint2": "Từ khóa tiếng Anh: Time-to-Market (TTM).",
       "solutionMd": "1. **Fast time-to-market (TTM):** Đưa tính năng mới ra thị trường nhanh.\n2. **Few production failures:** Ít lỗi phát sinh trên môi trường production.\n3. **Immediate recovery from failures:** Khôi phục tức thì (rollback nhanh) nếu sự cố xảy ra.",
@@ -80,7 +88,10 @@
       "level": "medium",
       "title": "Phân tích xung đột KPI trong Traditional Silos",
       "promptMd": "Giải thích tại sao ngay cả khi Dev và Ops MUỐN hợp tác với nhau trong mô hình truyền thống, họ vẫn tự nhiên đối đầu nhau?",
-      "criteria": ["Chỉ ra được thước đo KPI đối lập của Dev và Ops", "Giải thích hệ quả 'black box' và đổ lỗi"],
+      "criteria": [
+        "Chỉ ra được thước đo KPI đối lập của Dev và Ops",
+        "Giải thích hệ quả 'black box' và đổ lỗi"
+      ],
       "hint1": "Xem lại Slide 16–17 của Buổi 01: Dev và Ops được đo lường (measured) bằng chỉ số nào?",
       "hint2": "Dev được đo bằng feature mới (tức thay đổi), Ops được đo bằng uptime (thay đổi làm giảm ổn định).",
       "solutionMd": "- **Thước đo của Dev:** Được đánh giá dựa trên số lượng tính năng mới bàn giao — đồng nghĩa phải **thay đổi** hệ thống liên tục.\n- **Thước đo của Ops:** Được đánh giá dựa trên **uptime** và độ ổn định — mà mọi thay đổi đều tiềm ẩn rủi ro gây sập hệ thống.\n- **Hệ quả:** Vì cơ chế thưởng/phạt (KPI) trái ngược, Ops xem Dev là mối đe dọa phá vỡ ổn định, còn Dev xem Ops là rào cản làm chậm tiến độ.",
@@ -96,7 +107,10 @@
       "level": "medium",
       "title": "Ánh xạ 8 mẫu thực hành DevOps với công cụ trong tài liệu",
       "promptMd": "Từ `01 - Intro to DevOps Handout.pdf` (Slide 6 & 9) và `DevOps roadmap.pdf` (Slide 10), hãy ánh xạ 8 nhóm thực hành DevOps với công cụ đại diện tương ứng có trong khóa học.",
-      "criteria": ["Liệt kê đủ 8 nhóm thực hành", "Gắn đúng công cụ trong tài liệu"],
+      "criteria": [
+        "Liệt kê đủ 8 nhóm thực hành",
+        "Gắn đúng công cụ trong tài liệu"
+      ],
       "hint1": "Nhớ các nhóm: Source Code, CI/CD, IaC, Container, Cloud, Monitoring...",
       "hint2": "Công cụ trong tài liệu gồm: Git, Jenkins, Docker, Kubernetes, Ansible, Terraform, AWS, Prometheus.",
       "solutionMd": "1. **Planning & Collaboration:** Agile/Scrum, Jira, Git Wiki/Issues, Confluence\n2. **Source Code Management:** Git, GitHub, GitLab\n3. **Package / Artifact Management:** Maven, Gradle, npm, Nexus\n4. **CI/CD:** Jenkins, GitLab CI\n5. **Infrastructure as Code & CM:** Terraform (Provisioning), Ansible (Configuration Management)\n6. **Containerization & Orchestration:** Docker, Kubernetes\n7. **Cloud Infrastructure:** AWS, DigitalOcean\n8. **Continuous Monitoring & Logging:** Prometheus, Grafana, ELK, Nagios",
@@ -112,7 +126,10 @@
       "level": "medium",
       "title": "So sánh vai trò Agile, DevOps và SRE",
       "promptMd": "Dựa vào `Devops Online-Class_Minh_buoi02.pdf` (Slides 7–15, 34), hãy phân biệt phạm vi trách nhiệm của Agile, DevOps và SRE.",
-      "criteria": ["Phân biệt đúng hai đầu cầu nối của Agile và DevOps", "Giải thích đúng câu trích dẫn về SRE"],
+      "criteria": [
+        "Phân biệt đúng hai đầu cầu nối của Agile và DevOps",
+        "Giải thích đúng câu trích dẫn về SRE"
+      ],
       "hint1": "Agile kết nối hai đối tượng nào? DevOps kết nối hai đối tượng nào?",
       "hint2": "Nhớ phép so sánh hướng đối tượng: 'interface' và 'class'.",
       "solutionMd": "- **Agile:** Thu hẹp khoảng cách giao tiếp giữa **Customer (Khách hàng)** và **Developer** thông qua các vòng lặp ngắn (Scrum, Kanban).\n- **DevOps:** Mở rộng tinh thần Agile để thu hẹp khoảng cách giữa **Developer** và **IT Operations**.\n- **SRE (Site Reliability Engineering):** Là cách triển khai cụ thể các nguyên tắc DevOps vào thực tế vận hành như một bài toán phần mềm (*\"If you think of DevOps like an interface, class SRE implements DevOps\"*).",
@@ -128,7 +145,10 @@
       "level": "advanced",
       "title": "Thiết kế bộ chỉ số đo lường chung (Shared KPIs) cho Dev và Ops (Bổ sung)",
       "promptMd": "*(Bổ sung)* Bạn được giao làm trưởng nhóm chuyển đổi DevOps cho một team 15 người đang bị tình trạng Silos nặng. Hãy đề xuất 4 chỉ số đo lường chung (Shared KPIs) thay thế cho KPI cũ (Dev chỉ đếm số feature, Ops chỉ đếm uptime) và giải thích cách chúng gắn kết hai đội.",
-      "criteria": ["Đề xuất được 4 KPI đo cả tốc độ và độ ổn định", "Giải thích cơ chế khuyến khích hợp tác"],
+      "criteria": [
+        "Đề xuất được 4 KPI đo cả tốc độ và độ ổn định",
+        "Giải thích cơ chế khuyến khích hợp tác"
+      ],
       "hint1": "Tham khảo 3 mục tiêu ở Slide 12 Buổi 01 (TTM, ít lỗi, hồi phục nhanh).",
       "hint2": "Kết hợp tốc độ triển khai (Deployment Frequency, Lead Time) và độ tin cậy (Change Failure Rate, MTTR).",
       "solutionMd": "1. **Deployment Frequency (Tần suất triển khai):** Đo tốc độ đưa giá trị mới ra production.\n2. **Lead Time for Changes (Thời gian từ commit đến production):** Khuyến khích Dev chia nhỏ PR và Ops tự động hóa pipeline.\n3. **Change Failure Rate (Tỷ lệ deploy gây lỗi):** Buộc Dev viết test kỹ hơn thay vì chỉ đẩy code nhanh.\n4. **Mean Time to Recovery - MTTR (Thời gian khôi phục sự cố):** Khuyến khích cả Dev và Ops đầu tư vào monitoring, logging và cơ chế rollback tự động.",
@@ -144,7 +164,10 @@
       "level": "advanced",
       "title": "Lập kế hoạch 8 tuần học & thực hành theo DevOps Roadmap trong tài liệu",
       "promptMd": "Dựa vào `Lesson 1. DevOps Fundamentals/DevOps RoadMap.jpg` và `DevOps roadmap.pdf`, hãy thiết kế lộ trình phụ thuộc (dependency graph) giải thích tại sao phải học Linux → Git → Ansible/Docker → Jenkins → Kubernetes → Terraform → Monitoring theo thứ tự đó.",
-      "criteria": ["Vẽ hoặc liệt kê đủ các tầng từ Beginner → Intermediate → Advanced", "Giải thích điều kiện tiên quyết giữa các tầng"],
+      "criteria": [
+        "Vẽ hoặc liệt kê đủ các tầng từ Beginner → Intermediate → Advanced",
+        "Giải thích điều kiện tiên quyết giữa các tầng"
+      ],
       "hint1": "Xem lại 3 mức Beginner, Intermediate, Advanced trên `DevOps RoadMap.jpg`.",
       "hint2": "Không thể viết Dockerfile hay Ansible playbook nếu chưa biết Linux CLI và Git.",
       "solutionMd": "1. **Beginner (Nền tảng):** Linux OS & Shell Scripting (hiểu server, quyền, service) → Git/GitLab (quản lý mã nguồn) → Cloud/AWS cơ bản → Jenkins CI/CD (tự động build/test).\n2. **Intermediate (Đóng gói & Tự động hóa):** Docker (đóng gói ứng dụng) → Ansible (cấu hình hàng loạt server).\n3. **Advanced (Điều phối, IaC & Giám sát):** Kubernetes (điều phối container quy mô lớn) → Terraform (cấp phát hạ tầng Cloud bằng code) → Prometheus/Grafana (giám sát toàn hệ thống).",
@@ -160,7 +183,10 @@
       "level": "debug",
       "title": "Debug quy trình phát hành gây lỗi 'Works on my machine'",
       "promptMd": "Một đội phát triển gặp lỗi sau: Dev chạy ứng dụng Java trên laptop bình thường, nhưng khi gửi file `.jar` cho Ops chạy trên server Linux thì crash ngay lập tức với lỗi `UnsupportedClassVersionError`. Hãy chẩn đoán nguyên nhân theo tư duy DevOps (Slide 15–19 Buổi 01) và đề xuất 2 cách khắc phục triệt để.",
-      "criteria": ["Chỉ đúng nguyên nhân lệch phiên bản môi trường (Java JDK)", "Đưa ra giải pháp tự động hóa đồng bộ môi trường"],
+      "criteria": [
+        "Chỉ đúng nguyên nhân lệch phiên bản môi trường (Java JDK)",
+        "Đưa ra giải pháp tự động hóa đồng bộ môi trường"
+      ],
       "hint1": "Lỗi `UnsupportedClassVersionError` xảy ra khi Java biên dịch và Java chạy trên server khác phiên bản.",
       "hint2": "Trong DevOps, làm sao để Dev và Prod chạy trên cùng một môi trường nhất quán?",
       "solutionMd": "- **Nguyên nhân gốc:** Môi trường máy Dev (ví dụ JDK 21) khác với môi trường server Ops (ví dụ JRE 11), cộng thêm quy trình thủ công 'ném file qua tường' không kiểm soát cấu hình server.\n- **Cách khắc phục 1 (IaC / Configuration Management):** Dùng Ansible/Terraform chuẩn hóa phiên bản Java cài trên mọi môi trường (Dev/Staging/Prod).\n- **Cách khắc phục 2 (Containerization + CI):** Đóng gói ứng dụng cùng runtime Java cố định vào Docker Image qua Jenkins CI để đảm bảo chạy giống hệt nhau từ máy Dev tới Production.",
@@ -176,7 +202,9 @@
       "level": "debug",
       "title": "Debug thất bại triển khai 'Công cụ DevOps' nhưng không ra kết quả",
       "promptMd": "Công ty X mua bản quyền hệ thống CI/CD đắt tiền và đổi chức danh toàn bộ SysAdmin thành 'DevOps Engineer', nhưng sau 6 tháng thời gian ra tính năng mới vẫn chậm 1 tháng/lần và Dev vẫn đổ lỗi cho Ops mỗi khi có sự cố. Hãy tìm 3 lỗi sai cốt lõi trong cách triển khai này.",
-      "criteria": ["Chỉ ra được 3 lỗi sai gắn với Slide 4–5 Buổi 01 và Slide 3 Handout 01"],
+      "criteria": [
+        "Chỉ ra được 3 lỗi sai gắn với Slide 4–5 Buổi 01 và Slide 3 Handout 01"
+      ],
       "hint1": "Xem lại mục 'DevOps is NOT' và 4 nguyên tắc CAMS.",
       "hint2": "Đổi tên chức danh không làm biến mất Silos nếu quy trình và quyền hạn giữ nguyên.",
       "solutionMd": "1. **Đồng nhất DevOps với Tools:** Mua tool đắt tiền nhưng giữ nguyên quy trình thủ công và không tự động hóa test/deploy.\n2. **Chỉ đổi Job Title (đổi tên SysAdmin thành DevOps):** Tạo ra một 'Silo mới' ở giữa thay vì xóa bỏ bức tường giữa Dev và Ops.\n3. **Thiếu văn hóa & đo lường (Culture & Measurement):** Không thay đổi KPI chung và vẫn giữ tâm lý đổ lỗi thay vì Blameless Postmortem.",
@@ -192,7 +220,10 @@
       "level": "scenario",
       "title": "Tình huống thực tế: Rollback khẩn cấp vào Thứ Sáu (Production Incident)",
       "promptMd": "Lúc 17h30 thứ Sáu, bản phát hành v2.4 vừa deploy lên Production gây tăng đột biến lỗi HTTP 500 cho 30% người dùng. Theo quy trình ở Slide 19–21 Buổi 01, bạn sẽ xử lý từng bước như thế nào để giảm thiểu ảnh hưởng khách hàng?",
-      "criteria": ["Ưu tiên khôi phục dịch vụ (Rollback) trước khi debug sâu", "Có bước thông báo/giám sát và phân tích sau sự cố"],
+      "criteria": [
+        "Ưu tiên khôi phục dịch vụ (Rollback) trước khi debug sâu",
+        "Có bước thông báo/giám sát và phân tích sau sự cố"
+      ],
       "hint1": "Mục tiêu số 1 khi Production đang cháy là gì: sửa bug ngay trên prod hay đưa hệ thống về trạng thái ổn định?",
       "hint2": "Nhớ lại câu chuyện Slide 19: 'The team does a rollback by deploying the previous working version'.",
       "solutionMd": "1. **Xác nhận qua Monitoring (1–2 phút):** Kiểm tra dashboard/alert để xác định lỗi bắt đầu ngay sau lần deploy v2.4.\n2. **Rollback tức thì (2–5 phút):** Kích hoạt pipeline/lệnh rollback về phiên bản v2.3 ổn định trước đó để khôi phục dịch vụ cho khách hàng.\n3. **Xác minh sau rollback:** Theo dõi tỷ lệ lỗi HTTP 500 trở về 0%.\n4. **Điều tra & Fix trên môi trường Dev/Staging:** Tái hiện lỗi, viết thêm automated test, sửa code rồi mới deploy v2.4.1.\n5. **Blameless Postmortem:** Họp rút kinh nghiệm để cải thiện bộ test tự động ở CI.",
@@ -208,7 +239,11 @@
       "level": "project",
       "title": "Mini-Project cuối ngày: Viết bản DevOps Transformation Charter cá nhân",
       "promptMd": "Kết nối toàn bộ kiến thức Ngày 1: Hãy viết một tài liệu ngắn (Markdown) mô tả: (1) Sơ đồ quy trình DevOps lý tưởng cho dự án của bạn, (2) Danh sách công cụ dự kiến sẽ làm chủ trong 70 ngày theo `DevOps RoadMap.jpg`, và (3) 3 nguyên tắc tư duy bạn cam kết áp dụng khi làm bài lab.",
-      "criteria": ["Có sơ đồ Mermaid hoặc mô tả đủ 6 bước vòng lặp DevOps", "Liệt kê đúng nhóm công cụ từ Linux → Git → Ansible/Docker → Jenkins → AWS/K8s/Terraform → Prometheus", "Có 3 cam kết tư duy thực tế"],
+      "criteria": [
+        "Có sơ đồ Mermaid hoặc mô tả đủ 6 bước vòng lặp DevOps",
+        "Liệt kê đúng nhóm công cụ từ Linux → Git → Ansible/Docker → Jenkins → AWS/K8s/Terraform → Prometheus",
+        "Có 3 cam kết tư duy thực tế"
+      ],
       "hint1": "Tham khảo cấu trúc 6 bước ở Slide 5 `01 - Intro to DevOps Handout.pdf`.",
       "hint2": "Bạn có thể dùng block ```mermaid để vẽ sơ đồ luồng CI/CD.",
       "solutionMd": "```markdown\n# DevOps Transformation Charter (70 Ngày)\n\n## 1. Quy trình mục tiêu\nIdea -> Code (Git) -> Build & Test (Maven/Jenkins) -> Package (Docker) -> Provision & Config (Terraform/Ansible) -> Orchestrate (Kubernetes) -> Monitor (Prometheus/Grafana)\n\n## 2. Lộ trình công cụ 14 Modules\n- Nền tảng: Linux, Shell, Vagrant, Git/GitLab, Python, Databases\n- CI/CD & Container: Ansible, Docker, Build Tools, Nexus, Jenkins\n- Cloud & Scale: AWS, Kubernetes/EKS, Terraform, Prometheus/Grafana\n\n## 3. 3 Cam kết tư duy\n1. Automation-first: Lặp lại quá 2 lần thì viết script/code.\n2. Everything as Code: Mọi cấu hình đều lưu trong Git.\n3. Blameless & Verify: Luôn kiểm chứng kết quả bằng lệnh và học từ lỗi.\n```",
@@ -217,6 +252,44 @@
       "pitfallsMd": "Học rời rạc từng công cụ mà không hiểu chúng kết nối với nhau ở bước nào trong pipeline.",
       "alternativeMd": "Lưu file này vào một Git repo cá nhân (sẽ thực hành Git ở Module 4).",
       "extensionMd": "Đọc thêm `Lesson 1. DevOps Fundamentals/DevOps roadmap.pdf` phần phỏng vấn DevOps.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "level": "medium",
+      "title": "Ánh xạ 4 chữ cái CALMS vào một sự cố thực tế (Bổ sung)",
+      "promptMd": "Một đội ngũ vừa chuyển sang DevOps nhưng vẫn hay gặp cảnh: sau mỗi lần deploy đêm khuya là cả team mất ngủ sửa lỗi đến sáng vì không có dashboard theo dõi và không ai biết cách rollback. Hãy dùng mô hình **CALMS** (Culture, Automation, Lean, Measurement, Sharing) chỉ ra chữ nào đang yếu và đề xuất 1 hành động cụ thể cho mỗi chữ.",
+      "criteria": [
+        "Phân tích đủ cả 5 chữ C-A-L-M-S.",
+        "Mỗi chữ có ít nhất 1 hành động kỹ thuật hoặc quy trình cụ thể, khả thi."
+      ],
+      "hint1": "Nhìn vào triệu chứng: 'deploy đêm khuya' (thiếu Automation/Lean batch nhỏ), 'không có dashboard' (thiếu Measurement).",
+      "hint2": "'Không ai biết cách rollback' cho thấy thiếu Sharing (Runbook/tài liệu dùng chung).",
+      "solutionMd": "- **Culture (Văn hóa):** Bỏ thói quen chỉ để 1 người trực đêm chịu trách nhiệm; áp dụng Blameless Postmortem và chia sẻ quyền sở hữu giữa Dev–Ops.\n- **Automation (Tự động hóa):** Tự động hóa bước test và deploy + nút rollback 1-click để không phải deploy thủ công lúc nửa đêm.\n- **Lean (Tinh gọn):** Chia nhỏ bản phát hành (thay vì dồn 3 tuần mới deploy 1 lần) để giảm rủi ro mỗi lần thay đổi.\n- **Measurement (Đo lường):** Bổ sung Monitoring (Prometheus/Grafana) theo dõi latency, 5xx rate và đo MTTD/MTTR.\n- **Sharing (Chia sẻ):** Viết Runbook xử lý sự cố và lưu chung trên Git/Confluence để bất kỳ ai trong team cũng biết cách rollback.",
+      "explanationMd": "CALMS giúp chẩn đoán toàn diện 5 trụ cột thay vì chỉ nhìn vào công cụ. Nếu thiếu Measurement và Sharing, Automation chỉ giúp đẩy lỗi ra production nhanh hơn.",
+      "verifyMd": "Đối chiếu lại 4 nguyên tắc CAMS trong `Devops Online-Class_Minh_buoi02.pdf` và mô hình CALMS.",
+      "pitfallsMd": "Chỉ đề xuất 'mua thêm tool' mà không giải quyết kích thước batch deploy (Lean) hay tài liệu hướng dẫn (Sharing).",
+      "alternativeMd": "Áp dụng thêm chỉ số DORA Metrics để theo dõi tiến bộ hàng tháng.",
+      "extensionMd": "Tự chấm điểm team hiện tại của bạn trên thang 1–5 cho từng chữ cái C-A-L-M-S.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "level": "debug",
+      "title": "Debug quy trình: 'Đã cài Jenkins & Docker nhưng vẫn mất 2 tuần để ra tính năng'",
+      "promptMd": "Ban giám đốc phàn nàn: *'Công ty đã cài Git, Jenkins và Docker nhưng mỗi lần ra tính năng mới vẫn mất 2 tuần, QA vẫn chờ Dev gửi file test và Ops vẫn phải xin phép 3 cấp mới được deploy'*. Hãy tìm 3 nút thắt cổ chai (bottleneck) trong quy trình và đề xuất cách sửa.",
+      "criteria": [
+        "Chỉ đúng 3 nút thắt: quy trình phê duyệt thủ công nhiều cấp, chưa tích hợp kiểm thử tự động vào CI, và vẫn giữ mô hình bàn giao kiểu Silos.",
+        "Đề xuất giải pháp cụ thể cho từng nút thắt."
+      ],
+      "hint1": "Có công cụ tự động (Jenkins/Docker) nhưng các bước nối giữa Dev → QA → Ops vẫn làm bằng tay.",
+      "hint2": "Xem lại mục 'DevOps is NOT tools' trong Slide 5 Buổi 01.",
+      "solutionMd": "1. **Nút thắt 1 — Dùng Jenkins như công cụ chạy tay (Chưa CI/CD thật):** Pipeline chưa tự kích hoạt khi có PR/commit và chưa tự chạy test cho QA.\n   - *Cách sửa:* Cấu hình Webhook tự động build Docker image + chạy unit/integration test ngay khi mở PR.\n2. **Nút thắt 2 — QA vẫn chờ bàn giao thủ công:** QA không có môi trường test tự động.\n   - *Cách sửa:* Jenkins tự deploy image vừa build lên môi trường Staging/QA bằng Docker Compose hoặc K8s để QA test ngay.\n3. **Nút thắt 3 — Quy trình duyệt 3 cấp rườm rà:** Tốn thời gian chờ đợi (Wait Time) theo kiểu Silos.\n   - *Cách sửa:* Thay duyệt thủ công bằng **Automated Quality Gates** (unit test pass + security scan pass + 1 peer review) cho môi trường Staging, giúp tăng tần suất deploy an toàn.",
+      "explanationMd": "Tự động hóa cục bộ một công đoạn nhưng giữ nguyên quy trình chờ đợi thủ công (Lean waste) sẽ không cải thiện được Lead Time tổng thể.",
+      "verifyMd": "Vẽ sơ đồ Value Stream Mapping (thời gian làm thật vs thời gian chờ) trước và sau khi sửa.",
+      "pitfallsMd": "Đổ lỗi cho Jenkins chạy chậm thay vì nhìn vào thời gian chờ đợi giữa các phòng ban.",
+      "alternativeMd": "Áp dụng Feature Flag để tách thời điểm deploy code (Deploy) khỏi thời điểm bật tính năng cho người dùng (Release).",
+      "extensionMd": "Tính thử % hiệu quả quy trình = (Thời gian xử lý thực tế / Tổng Lead Time) × 100%.",
       "isSupplement": true,
       "isVerified": true
     }
@@ -246,42 +319,84 @@
       "type": "single",
       "level": "remember",
       "questionMd": "Theo Slide 3 của `Buoi 01_Lesson 1. DevOps Fundamentals_DevOps_Introduction.pdf`, DevOps là viết tắt của hai từ nào?",
-      "payload": { "options": ["Development + Operations", "Device + Operations", "Developer + Optimizer", "Deployment + Operations"], "correctIndex": 0 },
+      "payload": {
+        "options": [
+          "Development + Operations",
+          "Device + Operations",
+          "Developer + Optimizer",
+          "Deployment + Operations"
+        ],
+        "correctIndex": 0
+      },
       "explanationMd": "DevOps = Dev (Development) + Ops (Operations). Các đáp án khác không đúng định nghĩa."
     },
     {
       "type": "multi",
       "level": "remember",
       "questionMd": "Theo Slide 5 Buổi 01, DevOps KHÔNG PHẢI là những điều nào sau đây? (Chọn tất cả đáp án đúng)",
-      "payload": { "options": ["Tools", "A standard", "A culture of collaboration", "A product", "A job title"], "correctIndices": [0, 1, 3, 4] },
+      "payload": {
+        "options": [
+          "Tools",
+          "A standard",
+          "A culture of collaboration",
+          "A product",
+          "A job title"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          3,
+          4
+        ]
+      },
       "explanationMd": "DevOps là một văn hóa hợp tác (culture of collaboration), KHÔNG phải tools, standard, product hay job title."
     },
     {
       "type": "single",
       "level": "remember",
       "questionMd": "Bài thuyết trình nổi tiếng '10+ Deploy Per Day: Dev and Ops Cooperation at Flickr' diễn ra vào năm nào?",
-      "payload": { "options": ["2007", "2008", "2009", "2010"], "correctIndex": 2 },
+      "payload": {
+        "options": [
+          "2007",
+          "2008",
+          "2009",
+          "2010"
+        ],
+        "correctIndex": 2
+      },
       "explanationMd": "Diễn ra ngày 24/06/2009 tại hội nghị Velocity do John Allspaw và Paul Hammond trình bày."
     },
     {
       "type": "single",
       "level": "remember",
       "questionMd": "Hội nghị DevOpsDays đầu tiên được tổ chức tại thành phố nào?",
-      "payload": { "options": ["Toronto, Canada", "Ghent, Bỉ", "San Francisco, Mỹ", "London, Anh"], "correctIndex": 1 },
+      "payload": {
+        "options": [
+          "Toronto, Canada",
+          "Ghent, Bỉ",
+          "San Francisco, Mỹ",
+          "London, Anh"
+        ],
+        "correctIndex": 1
+      },
       "explanationMd": "Patrick Debois tổ chức DevOpsDays đầu tiên tại Ghent, Bỉ vào 30–31/10/2009. Toronto là nơi diễn ra Agile2008."
     },
     {
       "type": "truefalse",
       "level": "understand",
       "questionMd": "Trong văn hóa DevOps, công cụ (tools) hoàn toàn không quan trọng vì DevOps chỉ là văn hóa con người.",
-      "payload": { "answer": false },
+      "payload": {
+        "answer": false
+      },
       "explanationMd": "Sai. Slide 5 nêu rõ: 'DevOps is NOT tools, **but Tools are essential to success in DevOps**' (công cụ rất thiết yếu để thành công)."
     },
     {
       "type": "truefalse",
       "level": "understand",
       "questionMd": "Phong trào DevOps bắt nguồn từ cộng đồng người làm thực tế (grassroots movement) chứ không phải do một hãng phần mềm ban hành chuẩn.",
-      "payload": { "answer": true },
+      "payload": {
+        "answer": true
+      },
       "explanationMd": "Đúng. Slide 4 ghi rõ: 'DevOps is a grassroots movement, by practitioners, for practitioners'."
     },
     {
@@ -318,7 +433,15 @@
       "type": "single",
       "level": "remember",
       "questionMd": "Chữ viết tắt TTM trong mục tiêu của DevOps (Slide 12 Buổi 01) nghĩa là gì?",
-      "payload": { "options": ["Time-to-Merge", "Time-to-Market", "Total Time Management", "Test-to-Monitor"], "correctIndex": 1 },
+      "payload": {
+        "options": [
+          "Time-to-Merge",
+          "Time-to-Market",
+          "Total Time Management",
+          "Test-to-Monitor"
+        ],
+        "correctIndex": 1
+      },
       "explanationMd": "TTM = Time-to-Market (thời gian đưa sản phẩm/tính năng ra thị trường)."
     },
     {
@@ -326,8 +449,22 @@
       "level": "apply",
       "questionMd": "Sắp xếp đúng thứ tự 6 bước của vòng lặp DevOps trong `01 - Intro to DevOps Handout.pdf` (Slide 5):",
       "payload": {
-        "items": ["Deploy", "Idea", "Test", "Observe", "Implement", "Build"],
-        "correctOrder": ["Idea", "Implement", "Test", "Build", "Deploy", "Observe"]
+        "items": [
+          "Deploy",
+          "Idea",
+          "Test",
+          "Observe",
+          "Implement",
+          "Build"
+        ],
+        "correctOrder": [
+          "Idea",
+          "Implement",
+          "Test",
+          "Build",
+          "Deploy",
+          "Observe"
+        ]
       },
       "explanationMd": "Vòng lặp chuẩn trong handout: Idea → Implement → Test → Build → Deploy → Observe."
     },
@@ -348,7 +485,12 @@
       "type": "fill",
       "level": "remember",
       "questionMd": "Điền từ còn thiếu (1 từ tiếng Anh): Khi bản deploy mới làm lỗi production trong quy trình DevOps, đội ngũ sử dụng cơ chế ________ về phiên bản ổn định trước đó để khôi phục nhanh.",
-      "payload": { "acceptedAnswers": ["rollback", "roll back"] },
+      "payload": {
+        "acceptedAnswers": [
+          "rollback",
+          "roll back"
+        ]
+      },
       "explanationMd": "Slide 19 Buổi 01: 'The team does a rollback by deploying the previous working version, fixing the problem quickly'."
     },
     {
@@ -371,8 +513,17 @@
       "level": "understand",
       "questionMd": "Theo `DevOps roadmap.pdf` (Slide 4), công việc của một DevOps Engineer bao gồm những hoạt động nào? (Chọn tất cả đáp án đúng)",
       "payload": {
-        "options": ["Documentation (wiki, markdown, confluence)", "Monitoring & Troubleshooting", "Deployment & Testing", "Chỉ ngồi cài đặt phần mềm văn phòng cho nhân viên"],
-        "correctIndices": [0, 1, 2]
+        "options": [
+          "Documentation (wiki, markdown, confluence)",
+          "Monitoring & Troubleshooting",
+          "Deployment & Testing",
+          "Chỉ ngồi cài đặt phần mềm văn phòng cho nhân viên"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "DevOps Engineer tham gia Documentation, System analysis, Development, Planning, Testing, Deployment, Monitoring, Maintenance & troubleshooting."
     },
@@ -405,42 +556,185 @@
         "correctIndex": 1
       },
       "explanationMd": "Slide 19–21 nhấn mạnh chính Monitoring tự động kết hợp với quy trình deploy nhanh mới đảm bảo khắc phục sự cố trước khi người dùng nhận ra."
+    },
+    {
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong phép so sánh ở `Devops Online-Class_Minh_buoi02.pdf`, nếu coi DevOps là một `interface` thì khái niệm nào được ví như `class` hiện thực hóa (`implements`) nó?",
+      "payload": {
+        "options": [
+          "SRE (Site Reliability Engineering)",
+          "Waterfall Model",
+          "Manual QA Testing",
+          "VirtualBox Hypervisor"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "SRE hiện thực hóa các nguyên tắc của DevOps bằng tư duy kỹ thuật phần mềm (SLO, Error Budget, giảm toil). Các đáp án còn lại là mô hình quy trình cũ, kiểm thử thủ công hoặc phần mềm ảo hóa."
+    },
+    {
+      "type": "multi",
+      "level": "remember",
+      "questionMd": "Chọn các thành phần thuộc 8 mẫu thực hành cốt lõi (core practices) của DevOps theo tài liệu Buổi 01–02:",
+      "payload": {
+        "options": [
+          "Source Code Management (Git)",
+          "Continuous Integration / Continuous Delivery (CI/CD)",
+          "Infrastructure as Code (IaC)",
+          "Continuous Monitoring",
+          "Viết tài liệu hướng dẫn deploy bằng file Word 50 trang để làm tay"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "explanationMd": "Git, CI/CD, IaC và Continuous Monitoring đều là thực hành cốt lõi. Hướng dẫn Word để làm tay là biểu hiện của Traditional Ops dễ sai sót."
+    },
+    {
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "Nếu doanh nghiệp chỉ gửi đội Ops đi học Jenkins và Docker mà giữ nguyên KPI cũ (Dev chỉ lo code nhanh, Ops chỉ lo giữ uptime bằng cách chặn deploy), họ vẫn chưa thực sự chuyển đổi sang DevOps.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. DevOps bắt đầu từ **Culture** và sự thống nhất mục tiêu chung; giữ nguyên xung đột KPI giữa Dev và Ops sẽ khiến công cụ mới không phát huy tác dụng."
+    },
+    {
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Một công ty muốn giảm **MTTR** (thời gian khôi phục sau sự cố) từ 2 giờ xuống dưới 5 phút. Giải pháp nào mang lại hiệu quả trực tiếp nhất theo mô hình DevOps?",
+      "payload": {
+        "options": [
+          "Thiết lập cảnh báo Monitoring tức thì kết hợp cơ chế Rollback tự động về phiên bản trước",
+          "Cấm toàn bộ lập trình viên merge code vào thứ Sáu và thứ Bảy",
+          "Thuê thêm nhân sự trực điện thoại ghi nhận phản hồi của khách hàng",
+          "Chuyển toàn bộ tài liệu sang file PDF thay vì Markdown"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Monitoring cảnh báo sớm giúp giảm MTTD, và Rollback tự động giúp giảm MTTR. Các phương án còn lại không tự động phát hiện hay khôi phục hệ thống."
     }
   ],
   "flashcards": [
-    { "frontMd": "DevOps là gì?", "backMd": "Văn hóa (Culture) hợp tác giữa Dev và Ops + Tập hợp thực hành (Practices) nhằm rút ngắn chu kỳ phát triển, tăng tần suất phát hành và đảm bảo độ ổn định.", "tags": ["M01", "Culture"] },
-    { "frontMd": "4 điều DevOps KHÔNG PHẢI là?", "backMd": "1. Không phải Tools\n2. Không phải Standard\n3. Không phải Product\n4. Không phải Job title", "tags": ["M01", "Culture"] },
-    { "frontMd": "Cột mốc 24/06/2009 trong lịch sử DevOps?", "backMd": "John Allspaw & Paul Hammond thuyết trình '10+ Deploy Per Day: Dev and Ops Cooperation at Flickr' tại Velocity Conference.", "tags": ["M01", "History"] },
-    { "frontMd": "DevOpsDays đầu tiên diễn ra ở đâu, khi nào?", "backMd": "30–31/10/2009 tại Ghent, Bỉ do Patrick Debois tổ chức (#devops).", "tags": ["M01", "History"] },
-    { "frontMd": "Xung đột KPI trong Traditional Silos là gì?", "backMd": "Dev được đo bằng tốc độ ra tính năng (thay đổi); Ops được đo bằng Uptime (tránh thay đổi).", "tags": ["M01", "Silos"] },
-    { "frontMd": "3 mục tiêu chính của DevOps?", "backMd": "Fast Time-to-Market (TTM), Few production failures, Immediate recovery from failures.", "tags": ["M01", "Goals"] },
-    { "frontMd": "Mối quan hệ giữa Agile, DevOps và SRE?", "backMd": "Agile nối Customer–Dev; DevOps nối Dev–Ops; 'Class SRE implements interface DevOps'.", "tags": ["M01", "SRE"] }
+    {
+      "frontMd": "DevOps là gì?",
+      "backMd": "Văn hóa (Culture) hợp tác giữa Dev và Ops + Tập hợp thực hành (Practices) nhằm rút ngắn chu kỳ phát triển, tăng tần suất phát hành và đảm bảo độ ổn định.",
+      "tags": [
+        "M01",
+        "Culture"
+      ]
+    },
+    {
+      "frontMd": "4 điều DevOps KHÔNG PHẢI là?",
+      "backMd": "1. Không phải Tools\n2. Không phải Standard\n3. Không phải Product\n4. Không phải Job title",
+      "tags": [
+        "M01",
+        "Culture"
+      ]
+    },
+    {
+      "frontMd": "Cột mốc 24/06/2009 trong lịch sử DevOps?",
+      "backMd": "John Allspaw & Paul Hammond thuyết trình '10+ Deploy Per Day: Dev and Ops Cooperation at Flickr' tại Velocity Conference.",
+      "tags": [
+        "M01",
+        "History"
+      ]
+    },
+    {
+      "frontMd": "DevOpsDays đầu tiên diễn ra ở đâu, khi nào?",
+      "backMd": "30–31/10/2009 tại Ghent, Bỉ do Patrick Debois tổ chức (#devops).",
+      "tags": [
+        "M01",
+        "History"
+      ]
+    },
+    {
+      "frontMd": "Xung đột KPI trong Traditional Silos là gì?",
+      "backMd": "Dev được đo bằng tốc độ ra tính năng (thay đổi); Ops được đo bằng Uptime (tránh thay đổi).",
+      "tags": [
+        "M01",
+        "Silos"
+      ]
+    },
+    {
+      "frontMd": "3 mục tiêu chính của DevOps?",
+      "backMd": "Fast Time-to-Market (TTM), Few production failures, Immediate recovery from failures.",
+      "tags": [
+        "M01",
+        "Goals"
+      ]
+    },
+    {
+      "frontMd": "Mối quan hệ giữa Agile, DevOps và SRE?",
+      "backMd": "Agile nối Customer–Dev; DevOps nối Dev–Ops; 'Class SRE implements interface DevOps'.",
+      "tags": [
+        "M01",
+        "SRE"
+      ]
+    }
   ],
   "interviewQuestions": [
     {
       "questionMd": "Theo bạn DevOps là gì? Có phải DevOps chỉ là việc dùng Docker và Jenkins không?",
       "answerMd": "Không. DevOps trước hết là văn hóa hợp tác giữa Dev và Ops nhằm dung hòa tốc độ (Speed) và độ ổn định (Stability). Docker hay Jenkins chỉ là công cụ (tools) hỗ trợ thực hiện các thực hành như CI/CD và Containerization; công cụ rất thiết yếu nhưng không phải bản chất của DevOps.",
       "difficulty": "easy",
-      "tags": ["M01", "Culture"]
+      "tags": [
+        "M01",
+        "Culture"
+      ]
     },
     {
       "questionMd": "Tại sao trong mô hình truyền thống, Dev và Ops thường hay mâu thuẫn với nhau?",
       "answerMd": "Vì hai đội bị tách thành hai 'black box' với KPI đối lập: Dev được đánh giá qua việc đưa tính năng mới (cần thay đổi liên tục), còn Ops được đánh giá qua uptime (mà thay đổi lại dễ gây lỗi). DevOps giải quyết bằng cách chia sẻ mục tiêu chung, tự động hóa pipeline và monitoring.",
       "difficulty": "easy",
-      "tags": ["M01", "Silos"]
+      "tags": [
+        "M01",
+        "Silos"
+      ]
     },
     {
       "questionMd": "Sự khác nhau giữa Agile, DevOps và SRE là gì?",
       "answerMd": "Agile tập trung tối ưu vòng lặp giữa Khách hàng và Developer. DevOps mở rộng vòng lặp đó tới cả Operations để code chạy ổn định trên production. SRE (Site Reliability Engineering) là một cách triển khai cụ thể các nguyên tắc DevOps bằng tư duy kỹ nghệ phần mềm (SLI/SLO, Error Budget, tự động hóa vận hành).",
       "difficulty": "medium",
-      "tags": ["M01", "SRE"]
+      "tags": [
+        "M01",
+        "SRE"
+      ]
     }
   ],
   "resources": [
-    { "title": "Buổi 01: DevOps Introduction", "sourcePath": "Lesson 1. DevOps Fundamentals/Buoi 01_Lesson 1. DevOps Fundamentals_DevOps_Introduction.pdf", "resourceType": "slides", "note": "23 slides gốc" },
-    { "title": "DevOps Roadmap (Slides)", "sourcePath": "Lesson 1. DevOps Fundamentals/DevOps roadmap.pdf", "resourceType": "slides", "note": "20 slides song ngữ" },
-    { "title": "DevOps RoadMap (Diagram)", "sourcePath": "Lesson 1. DevOps Fundamentals/DevOps RoadMap.jpg", "resourceType": "diagram", "note": "Sơ đồ tổng thể" },
-    { "title": "01 - Intro to DevOps Handout", "sourcePath": "NEW handouts + checklists/01 - Intro to DevOps Handout.pdf", "resourceType": "handout", "note": "11 slides" },
-    { "title": "DevOps Online Class Buổi 02", "sourcePath": "Lesson 2. Do Lab Everything/Devops Online-Class_Minh_buoi02.pdf", "resourceType": "slides", "note": "38 slides (Agile, DevOps, SRE)" }
+    {
+      "title": "Buổi 01: DevOps Introduction",
+      "sourcePath": "Lesson 1. DevOps Fundamentals/Buoi 01_Lesson 1. DevOps Fundamentals_DevOps_Introduction.pdf",
+      "resourceType": "slides",
+      "note": "23 slides gốc"
+    },
+    {
+      "title": "DevOps Roadmap (Slides)",
+      "sourcePath": "Lesson 1. DevOps Fundamentals/DevOps roadmap.pdf",
+      "resourceType": "slides",
+      "note": "20 slides song ngữ"
+    },
+    {
+      "title": "DevOps RoadMap (Diagram)",
+      "sourcePath": "Lesson 1. DevOps Fundamentals/DevOps RoadMap.jpg",
+      "resourceType": "diagram",
+      "note": "Sơ đồ tổng thể"
+    },
+    {
+      "title": "01 - Intro to DevOps Handout",
+      "sourcePath": "NEW handouts + checklists/01 - Intro to DevOps Handout.pdf",
+      "resourceType": "handout",
+      "note": "11 slides"
+    },
+    {
+      "title": "DevOps Online Class Buổi 02",
+      "sourcePath": "Lesson 2. Do Lab Everything/Devops Online-Class_Minh_buoi02.pdf",
+      "resourceType": "slides",
+      "note": "38 slides (Agile, DevOps, SRE)"
+    }
   ]
 }

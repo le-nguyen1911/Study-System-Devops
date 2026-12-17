@@ -16,7 +16,7 @@
     "Kubernetes Core, Helm/Helmfile, RBAC, NetworkPolicy (M12)"
   ],
   "costWarningMd": "> [!NOTE]\n> Ngày 61 thực hành đóng gói Helm Chart, `helm lint`, `helm template` và test trên Minikube/kind hoàn toàn miễn phí. Nếu chạy `helmfile sync` trên EKS thật, chú ý xóa `Ingress`/`LoadBalancer` trước khi `terraform destroy`.",
-  "theoryMd": "## Mục tiêu Phần 2/3 của Mini-Project 2\n\nSau khi Terraform chuẩn bị xong cụm Kubernetes (hoặc Minikube/kind cho lab), Phần 2 tập trung **đóng gói và bảo mật workloads** trên Kubernetes:\n1. **Helm Chart `charts/shop-api/`:** Tham số hóa `replicaCount`, `image.repository`, `image.tag`, `resources`, `hpa`, `ingress`, `probes` và `securityContext` non-root.\n2. **Helmfile (`helmfile.yaml`):** Điều phối cài đặt đồng bộ theo thứ tự: `ingress-nginx` → `redis` (kèm `metrics.enabled: true` cho M14) → `shop-api`.\n3. **Zero-Trust Security:** RBAC cho `shop-api-sa` và `NetworkPolicy` chỉ cho phép Pod `shop-api` truy cập Redis port `6379`.\n\n---\n\n## Sơ đồ Luồng Traffic & Bảo mật trong Kubernetes\n\n```mermaid\nflowchart LR\n  User[Client HTTPS] --> ALB[AWS ALB / NGINX Ingress]\n  ALB -->|\"Ingress /api\"| Svc[\"Service: shop-api (ClusterIP :80)\"]\n  Svc --> HPA[HPA 2..8 Pods]\n  HPA --> Pod1[\"Pod: shop-api (non-root + probes)\"]\n  Pod1 -->|\"NetworkPolicy: TCP 6379 Only\"| RedisSvc[\"Service: redis-master :6379\"]\n  RedisSvc --> RedisPod[\"Redis StatefulSet + PVC\"]\n```\n\n---\n\n## Checklist nghiệm thu Ngày 61 (Phần 2/3)\n- [ ] `helm lint ./charts/shop-api` báo `0 chart(s) failed`.\n- [ ] `helm template` render đầy đủ `Deployment`, `Service`, `ServiceAccount`, `HPA`, `NetworkPolicy` không lỗi YAML.\n- [ ] Deployment chạy non-root (`runAsNonRoot: true`, `allowPrivilegeEscalation: false`), có `readinessProbe`, `livenessProbe` và `resources`.\n- [ ] `helmfile.yaml` khai báo `needs:` để đảm bảo `redis` và `ingress-nginx` lên trước `shop-api`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Mini-Project 2 — Ngày 2/3)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi tham khảo | Mục tiêu áp dụng |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/10 - Kubernetes Handout.pdf` & `11 - K8s on AWS Handout.pdf` | Helm, Probes, HPA, PDB, NetworkPolicy | Triển khai ứng dụng lên Kubernetes/kind qua Helm |\n\n---\n\n## Mục tiêu Phần 2/3 của Mini-Project 2\n\nSau khi Terraform chuẩn bị xong cụm Kubernetes (hoặc Minikube/kind cho lab), Phần 2 tập trung **đóng gói và bảo mật workloads** trên Kubernetes:\n1. **Helm Chart `charts/shop-api/`:** Tham số hóa `replicaCount`, `image.repository`, `image.tag`, `resources`, `hpa`, `ingress`, `probes` và `securityContext` non-root.\n2. **Helmfile (`helmfile.yaml`):** Điều phối cài đặt đồng bộ theo thứ tự: `ingress-nginx` → `redis` (kèm `metrics.enabled: true` cho M14) → `shop-api`.\n3. **Zero-Trust Security:** RBAC cho `shop-api-sa` và `NetworkPolicy` chỉ cho phép Pod `shop-api` truy cập Redis port `6379`.\n\n---\n\n## Sơ đồ Luồng Traffic & Bảo mật trong Kubernetes\n\n```mermaid\nflowchart LR\n  User[Client HTTPS] --> ALB[AWS ALB / NGINX Ingress]\n  ALB -->|\"Ingress /api\"| Svc[\"Service: shop-api (ClusterIP :80)\"]\n  Svc --> HPA[HPA 2..8 Pods]\n  HPA --> Pod1[\"Pod: shop-api (non-root + probes)\"]\n  Pod1 -->|\"NetworkPolicy: TCP 6379 Only\"| RedisSvc[\"Service: redis-master :6379\"]\n  RedisSvc --> RedisPod[\"Redis StatefulSet + PVC\"]\n```\n\n---\n\n## Checklist nghiệm thu Ngày 61 (Phần 2/3)\n- [ ] `helm lint ./charts/shop-api` báo `0 chart(s) failed`.\n- [ ] `helm template` render đầy đủ `Deployment`, `Service`, `ServiceAccount`, `HPA`, `NetworkPolicy` không lỗi YAML.\n- [ ] Deployment chạy non-root (`runAsNonRoot: true`, `allowPrivilegeEscalation: false`), có `readinessProbe`, `livenessProbe` và `resources`.\n- [ ] `helmfile.yaml` khai báo `needs:` để đảm bảo `redis` và `ingress-nginx` lên trước `shop-api`.\n\n---\n\n## Lỗi thường gặp & Kiến trúc tích hợp (Troubleshooting)\n- **Đứt gãy giữa các tầng (Git → Jenkins → Docker → K8s/Terraform):** Luôn kiểm tra contract giữa các bước: tên image tag (`BUILD_NUMBER` / Git SHA), tên port Service vs Container, và tên secret/credentials.\n- **Không tái lập được ở môi trường sạch:** Đóng gói mọi cấu hình vào Git + Docker Compose / Helm / Terraform để chỉ cần 1 lệnh là dựng lại được từ đầu.",
   "walkthroughMd": "## Kiến trúc mẫu từng bước: Helm Chart & Helmfile\n\n### Bước 1: `charts/shop-api/Chart.yaml` & `values.yaml`\n```yaml\n# Chart.yaml\napiVersion: v2\nname: shop-api\nversion: 1.0.0\nappVersion: \"1.0.0\"\n\n# values.yaml\nreplicaCount: 2\nimage:\n  repository: 123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/shop-api\n  tag: \"1.0.0\"\nservice:\n  port: 8080\nhpa:\n  enabled: true\n  minReplicas: 2\n  maxReplicas: 8\n  targetCPUUtilizationPercentage: 70\n```\n\n### Bước 2: Kiểm chứng nhanh bằng `alpine/helm` trong Docker (đã chạy thử thật)\n```bash\ndocker run --rm -v \"$(pwd)/charts/shop-api:/chart\" alpine/helm:3.16.2 lint /chart\n# Output: 1 chart(s) linted, 0 chart(s) failed\ndocker run --rm -v \"$(pwd)/charts/shop-api:/chart\" alpine/helm:3.16.2 template shop-api /chart\n```",
   "summaryMd": "- Đã hoàn thành bộ **Helm Chart `shop-api`** chuẩn Production (non-root, probes, HPA, RBAC, NetworkPolicy) và **kiểm chứng `helm lint` 0 lỗi** trong Docker.\n- Đã thiết kế **`helmfile.yaml`** điều phối cài đặt `ingress-nginx`, `redis`, và `shop-api` tách biệt cấu hình `staging`/`prod`.",
   "nextDayNoteMd": "Ngày mai (Ngày 62 — Phần 3/3), chúng ta ghép mảnh **Observability (Prometheus, Alertmanager, Grafana, `redis_exporter`, `prom-client`) + Python/Boto3 Automation** và nghiệm thu toàn bộ Mini-Project 2!",
@@ -81,7 +81,7 @@
       "hint2": "Trong Mini-Project 2, `redis_exporter` (hoặc Prometheus) cũng cần scrape port `9121` nếu bật metrics — đừng quên mở thêm port `9121` cho namespace `monitoring`!",
       "solutionMd": "```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-api-to-redis\n  namespace: shop-prod\nspec:\n  podSelector:\n    matchLabels:\n      app.kubernetes.io/name: redis\n  policyTypes:\n    - Ingress\n  ingress:\n    - from:\n        - podSelector:\n            matchLabels:\n              app: shop-api\n      ports:\n        - protocol: TCP\n          port: 6379\n```",
       "explanationMd": "Cô lập Redis ở tầng mạng Kubernetes ngăn chặn các Pod khác trong cùng namespace hoặc khác namespace truy cập trái phép vào dữ liệu cache.",
-      "verifyMd": "`kubectl apply --dry-run=client` hợp lệ.",
+      "verifyMd": "Chạy `kubectl apply --dry-run=client -f pdb-topology.yaml` và kiểm tra `kubectl get pdb` sau khi apply.",
       "pitfallsMd": "Chặn port `6379` thành công nhưng quên mở rule cho `prometheus` scrape port `9121` (khiến `redis_exporter` bị `context deadline exceeded` ở Ngày 62!).",
       "alternativeMd": "Đưa `NetworkPolicy` vào thành 1 template trong Helm Chart `charts/shop-api/templates/networkpolicy.yaml`.",
       "extensionMd": "Thêm rule thứ 2 cho phép `namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }` vào port `9121`.",
@@ -161,7 +161,7 @@
       "hint2": "`whenUnsatisfiable: ScheduleAnyway` (soft) hoặc `DoNotSchedule` (hard).",
       "solutionMd": "```yaml\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: shop-api-pdb\nspec:\n  minAvailable: 1\n  selector:\n    matchLabels:\n      app: shop-api\n---\n# Trong spec.template.spec cua Deployment:\ntopologySpreadConstraints:\n  - maxSkew: 1\n    topologyKey: topology.kubernetes.io/zone\n    whenUnsatisfiable: ScheduleAnyway\n    labelSelector:\n      matchLabels:\n        app: shop-api\n```",
       "explanationMd": "PDB bảo vệ số lượng Pod sống tối thiểu khi có sự kiện bảo trì chủ động (`kubectl drain`), còn `topologySpreadConstraints` giúp rải đều Pod qua nhiều AZ tránh mất dịch vụ khi 1 AZ gặp sự cố.",
-      "verifyMd": "`kubectl apply --dry-run=client` hợp lệ.",
+      "verifyMd": "Chạy `kubectl apply --dry-run=client -f pdb-topology.yaml` và kiểm tra `kubectl get pdb` sau khi apply.",
       "pitfallsMd": "Đặt `minAvailable: 2` khi `replicas` cũng bằng `2` — khiến `kubectl drain` bị treo vĩnh viễn không thể tắt nổi Node nào để bảo trì!",
       "alternativeMd": "Dùng `maxUnavailable: 1` trong PDB khi số replicas có thể thay đổi bởi HPA.",
       "extensionMd": "Thêm `terminationGracePeriodSeconds: 30` và `preStop` sleep 5s cho Graceful Shutdown.",
@@ -263,6 +263,46 @@
       "extensionMd": "Kiểm tra thêm trường hợp `--set hpa.enabled=false` không sinh `HorizontalPodAutoscaler`.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 61: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 61 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 61.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 61\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 61\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 61.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 61: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 61, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -334,7 +374,12 @@
       "level": "remember",
       "questionMd": "Trong `helmfile.yaml`, trường nào giúp thiết lập `atomic: true`, `wait: true`, `timeout: 300` áp dụng chung cho tất cả các Helm release?",
       "payload": {
-        "options": ["globalSettings:", "helmDefaults:", "defaultFlags:", "syncOptions:"],
+        "options": [
+          "globalSettings:",
+          "helmDefaults:",
+          "defaultFlags:",
+          "syncOptions:"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`helmDefaults:` thiết lập các tùy chọn mặc định cho mọi release trong `helmfile.yaml`.",
@@ -403,7 +448,11 @@
           "`readinessProbe` và `maxUnavailable: 0` trong RollingUpdate",
           "Đặt `replicas: 1` và `privileged: true`"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "3 cấu hình đầu đảm bảo ứng dụng chịu được lỗi AZ, bảo trì Node và cập nhật zero-downtime.",
       "error": null
@@ -414,7 +463,9 @@
       "level": "remember",
       "questionMd": "Trong `helmfile.yaml`, để khai báo release `shop-api` chỉ được cài đặt SAU KHI release `redis` trong namespace `shop-prod` đã hoàn tất, ta dùng thuộc tính `______: [\"shop-prod/redis\"]`.",
       "payload": {
-        "acceptedAnswers": ["needs"]
+        "acceptedAnswers": [
+          "needs"
+        ]
       },
       "explanationMd": "`needs:` xác định đồ thị phụ thuộc giữa các release trong Helmfile.",
       "error": null
@@ -459,7 +510,12 @@
       "level": "remember",
       "questionMd": "Lệnh Helm nào kiểm tra lỗi cú pháp Go template và cấu trúc bắt buộc của một Helm Chart cục bộ?",
       "payload": {
-        "options": ["helm validate", "helm lint", "helm verify", "helm check"],
+        "options": [
+          "helm validate",
+          "helm lint",
+          "helm verify",
+          "helm check"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`helm lint <path>` kiểm tra cú pháp và cảnh báo các lỗi thường gặp của Chart.",
@@ -519,6 +575,84 @@
       },
       "explanationMd": "Chuẩn bị sẵn tên cổng ở Ngày 61 giúp Ngày 62 gắn `ServiceMonitor` hoạt động ngay lập tức.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 61] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 61] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 61] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 61] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 61] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

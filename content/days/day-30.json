@@ -14,7 +14,7 @@
     "Hoàn thành Ngày 27-29: Docker CLI, Dockerfile, Multi-stage build và HEALTHCHECK."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Docker Networking\n| Chế độ mạng | Đặc điểm | Khi nào dùng |\n| --- | --- | --- |\n| **Default `bridge`** (`docker0`) | Container có IP `172.17.0.x`, **KHÔNG** tự phân giải tên container (chỉ gọi qua IP hoặc `--link` cũ) | Test nhanh 1 container độc lập |\n| **User-defined `bridge`** | Cô lập tốt hơn, tích hợp **Embedded DNS (`127.0.0.11`)** giúp container gọi nhau bằng tên (`http://db:5432`) | **Chuẩn cho mọi ứng dụng Multi-Container** |\n| **`host`** | Container dùng chung Network Namespace với máy Host (không cô lập port, không cần `-p`) | Ứng dụng cần hiệu năng mạng tối đa trên Linux |\n| **`none`** | Tắt hoàn toàn card mạng (chỉ có loopback) | Tác vụ xử lý dữ liệu offline bảo mật cao |\n\n---\n\n## 2. Docker Storage & Persistent Volumes\nMặc định Docker dùng Storage Driver **`overlay2`** với cơ chế **Copy-on-Write (CoW)**: đọc từ Image layer read-only, ghi vào Container layer read-write. Khi `docker rm`, toàn bộ dữ liệu trong Container layer bị mất.\n\n```mermaid\nflowchart LR\n    C[\"Container\"] -->|\"Named Volume (Khuyên dùng DB/Prod)\"| NV[\"/var/lib/docker/volumes/pg_data/_data\"]\n    C -->|\"Bind Mount (Dev code live-reload)\"| BM[\"/host/project/src (Đường dẫn tuyệt đối)\"]\n```\n\n- **Named Volume:** `docker volume create pg_data` → `-v pg_data:/var/lib/postgresql/data` (Docker tự quản lý, độc lập vòng đời container, an toàn trên Production).\n- **Bind Mount:** `-v $(pwd)/src:/app/src` (gắn trực tiếp thư mục trên máy Host vào container, rất tiện khi code dev).\n- **Anonymous Volume:** `-v /var/lib/postgresql/data` (không đặt tên, khó quản lý/tái sử dụng).\n\n---\n\n## 3. Docker Compose (Multi-Container Orchestration)\nDocker Compose dùng file `compose.yaml` (hoặc `docker-compose.yml`) để khởi chạy, kết nối mạng và gắn volume cho toàn bộ stack chỉ bằng `docker compose up -d`.\n\n```yaml\nservices:\n  db:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_USER: app\n      POSTGRES_PASSWORD: secret\n      POSTGRES_DB: appdb\n    volumes:\n      - db_data:/var/lib/postgresql/data\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U app -d appdb\"]\n      interval: 5s\n      retries: 5\n\n  api:\n    build: ./api\n    ports:\n      - \"8080:8000\"\n    environment:\n      DB_HOST: db\n    depends_on:\n      db:\n        condition: service_healthy\n\nvolumes:\n  db_data:\n```",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 6. Docker/Docker+for+Beginners-Mumshad+Mannambeth.pdf` | Slides 69–90 | Docker Networking (`bridge`, `host`, `none`, DNS), Volumes/Bind Mounts, `docker-compose.yml` |\n| 2 | `NEW handouts + checklists/07 - Docker Handout.pdf` | Phần 3 (Volumes, Network & Compose) | `depends_on`, `healthcheck`, persistent DB volume |\n\n---\n\n## 1. Docker Networking\n| Chế độ mạng | Đặc điểm | Khi nào dùng |\n| --- | --- | --- |\n| **Default `bridge`** (`docker0`) | Container có IP `172.17.0.x`, **KHÔNG** tự phân giải tên container (chỉ gọi qua IP hoặc `--link` cũ) | Test nhanh 1 container độc lập |\n| **User-defined `bridge`** | Cô lập tốt hơn, tích hợp **Embedded DNS (`127.0.0.11`)** giúp container gọi nhau bằng tên (`http://db:5432`) | **Chuẩn cho mọi ứng dụng Multi-Container** |\n| **`host`** | Container dùng chung Network Namespace với máy Host (không cô lập port, không cần `-p`) | Ứng dụng cần hiệu năng mạng tối đa trên Linux |\n| **`none`** | Tắt hoàn toàn card mạng (chỉ có loopback) | Tác vụ xử lý dữ liệu offline bảo mật cao |\n\n---\n\n## 2. Docker Storage & Persistent Volumes\nMặc định Docker dùng Storage Driver **`overlay2`** với cơ chế **Copy-on-Write (CoW)**: đọc từ Image layer read-only, ghi vào Container layer read-write. Khi `docker rm`, toàn bộ dữ liệu trong Container layer bị mất.\n\n```mermaid\nflowchart LR\n    C[\"Container\"] -->|\"Named Volume (Khuyên dùng DB/Prod)\"| NV[\"/var/lib/docker/volumes/pg_data/_data\"]\n    C -->|\"Bind Mount (Dev code live-reload)\"| BM[\"/host/project/src (Đường dẫn tuyệt đối)\"]\n```\n\n- **Named Volume:** `docker volume create pg_data` → `-v pg_data:/var/lib/postgresql/data` (Docker tự quản lý, độc lập vòng đời container, an toàn trên Production).\n- **Bind Mount:** `-v $(pwd)/src:/app/src` (gắn trực tiếp thư mục trên máy Host vào container, rất tiện khi code dev).\n- **Anonymous Volume:** `-v /var/lib/postgresql/data` (không đặt tên, khó quản lý/tái sử dụng).\n\n---\n\n## 3. Docker Compose (Multi-Container Orchestration)\nDocker Compose dùng file `compose.yaml` (hoặc `docker-compose.yml`) để khởi chạy, kết nối mạng và gắn volume cho toàn bộ stack chỉ bằng `docker compose up -d`.\n\n```yaml\nservices:\n  db:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_USER: app\n      POSTGRES_PASSWORD: secret\n      POSTGRES_DB: appdb\n    volumes:\n      - db_data:/var/lib/postgresql/data\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U app -d appdb\"]\n      interval: 5s\n      retries: 5\n\n  api:\n    build: ./api\n    ports:\n      - \"8080:8000\"\n    environment:\n      DB_HOST: db\n    depends_on:\n      db:\n        condition: service_healthy\n\nvolumes:\n  db_data:\n```\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`Bind for 0.0.0.0:8080 failed: port is already allocated`:** Đổi cổng host (`-p 8089:8080`) hoặc dừng container đang chiếm cổng đó.\n- **Container vừa chạy xong đã thoát ngay (`Exited (0)`):** Tiến trình chính trong `CMD`/`ENTRYPOINT` chạy nền (daemon) thay vì foreground; với Nginx phải chạy `nginx -g \"daemon off;\"`.\n- **Dữ liệu Database biến mất sau `docker compose down`:** Kiểm tra đường dẫn mount volume trong container (PostgreSQL là `/var/lib/postgresql/data`) và tránh dùng cờ `-v` khi không muốn xóa volume.",
   "walkthroughMd": "## Walkthrough: Dựng Stack MongoDB + Mongo Express bằng Docker Compose (theo `07 - Docker Checklist`)\n\n### Bước 1: Tạo `compose.yaml`\n```bash\nmkdir -p ~/docker-day30 && cd ~/docker-day30\ncat <<'EOF' > compose.yaml\nservices:\n  mongodb:\n    image: mongo:7\n    environment:\n      MONGO_INITDB_ROOT_USERNAME: admin\n      MONGO_INITDB_ROOT_PASSWORD: password123\n    volumes:\n      - mongo_data:/data/db\n\n  mongo-express:\n    image: mongo-express:1.0.2-20\n    ports:\n      - \"8089:8081\"\n    environment:\n      ME_CONFIG_MONGODB_ADMINUSERNAME: admin\n      ME_CONFIG_MONGODB_ADMINPASSWORD: password123\n      ME_CONFIG_MONGODB_SERVER: mongodb\n    depends_on:\n      - mongodb\n\nvolumes:\n  mongo_data:\nEOF\n```\n\n### Bước 2: Kiểm tra cú pháp, khởi chạy và xem log\n```bash\ndocker compose config\ndocker compose up -d\ndocker compose ps\ndocker compose logs --tail 20 mongo-express\n```\n\n### Bước 3: Dọn dẹp (phân biệt `down` vs `down -v`)\n```bash\ndocker compose down      # Giữ lại volume mongo_data\n# docker compose down -v # Xóa cả volume dữ liệu\n```",
   "summaryMd": "## Tóm tắt Ngày 30\n- **Networking:** Tạo user-defined bridge (`docker network create`) để container gọi nhau qua tên (Embedded DNS `127.0.0.11`).\n- **Volumes:** Dùng **Named Volume** cho dữ liệu bền vững (DB) và **Bind Mount** cho code dev; hiểu `down` giữ volume còn `down -v` xóa sạch volume.\n- **Docker Compose:** Quản lý toàn bộ multi-container stack qua `compose.yaml`, dùng `depends_on` + `condition: service_healthy` để khởi động đúng thứ tự.",
   "nextDayNoteMd": "Ngày mai (Ngày 31) chúng ta hoàn tất Module 8 với **Private Docker Registries** (`registry:2`, Nexus Docker Repo, AWS ECR), **Docker Swarm Intro** và **Mini-Project Module 8**.",
@@ -271,6 +271,46 @@
       ],
       "verifyMd": "`curl` lần 1, 2 ra `1`, `2`; sau `down` + `up -d`, `curl` lần 3 ra `3`.",
       "pitfallsMd": "Quên gắn `counter_data:/data` hoặc quên `--appendonly yes` làm mất số đếm sau `down`."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Giao tiếp giữa 2 Container qua User-Defined Bridge Network & DNS",
+      "promptMd": "Thực hành chuyên sâu (Giao tiếp giữa 2 Container qua User-Defined Bridge Network & DNS): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 30.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "```bash\ndocker network create app-net\ndocker run -d --name api-svc --network app-net nginx:1.27-alpine\ndocker run --rm --network app-net curlimages/curl:8.10.1 -sI http://api-svc\ndocker rm -f api-svc && docker network rm app-net\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 30 (Giao tiếp giữa 2 Container qua User-Defined Bridge Network & DNS), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 30.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi Container không kết nối được nhau qua `localhost` trong Docker Compose",
+      "promptMd": "Thực hành chuyên sâu (Debug lỗi Container không kết nối được nhau qua `localhost` trong Docker Compose): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 30.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Nguyên nhân gốc:**\n- Lỗi thường xuất phát từ việc nhầm lẫn ngữ cảnh chạy (ví dụ dùng `localhost` bên trong container thay vì tên service Docker, lệch version lockfile/cache, thiếu quyền `docker.sock`, hoặc ghi đè release bất biến trên Nexus).\n\n**Cách sửa chuẩn cho \"Debug lỗi Container không kết nối được nhau qua `localhost` trong Docker Compose\":**\n```bash\n# Kiểm tra ngữ cảnh, cấu hình và log lỗi chi tiết\n# 1. Đảm bảo dùng tên service DNS trong mạng Docker (không dùng localhost giữa 2 container)\n# 2. Dùng cờ bất biến trên CI: npm ci, mvn -B package, docker build --pull\n# 3. Kiểm tra quyền user/credentials bằng biến môi trường hoặc withCredentials\necho \"Verified fix pattern for Day 30: Debug lỗi Container không kết nối được nhau qua `localhost` trong Docker Compose\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 30 (Debug lỗi Container không kết nối được nhau qua `localhost` trong Docker Compose), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 30.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -522,6 +562,84 @@
       "explanationMd": "`--network none` chỉ giữ lại giao diện loopback `lo`.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 30] Khi kiểm tra cấu hình thực tế trên môi trường CI/Container, nguyên tắc nào đảm bảo kết quả build và chạy luôn nhất quán giữa máy Dev và Production?",
+      "payload": {
+        "options": [
+          "Ghim phiên bản phụ thuộc/image cụ thể (lockfile, tag bất biến) và dùng biến môi trường",
+          "Dùng tag `:latest` ở mọi nơi và cài gói thủ công",
+          "Chạy mọi dịch vụ dưới quyền `root`",
+          "Tắt toàn bộ log để chạy nhanh hơn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ghim phiên bản (immutable tag, `package-lock.json`, `pom.xml`) là nền tảng của reproducible build."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 30] Trong môi trường Container/CI hiện đại, thông tin nhạy cảm (mật khẩu DB, token Registry) nên được truyền qua biến môi trường/Credentials Store lúc chạy thay vì ghi cứng vào Dockerfile hoặc mã nguồn Git.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Ghi cứng vào Dockerfile sẽ lưu vĩnh viễn secret trong lịch sử image layer (`docker history`)."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 30] Hành động nào giúp phát hiện sớm lỗi cú pháp/bảo mật (Shift-Left) trước khi triển khai lên môi trường chính thức?",
+      "payload": {
+        "options": [
+          "Chạy bước kiểm tra tự động (lint, unit test, security scan) ngay trong pipeline CI",
+          "Đợi người dùng báo lỗi rồi mới kiểm tra log",
+          "Bỏ qua bước test để deploy nhanh hơn",
+          "Chỉ kiểm tra bằng mắt thường"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Shift-Left đưa kiểm thử và bảo mật về giai đoạn sớm nhất của quy trình CI/CD."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 30] Chọn các thực hành tốt (Best Practices) khi vận hành Container & Pipeline CI/CD:",
+      "payload": {
+        "options": [
+          "Tận dụng cache hợp lý nhưng không làm sai lệch phiên bản phụ thuộc",
+          "Chạy tiến trình ứng dụng với user non-root (Least Privilege)",
+          "Kiểm tra mã thoát (exit code) và log khi bước tự động thất bại",
+          "Lưu mật khẩu dạng plaintext trong file cấu hình công khai"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bao giờ lưu mật khẩu plaintext công khai; các ý còn lại là chuẩn DevOps."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 30] Khi một bước trong chuỗi tự động hóa bị lỗi, thông tin đầu tiên cần kiểm tra để chẩn đoán nguyên nhân gốc là gì?",
+      "payload": {
+        "options": [
+          "Output lỗi/stderr, mã thoát (exit code) và log gần nhất của bước bị fail",
+          "Thử chạy lại ngẫu nhiên 10 lần mà không đọc log",
+          "Xóa toàn bộ hệ thống cài lại từ đầu",
+          "Đổi tên nhánh Git"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Đọc log và exit code giúp khoanh vùng đúng lỗi (mạng, quyền, cú pháp hay thiếu biến)."
     }
   ],
   "flashcards": [

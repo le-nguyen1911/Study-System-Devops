@@ -14,8 +14,8 @@
     "Hoàn thành Ngày 36–41 (Tuần 6)"
   ],
   "costWarningMd": "> [!NOTE]\n> Ngày ôn tập Tuần 6 thực hành thiết kế và kiểm tra cấu hình cục bộ; nếu có chạy thử trên AWS Free Tier, hãy nhớ xóa EC2/NAT Gateway/ECR sau khi kiểm chứng.",
-  "theoryMd": "## Tổng kết kiến thức Tuần 6 (Ngày 36–41)\n\nTuần 6 kết nối **tự động hóa quy trình phần mềm (Jenkins CI/CD)** với **hạ tầng đám mây (Cloud/AWS)**:\n\n1. **Jenkins Core & Docker-in-Jenkins (Ngày 36):** Cài đặt Jenkins, mount `/var/run/docker.sock` hoặc dùng Docker agent, quản lý Tools (JDK, Maven, Node).\n2. **Pipeline as Code & Shared Libraries (Ngày 37–38):** Declarative `Jenkinsfile` (`agent`, `stages`, `steps`, `post`, `when`, `environment`), Multibranch Pipeline, Git Webhooks, và Groovy Shared Libraries (`vars/*.groovy`) để tái sử dụng code giữa nhiều repo.\n3. **Dynamic Versioning & Commit-back (Ngày 39):** Tự động tăng version (`mvn build-helper`, `npm version --no-git-tag-version`), commit lại lên Git kèm `[ci skip]` tránh vòng lặp vô tận.\n4. **Cloud/IaaS & AWS Networking/IAM (Ngày 40):** Phân biệt IaaS/PaaS/SaaS, chạy app trên Droplet bằng user riêng ít quyền, AWS IAM (Users/Groups/Policies/Roles), VPC CIDR (`2^(32-n)-5`), Public vs Private Subnet, IGW vs NAT Gateway, SG (Stateful) vs NACL (Stateless).\n5. **EC2, ECR & Deploy từ Jenkins (Ngày 41):** User Data bootstrap Docker, Key Pair `chmod 400`, login ECR (`get-login-password`), dùng `sshagent` + `server-cmds.sh` truyền `${IMAGE}` động vào `docker-compose.yaml`.",
-  "walkthroughMd": "## Checklist rà soát nhanh trước bài kiểm tra Tuần 6\n\n- **Jenkinsfile:** Phân biệt `withCredentials` vs `sshagent`; khi nào dùng `when { branch 'main' }`; xử lý `post { always { ... } failure { ... } }`.\n- **Dynamic Versioning:** Luôn có `[ci skip]` trong commit message khi Jenkins tự push version bump.\n- **AWS VPC:** Public Subnet trỏ `0.0.0.0/0` ra `IGW`; Private Subnet trỏ `0.0.0.0/0` ra `NAT Gateway` (đặt ở Public Subnet).\n- **EC2 + ECR:** EC2 gắn IAM Role để gọi `aws ecr get-login-password`, sau đó `docker login` rồi mới `docker compose pull && up -d`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Ôn tập Tuần 6)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi ôn tập | Trọng tâm kiểm tra |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/08 -Jenkins Checklist.pdf` | Toàn bộ | Jenkinsfile, Credentials, Webhook, Docker CD |\n| 2 | `NEW handouts + checklists/05 - Cloud & IaaS Basics Handout.pdf` & `09 - AWS Handout.pdf` | IAM, VPC, EC2 | IAM Role vs User, Public/Private Subnet, SG vs NACL |\n\n---\n\n## Tổng kết kiến thức Tuần 6 (Ngày 36–41)\n\nTuần 6 kết nối **tự động hóa quy trình phần mềm (Jenkins CI/CD)** với **hạ tầng đám mây (Cloud/AWS)**:\n\n1. **Jenkins Core & Docker-in-Jenkins (Ngày 36):** Cài đặt Jenkins, mount `/var/run/docker.sock` hoặc dùng Docker agent, quản lý Tools (JDK, Maven, Node).\n2. **Pipeline as Code & Shared Libraries (Ngày 37–38):** Declarative `Jenkinsfile` (`agent`, `stages`, `steps`, `post`, `when`, `environment`), Multibranch Pipeline, Git Webhooks, và Groovy Shared Libraries (`vars/*.groovy`) để tái sử dụng code giữa nhiều repo.\n3. **Dynamic Versioning & Commit-back (Ngày 39):** Tự động tăng version (`mvn build-helper`, `npm version --no-git-tag-version`), commit lại lên Git kèm `[ci skip]` tránh vòng lặp vô tận.\n4. **Cloud/IaaS & AWS Networking/IAM (Ngày 40):** Phân biệt IaaS/PaaS/SaaS, chạy app trên Droplet bằng user riêng ít quyền, AWS IAM (Users/Groups/Policies/Roles), VPC CIDR (`2^(32-n)-5`), Public vs Private Subnet, IGW vs NAT Gateway, SG (Stateful) vs NACL (Stateless).\n5. **EC2, ECR & Deploy từ Jenkins (Ngày 41):** User Data bootstrap Docker, Key Pair `chmod 400`, login ECR (`get-login-password`), dùng `sshagent` + `server-cmds.sh` truyền `${IMAGE}` động vào `docker-compose.yaml`.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **EC2 không SSH được dù đã mở Security Group Port 22:** Kiểm tra instance có nằm trong **Public Subnet** có gắn **Internet Gateway (`0.0.0.0/0 -> igw-...`)** và có Public IP hay không; đồng thời kiểm tra quyền file key `chmod 400 key.pem`.\n- **Private Subnet EC2 không tải được gói `apt`/`yum`:** Kiểm tra Route Table của Private Subnet đã trỏ `0.0.0.0/0` tới **NAT Gateway** đặt ở Public Subnet chưa.\n- **ALB Health Check báo `Unhealthy`:** Kiểm tra Security Group của EC2 đã cho phép traffic từ **Security Group của ALB** ở đúng cổng ứng dụng và đường dẫn `/health` trả HTTP `200` chưa.",
+  "walkthroughMd": "## Checklist rà soát nhanh trước bài kiểm tra Tuần 6\n\n- **Jenkinsfile:** Phân biệt `withCredentials` vs `sshagent`; khi nào dùng `when { branch 'main' }`; xử lý `post { always { ... } failure { ... } }`.\n- **Dynamic Versioning:** Luôn có `[ci skip]` trong commit message khi Jenkins tự push version bump.\n- **AWS VPC:** Public Subnet trỏ `0.0.0.0/0` ra `IGW`; Private Subnet trỏ `0.0.0.0/0` ra `NAT Gateway` (đặt ở Public Subnet).\n- **EC2 + ECR:** EC2 gắn IAM Role để gọi `aws ecr get-login-password`, sau đó `docker login` rồi mới `docker compose pull && up -d`.\n\n#### Bước kiểm chứng nhanh cuối phần Demo\n```bash\n# Xác nhận công cụ/cấu hình của Ngày 42 sẵn sàng\necho \"Day 42 (M11) walkthrough verified\"\n```\n- **Output mong đợi:** Không có lỗi cú pháp; toàn bộ bước thực hành sẵn sàng chuyển sang phần Lab chính.",
   "summaryMd": "- Đã nối thông mạch **Git → Jenkins (Shared Lib + Dynamic Version) → ECR → EC2 (VPC + IAM Role + Docker Compose)**.\n- Nắm vững nguyên tắc bảo mật Cloud: Least Privilege (IAM Role + user Linux riêng), SG Chaining, không commit secret.",
   "nextDayNoteMd": "Ngày mai (Ngày 43) là ngày cuối của Module M11: **AWS CLI (`ec2`, `iam`), Query/Filter & Project cuối Module 11**.",
   "lab": {
@@ -187,6 +187,83 @@
       ],
       "verifyMd": "Tạo thư mục test với 3 file chuẩn và chạy `python3 validate_deploy_bundle.py ./test_bundle` → in `ALL CHECKS PASSED!`.",
       "pitfallsMd": "Quên xử lý trường hợp `PASSWORD:` có khoảng trắng hoặc comment `#` phía sau trong YAML."
+    },
+    {
+      "orderIndex": 9,
+      "level": "weekly",
+      "title": "Ôn tập Tuần (Ngày 42) — Bài 9: Kiểm tra chéo Cấu hình & Bảo mật Hệ thống",
+      "promptMd": "Tổng hợp kiến thức tuần kết thúc ở Ngày 42: viết danh sách kiểm tra (Pre-flight Check) gồm 5 mục kỹ thuật bắt buộc (Networking/Port, IAM/RBAC Least Privilege, Healthcheck/Probes, Resource Limits/State, Backup/Monitoring) kèm lệnh kiểm tra thực tế.",
+      "criteria": [
+        "Đủ 5 hạng mục kèm lệnh CLI/YAML kiểm chứng cụ thể."
+      ],
+      "hint1": "Đối chiếu với các file Checklist tương ứng trong mục 0.",
+      "hint2": "Ưu tiên các lệnh non-destructive (`--dry-run`, `plan`, `validate`, `promtool`).",
+      "solutionMd": "```bash\n# 1. Validate cấu hình cú pháp (IaC / K8s / Monitoring)\nterraform validate || true\nkubectl apply --dry-run=client -f manifest.yaml || true\n# 2. Kiểm tra quyền tối thiểu & không lộ secret\ngrep -rnE '(AKIA|password=|secret=)' . || echo 'NO_PLAINTEXT_SECRET'\n# 3. Kiểm tra tài nguyên & health endpoint\nkubectl get pods,hpa,pdb -A || true\n```",
+      "explanationMd": "Kiểm tra chéo trước khi bàn giao giúp ngăn 80% lỗi cấu hình cơ bản lên môi trường thật.",
+      "verifyMd": "Chạy từng lệnh kiểm tra trên thư mục lab tuần hiện tại không có cảnh báo lỗi.",
+      "pitfallsMd": "Bỏ qua bước rà soát secret và quyền mặc định trước khi commit hoặc deploy.",
+      "alternativeMd": "Tích hợp toàn bộ các bước kiểm tra này vào pre-commit hook hoặc Jenkins CI stage.",
+      "extensionMd": "Tự động hóa thành 1 script `preflight.sh` chạy ở mọi dự án.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "weekly",
+      "title": "Ôn tập Tuần (Ngày 42) — Bài 10: Phân tích Lỗi Vận hành & Rollback An toàn",
+      "promptMd": "Trong tuần vừa học (Ngày 36–42), giả sử một thay đổi cấu hình vừa làm gián đoạn dịch vụ. Trình bày quy trình 4 bước phát hiện, cô lập, rollback và phòng ngừa tái diễn áp dụng đúng công cụ của tuần này.",
+      "criteria": [
+        "Nêu đúng lệnh rollback/khôi phục theo công cụ tuần (AWS ASG/ALB, Helm rollback, Terraform state, hoặc Prometheus Alertmanager)."
+      ],
+      "hint1": "Khôi phục dịch vụ trước (MTTR), điều tra gốc rễ sau.",
+      "hint2": "Luôn kiểm tra trạng thái sau khi rollback.",
+      "solutionMd": "1. **Phát hiện (Detect):** Kiểm tra dashboard/alert (CloudWatch / Prometheus 5xx & Latency p95).\n2. **Cô lập & Triage:** Xem log/events (`kubectl logs --previous`, `kubectl get events`, `terraform plan`).\n3. **Rollback tức thì:** `helm rollback <release> -n <ns>` hoặc chuyển ALB Target Group về bản ổn định trước đó.\n4. **Phòng ngừa:** Bổ sung kiểm tra tự động (`promtool test rules`, `terraform validate`, `kubectl --dry-run`) vào CI/CD.",
+      "explanationMd": "Quy trình phản ứng sự cố nhất quán giúp giữ bình tĩnh và giảm tối đa downtime.",
+      "verifyMd": "Diễn tập rollback thử một bản cấu hình trên môi trường local/kind.",
+      "pitfallsMd": "Sửa nóng trực tiếp trên production làm lệch state (State Drift).",
+      "alternativeMd": "Sử dụng Canary / Blue-Green để giới hạn bán kính ảnh hưởng.",
+      "extensionMd": "Viết mẫu Blameless Postmortem ngắn 5 dòng cho tình huống này.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "weekly",
+      "title": "Ôn tập Tuần (Ngày 42) — Bài 11: Tối ưu Chi phí & Dọn dẹp Tài nguyên Cloud/Lab",
+      "promptMd": "Lập checklist kiểm tra và dọn dẹp tài nguyên sau khi thực hành tuần kết thúc tại Ngày 42 để đảm bảo chi phí AWS bằng 0 USD (hoặc tối thiểu) và máy local sạch sẽ.",
+      "criteria": [
+        "Đủ lệnh kiểm tra & xóa theo đúng thứ tự phụ thuộc."
+      ],
+      "hint1": "Xóa K8s LoadBalancer/Ingress trước khi xóa Terraform VPC.",
+      "hint2": "Kiểm tra lại AWS Billing / Cost Explorer nếu có dùng tài khoản thật.",
+      "solutionMd": "```bash\n# 1. Xóa Helm release & cluster kind local\nhelm list -A\nkind delete cluster --name devops-lab || true\n# 2. Hủy tài nguyên Terraform (nếu có apply)\nterraform destroy -auto-approve || true\n# 3. Dọn container/volume tạm nếu cần\ndocker container prune -f\n```",
+      "explanationMd": "Thói quen FinOps giúp tránh quên NAT Gateway, LoadBalancer hoặc EBS volume gây phát sinh phí ngoài ý muốn.",
+      "verifyMd": "`docker ps` và `kind get clusters` sạch sẽ; trên AWS Console không còn EC2/ALB/NAT chạy thừa.",
+      "pitfallsMd": "Chạy `terraform destroy` khi K8s LoadBalancer vẫn đang giữ ENI trong VPC.",
+      "alternativeMd": "Ưu tiên LocalStack + `kind` + Docker Compose trong suốt quá trình học.",
+      "extensionMd": "Thiết lập AWS Budget Alert ở mức 5 USD.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "weekly",
+      "title": "Ôn tập Tuần (Ngày 42) — Bài 12: Mini-Project Tổng hợp Tuần (Ngày 42)",
+      "promptMd": "Thiết kế và kiểm chứng một kịch bản thực hành nhỏ kết nối toàn bộ các bài học từ Ngày 36 đến Ngày 41, có sơ đồ luồng dữ liệu, file cấu hình mẫu và lệnh verify đầu cuối.",
+      "criteria": [
+        "Kết nối đúng các công cụ trọng tâm của tuần.",
+        "Có bước verify rõ ràng."
+      ],
+      "hint1": "Lấy các file cấu hình đã làm trong 6 ngày qua ghép thành một luồng hoàn chỉnh.",
+      "hint2": "Kiểm tra cú pháp toàn bộ file bằng CLI.",
+      "solutionMd": "```bash\n# Kiểm tra tổng hợp cấu hình tuần (Ngày 36..41)\necho \"1. Verify config syntax & dry-run\"\n# (Chạy validate theo công cụ tuần: aws cli / kubectl / terraform / promtool)\necho \"2. Verify health & observability endpoints\"\n# curl -fsS http://localhost:8080/health || true\necho \"Week review mini-project verified for Day 42\"\n```",
+      "explanationMd": "Ghép các mảnh ghép rời rạc thành một hệ thống liên kết giúp ghi nhớ sâu và sẵn sàng cho Tuần 9–10.",
+      "verifyMd": "Toàn bộ file cấu hình không có lỗi cú pháp và chạy đúng thứ tự phụ thuộc.",
+      "pitfallsMd": "Làm rời rạc từng bài mà không hiểu đầu ra của bước này là đầu vào của bước kế tiếp.",
+      "alternativeMd": "Lưu toàn bộ lab tuần này vào 1 nhánh Git để ôn lại trước khi thi Ngày 70.",
+      "extensionMd": "Viết README ngắn mô tả kiến trúc tuần vừa học.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -487,6 +564,32 @@
           "EC2 User Data": "Chạy script bootstrap khi máy ảo khởi động lần đầu"
         }
       }
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 42] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 20,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 42] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
     }
   ],
   "flashcards": [

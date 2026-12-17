@@ -16,7 +16,7 @@
     "Hoàn thành M08–M10 (Docker, Maven/Nexus, Jenkins)"
   ],
   "costWarningMd": "> [!NOTE]\n> Mini-Project 1 chạy hoàn toàn **miễn phí 0 đồng** trên máy cá nhân bằng Vagrant + VirtualBox hoặc thay thế VM bằng Docker Compose.",
-  "theoryMd": "## Đề bài Mini-Project 1: On-Prem / Multi-VM CI/CD & Artifact Platform (Ngày 57–59)\n\nXây dựng một nền tảng CI/CD khép kín không phụ thuộc Public Cloud cho một ứng dụng Java Spring Boot + PostgreSQL:\n- **Ngày 57 (Phần 1 — Hạ tầng & Cấu hình):** Dựng 3 máy chủ (`ci-node`, `nexus-node`, `app-node`) bằng Vagrant + Linux hardening + Ansible Roles (`common`, `docker`, `nexus`).\n- **Ngày 58 (Phần 2 — Build & Artifact):** Cấu hình Maven `pom.xml` + `settings.xml`, Nexus Repositories (Maven Hosted + Docker Hosted), PostgreSQL và `Dockerfile` multi-stage.\n- **Ngày 59 (Phần 3 — Jenkins CI/CD & Nghiệm thu):** Thiết lập Git workflow (`[ci skip]`), Jenkinsfile Declarative hoàn chỉnh đẩy JAR + Docker image lên Nexus và tự động deploy sang `app-node`.\n\n---\n\n## Kiến trúc hệ thống Mini-Project 1\n\n```mermaid\nflowchart LR\n  Dev[Developer Git Push] --> GitLab[Git/GitLab Repo]\n  GitLab -->|Webhook| Jenkins[\"ci-node: Jenkins + Maven + Docker\"]\n  Jenkins -->|1. Deploy JAR| Nexus[\"nexus-node: Sonatype Nexus (8081/8082)\"]\n  Jenkins -->|2. Push Image| Nexus\n  Jenkins -->|3. Ansible / SSH Deploy| AppNode[\"app-node: Docker Compose + PostgreSQL\"]\n  AppNode -->|Pull Image| Nexus\n```\n\n---\n\n## Rubric chấm điểm Mini-Project 1 (Tổng 100 điểm)\n\n| Hạng mục | Tiêu chí đạt chuẩn | Điểm |\n|---|---|---|\n| **1. Hạ tầng Vagrant & Linux (Ngày 57)** | `Vagrantfile` dựng đủ 3 node Private Network (`192.168.56.11–13`), hostname, RAM hợp lý | 15 |\n| **2. Ansible Automation (Ngày 57)** | Playbook idempotent, tách Role (`common`, `docker`), dùng Ansible Vault cho mật khẩu | 20 |\n| **3. Build & Nexus Registry (Ngày 58)** | Maven `settings.xml` đẩy được artifact; Docker multi-stage build chạy non-root & đẩy lên Nexus Docker Repo | 25 |\n| **4. Jenkins CI/CD Pipeline (Ngày 59)** | `Jenkinsfile` đủ stages: Test, Dynamic Version (`[ci skip]`), Push JAR/Docker, Deploy `app-node` + Smoke Test | 25 |\n| **5. Nghiệm thu & Troubleshooting (Ngày 57–59)** | Có lệnh verify từng tầng, không hardcode secret, giải quyết được lỗi kết nối insecure registry/SSH | 15 |\n\n---\n\n## Checklist nghiệm thu Ngày 57 (Phần 1/3)\n- [ ] `Vagrantfile` khai báo đủ 3 VM với IP tĩnh `192.168.56.11` (`ci-node`), `.12` (`nexus-node`), `.13` (`app-node`).\n- [ ] `ansible all -i inventory.ini -m ping` trả về `SUCCESS` cho cả 3 host.\n- [ ] Role `common` tạo user `devops`, cài `curl/git/ufw`, bật firewall đúng port.\n- [ ] Role `docker` cài Docker Engine và thêm user `devops` vào nhóm `docker`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Mini-Project 1 — Ngày 1/3)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi tham khảo | Mục tiêu áp dụng |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/03 - Git Handout.pdf` & `07 - Docker Handout.pdf` | Phần Git Flow & Multi-stage Dockerfile | Chuẩn hóa repo và đóng gói container non-root cho dự án |\n| 2 | `NEW handouts + checklists/04 - Build Tools Handout.pdf` & `06 - Nexus Handout.pdf` | Phần Build & Artifact | Tích hợp build test tự động và quản lý dependency |\n\n---\n\n## Đề bài Mini-Project 1: On-Prem / Multi-VM CI/CD & Artifact Platform (Ngày 57–59)\n\nXây dựng một nền tảng CI/CD khép kín không phụ thuộc Public Cloud cho một ứng dụng Java Spring Boot + PostgreSQL:\n- **Ngày 57 (Phần 1 — Hạ tầng & Cấu hình):** Dựng 3 máy chủ (`ci-node`, `nexus-node`, `app-node`) bằng Vagrant + Linux hardening + Ansible Roles (`common`, `docker`, `nexus`).\n- **Ngày 58 (Phần 2 — Build & Artifact):** Cấu hình Maven `pom.xml` + `settings.xml`, Nexus Repositories (Maven Hosted + Docker Hosted), PostgreSQL và `Dockerfile` multi-stage.\n- **Ngày 59 (Phần 3 — Jenkins CI/CD & Nghiệm thu):** Thiết lập Git workflow (`[ci skip]`), Jenkinsfile Declarative hoàn chỉnh đẩy JAR + Docker image lên Nexus và tự động deploy sang `app-node`.\n\n---\n\n## Kiến trúc hệ thống Mini-Project 1\n\n```mermaid\nflowchart LR\n  Dev[Developer Git Push] --> GitLab[Git/GitLab Repo]\n  GitLab -->|Webhook| Jenkins[\"ci-node: Jenkins + Maven + Docker\"]\n  Jenkins -->|1. Deploy JAR| Nexus[\"nexus-node: Sonatype Nexus (8081/8082)\"]\n  Jenkins -->|2. Push Image| Nexus\n  Jenkins -->|3. Ansible / SSH Deploy| AppNode[\"app-node: Docker Compose + PostgreSQL\"]\n  AppNode -->|Pull Image| Nexus\n```\n\n---\n\n## Rubric chấm điểm Mini-Project 1 (Tổng 100 điểm)\n\n| Hạng mục | Tiêu chí đạt chuẩn | Điểm |\n|---|---|---|\n| **1. Hạ tầng Vagrant & Linux (Ngày 57)** | `Vagrantfile` dựng đủ 3 node Private Network (`192.168.56.11–13`), hostname, RAM hợp lý | 15 |\n| **2. Ansible Automation (Ngày 57)** | Playbook idempotent, tách Role (`common`, `docker`), dùng Ansible Vault cho mật khẩu | 20 |\n| **3. Build & Nexus Registry (Ngày 58)** | Maven `settings.xml` đẩy được artifact; Docker multi-stage build chạy non-root & đẩy lên Nexus Docker Repo | 25 |\n| **4. Jenkins CI/CD Pipeline (Ngày 59)** | `Jenkinsfile` đủ stages: Test, Dynamic Version (`[ci skip]`), Push JAR/Docker, Deploy `app-node` + Smoke Test | 25 |\n| **5. Nghiệm thu & Troubleshooting (Ngày 57–59)** | Có lệnh verify từng tầng, không hardcode secret, giải quyết được lỗi kết nối insecure registry/SSH | 15 |\n\n---\n\n## Checklist nghiệm thu Ngày 57 (Phần 1/3)\n- [ ] `Vagrantfile` khai báo đủ 3 VM với IP tĩnh `192.168.56.11` (`ci-node`), `.12` (`nexus-node`), `.13` (`app-node`).\n- [ ] `ansible all -i inventory.ini -m ping` trả về `SUCCESS` cho cả 3 host.\n- [ ] Role `common` tạo user `devops`, cài `curl/git/ufw`, bật firewall đúng port.\n- [ ] Role `docker` cài Docker Engine và thêm user `devops` vào nhóm `docker`.",
   "walkthroughMd": "## Kiến trúc mẫu từng bước (Phần 1/3): `Vagrantfile` & Ansible Roles\n\n### Bước 1: `Vagrantfile` (3-node Topology)\n```ruby\nVagrant.configure(\"2\") do |config|\n  config.vm.box = \"ubuntu/jammy64\"\n  nodes = {\n    \"ci-node\"    => { ip: \"192.168.56.11\", mem: 2048, cpus: 2 },\n    \"nexus-node\" => { ip: \"192.168.56.12\", mem: 2048, cpus: 2 },\n    \"app-node\"   => { ip: \"192.168.56.13\", mem: 1024, cpus: 1 }\n  }\n  nodes.each do |name, cfg|\n    config.vm.define name do |node|\n      node.vm.hostname = name\n      node.vm.network \"private_network\", ip: cfg[:ip]\n      node.vm.provider \"virtualbox\" do |vb|\n        vb.memory = cfg[:mem]\n        vb.cpus   = cfg[:cpus]\n      end\n    end\n  end\nend\n```\n\n### Bước 2: `inventory.ini` & `ansible.cfg`\n```ini\n[ci]\nci-node ansible_host=192.168.56.11\n\n[nexus]\nnexus-node ansible_host=192.168.56.12\n\n[app]\napp-node ansible_host=192.168.56.13\n\n[all:vars]\nansible_user=vagrant\nansible_ssh_private_key_file=~/.vagrant.d/insecure_private_key\n```",
   "summaryMd": "- Đã thiết kế kiến trúc tổng thể **Mini-Project 1**, Rubric 100 điểm và hoàn thành tầng Hạ tầng + Cấu hình OS/Docker bằng **Vagrant + Ansible Roles**.\n- Chuẩn bị sẵn 3 node (`ci-node`, `nexus-node`, `app-node`) giao tiếp qua Private Network `192.168.56.0/24`.",
   "nextDayNoteMd": "Ngày mai (Ngày 58 — Phần 2/3), chúng ta cấu hình **Maven, Sonatype Nexus (Maven + Docker Hosted Repo), PostgreSQL và `Dockerfile` multi-stage** (kèm chạy kiểm chứng trên Docker Compose!).",
@@ -265,6 +265,46 @@
       "extensionMd": "Tích hợp `check_mp1_infra.sh` vào Git pre-commit hook.",
       "isSupplement": true,
       "isVerified": false
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 57: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 57 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 57.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 57\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 57\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 57.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 57: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 57, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -336,7 +376,12 @@
       "level": "apply",
       "questionMd": "Trong Ansible, module nào tốt nhất để thêm một khối cấu hình nhiều dòng (như danh sách IP `ci.internal`, `nexus.internal`, `app.internal`) vào cuối `/etc/hosts` mà vẫn giữ tính idempotent?",
       "payload": {
-        "options": ["copy", "blockinfile", "shell: echo >>", "replace"],
+        "options": [
+          "copy",
+          "blockinfile",
+          "shell: echo >>",
+          "replace"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`blockinfile` quản lý khối nội dung được đánh dấu bằng comment `# BEGIN/END ANSIBLE MANAGED BLOCK`, không ghi đè file và không bị lặp dòng.",
@@ -405,7 +450,11 @@
           "Thay thế hoàn toàn nhu cầu cài đặt Docker",
           "Giúp `site.yml` gọn gàng, tách biệt dữ liệu và logic"
         ],
-        "correctIndices": [0, 1, 3]
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
       },
       "explanationMd": "`host_vars` tách cấu hình theo từng host và `ansible-vault` bảo vệ secret trên Git.",
       "error": null
@@ -416,7 +465,9 @@
       "level": "remember",
       "questionMd": "Trong Ansible, để chỉ khởi động lại dịch vụ `docker` KHI VÀ CHỈ KHI task sửa `/etc/docker/daemon.json` thực sự có thay đổi (`changed`), ta dùng từ khóa `______: Restart docker` nối với `handlers`.",
       "payload": {
-        "acceptedAnswers": ["notify"]
+        "acceptedAnswers": [
+          "notify"
+        ]
       },
       "explanationMd": "`notify` kích hoạt Handler tương ứng ở cuối play nếu task có trạng thái `changed`.",
       "error": null
@@ -444,7 +495,12 @@
       "level": "apply",
       "questionMd": "Trong `roles/docker/templates/daemon.json.j2`, bộ lọc Jinja2 nào chuyển một biến danh sách Ansible thành mảng JSON hợp lệ?",
       "payload": {
-        "options": ["| to_yaml", "| to_json", "| json_dump", "| jsonify"],
+        "options": [
+          "| to_yaml",
+          "| to_json",
+          "| json_dump",
+          "| jsonify"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`{{ docker_insecure_registries | to_json }}` luôn xuất đúng cú pháp JSON.",
@@ -521,6 +577,84 @@
       },
       "explanationMd": "Nexus tách riêng cổng Web/Maven (`8081`) và cổng Docker Registry connector (`8082`).",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 57] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 57] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 57] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 57] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 57] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

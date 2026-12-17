@@ -15,7 +15,7 @@
     "Hoàn thành Ngày 3-9: CLI navigation, pipes/grep/awk/sed, permissions, package manager, systemd, cron và networking."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Environment Variables & Shell Startup Files\n- **Biến cục bộ (Shell variable):** `APP_ENV=prod` chỉ tồn tại trong shell hiện tại.\n- **Biến môi trường (Environment variable):** `export APP_ENV=prod` được truyền xuống cho các tiến trình con (`env`, `printenv`).\n- **Biến `$PATH`:** danh sách thư mục phân cách bởi `:` mà shell tìm kiếm file thực thi khi bạn gõ lệnh.\n- **File khởi tạo Shell:**\n  - `/etc/profile` & `/etc/environment`: áp dụng **toàn hệ thống** (system-wide).\n  - `~/.bashrc`: chạy cho interactive non-login shell (mở terminal mới).\n  - `~/.bash_profile` / `~/.profile`: chạy khi login shell (như SSH vào máy).\n  - Sau khi sửa `~/.bashrc`, chạy `source ~/.bashrc` (hoặc `. ~/.bashrc`) để áp dụng ngay.\n\n---\n\n## 2. Bash Shell Scripting (Tự động hóa tác vụ)\n### Cấu trúc chuẩn của một Bash Script an toàn\n```bash\n#!/bin/bash\nset -euo pipefail\n```\n- `#!/bin/bash` (**Shebang**): chỉ định trình thông dịch.\n- `set -e`: dừng ngay script nếu một lệnh trả về exit code khác `0`.\n- `set -u`: báo lỗi nếu dùng biến chưa được khai báo.\n- `set -o pipefail`: coi cả pipeline (`cmd1 | cmd2`) là lỗi nếu bất kỳ lệnh nào trong pipe thất bại.\n\n### Biến đặc biệt & Tham số dòng lệnh\n| Ký hiệu | Ý nghĩa |\n| --- | --- |\n| `$0` | Tên script đang chạy |\n| `$1, $2, ...` | Tham số thứ 1, thứ 2 truyền vào script |\n| `$#` | Tổng số lượng tham số truyền vào |\n| `$@` | Tất cả tham số (nên luôn bọc trong `\"$@\"` để giữ nguyên khoảng trắng) |\n| `$?` | Exit code của lệnh vừa chạy trước đó (`0` = thành công, `1..255` = lỗi) |\n| `$$` | PID của chính script đang chạy |\n\n### Điều kiện (`if`) & Phép kiểm tra (`[[ ... ]]`)\n```bash\nif [[ -d \"/var/www/html\" && -w \"/var/www/html\" ]]; then\n  echo \"Thư mục tồn tại và có quyền ghi\"\nelif [[ $EUID -ne 0 ]]; then\n  echo \"Vui lòng chạy với sudo\" >&2\n  exit 1\nelse\n  echo \"Cần tạo thư mục trước\"\nfi\n```\n- Kiểm tra file/thư mục: `-f` (file thường), `-d` (thư mục), `-e` (tồn tại), `-x` (có quyền thực thi), `-s` (file không rỗng).\n- So sánh chuỗi: `==`, `!=`, `-z \"$VAR\"` (chuỗi rỗng), `-n \"$VAR\"` (chuỗi khác rỗng).\n- So sánh số nguyên: `-eq` (`==`), `-ne` (`!=`), `-gt` (`>`), `-lt` (`<`), `-ge` (`>=`), `-le` (`<=`).\n\n### Vòng lặp, Function & `trap`\n```bash\nbackup_dir() {\n  local src=\"$1\"\n  echo \"Đang xử lý $src\"\n}\n\nfor svc in nginx ssh cron; do\n  systemctl is-active --quiet \"$svc\" && echo \"$svc: UP\" || echo \"$svc: DOWN\"\ndone\n\n# Dọn file tạm dù script thoát bình thường hay lỗi\nTMP_FILE=$(mktemp)\ntrap 'rm -f \"$TMP_FILE\"' EXIT\n```\n\n---\n\n## 3. Bảo mật SSH (SSH Hardening)\nGiao thức SSH (cổng mặc định `22`) là cửa ngõ quản trị mọi Linux server.\n\n```mermaid\nflowchart LR\n    A[\"Client: ssh-keygen -t ed25519\"] --> B[\"id_ed25519 (Private Key - giữ bí mật 600)\"]\n    A --> C[\"id_ed25519.pub (Public Key)\"]\n    C -->|\"ssh-copy-id user@server\"| D[\"Server: ~/.ssh/authorized_keys (600)\"]\n    B -->|\"Xác thực bất đối xứng\"| D\n```\n\n### Quy trình Hardening `/etc/ssh/sshd_config`\n1. Tạo cặp khóa trên máy client: `ssh-keygen -t ed25519 -C \"devops@work\"`.\n2. Copy public key lên server: `ssh-copy-id -i ~/.ssh/id_ed25519.pub ubuntu@<server-ip>`.\n3. Kiểm tra đăng nhập không cần mật khẩu thành công trước khi khóa password!\n4. Chỉnh sửa `/etc/ssh/sshd_config`:\n   - `PermitRootLogin no`: cấm đăng nhập trực tiếp bằng `root`.\n   - `PasswordAuthentication no`: bắt buộc dùng SSH Key, vô hiệu hóa brute-force mật khẩu.\n   - `PubkeyAuthentication yes`.\n5. Kiểm tra cú pháp **trước khi reload** để tránh rớt SSH: `sudo sshd -t && sudo systemctl reload sshd` (hoặc `ssh` trên Ubuntu).",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 5. Ansible/Linux-Basics-Course-Study-Guide-1-1.pdf` | Chương 2 (Shell, Variables) & Chương 5 (SSH Security) | Biến môi trường (`export`, `~/.bashrc`), SSH Keygen, `~/.ssh/authorized_keys`, `/etc/ssh/sshd_config` |\n| 2 | `Lesson 3. Linux Server Administration/LinuxSlides.pdf` & `LinuxQuickstartV5.pdf` | Phần Bash Scripting & Capstone Web Server (`httpd`) | Cấu trúc script Bash (`set -euo pipefail`, `if`, `for`, function, `trap`) và cấu hình web server |\n| 3 | `NEW handouts + checklists/02 - Linux Checklist.pdf` | Toàn bộ checklist | Rà soát toàn bộ năng lực Linux trước khi sang Vagrant & Git |\n\n---\n\n## 1. Environment Variables & Shell Startup Files\n- **Biến cục bộ (Shell variable):** `APP_ENV=prod` chỉ tồn tại trong shell hiện tại.\n- **Biến môi trường (Environment variable):** `export APP_ENV=prod` được truyền xuống cho các tiến trình con (`env`, `printenv`).\n- **Biến `$PATH`:** danh sách thư mục phân cách bởi `:` mà shell tìm kiếm file thực thi khi bạn gõ lệnh.\n- **File khởi tạo Shell:**\n  - `/etc/profile` & `/etc/environment`: áp dụng **toàn hệ thống** (system-wide).\n  - `~/.bashrc`: chạy cho interactive non-login shell (mở terminal mới).\n  - `~/.bash_profile` / `~/.profile`: chạy khi login shell (như SSH vào máy).\n  - Sau khi sửa `~/.bashrc`, chạy `source ~/.bashrc` (hoặc `. ~/.bashrc`) để áp dụng ngay.\n\n---\n\n## 2. Bash Shell Scripting (Tự động hóa tác vụ)\n### Cấu trúc chuẩn của một Bash Script an toàn\n```bash\n#!/bin/bash\nset -euo pipefail\n```\n- `#!/bin/bash` (**Shebang**): chỉ định trình thông dịch.\n- `set -e`: dừng ngay script nếu một lệnh trả về exit code khác `0`.\n- `set -u`: báo lỗi nếu dùng biến chưa được khai báo.\n- `set -o pipefail`: coi cả pipeline (`cmd1 | cmd2`) là lỗi nếu bất kỳ lệnh nào trong pipe thất bại.\n\n### Biến đặc biệt & Tham số dòng lệnh\n| Ký hiệu | Ý nghĩa |\n| --- | --- |\n| `$0` | Tên script đang chạy |\n| `$1, $2, ...` | Tham số thứ 1, thứ 2 truyền vào script |\n| `$#` | Tổng số lượng tham số truyền vào |\n| `$@` | Tất cả tham số (nên luôn bọc trong `\"$@\"` để giữ nguyên khoảng trắng) |\n| `$?` | Exit code của lệnh vừa chạy trước đó (`0` = thành công, `1..255` = lỗi) |\n| `$$` | PID của chính script đang chạy |\n\n### Điều kiện (`if`) & Phép kiểm tra (`[[ ... ]]`)\n```bash\nif [[ -d \"/var/www/html\" && -w \"/var/www/html\" ]]; then\n  echo \"Thư mục tồn tại và có quyền ghi\"\nelif [[ $EUID -ne 0 ]]; then\n  echo \"Vui lòng chạy với sudo\" >&2\n  exit 1\nelse\n  echo \"Cần tạo thư mục trước\"\nfi\n```\n- Kiểm tra file/thư mục: `-f` (file thường), `-d` (thư mục), `-e` (tồn tại), `-x` (có quyền thực thi), `-s` (file không rỗng).\n- So sánh chuỗi: `==`, `!=`, `-z \"$VAR\"` (chuỗi rỗng), `-n \"$VAR\"` (chuỗi khác rỗng).\n- So sánh số nguyên: `-eq` (`==`), `-ne` (`!=`), `-gt` (`>`), `-lt` (`<`), `-ge` (`>=`), `-le` (`<=`).\n\n### Vòng lặp, Function & `trap`\n```bash\nbackup_dir() {\n  local src=\"$1\"\n  echo \"Đang xử lý $src\"\n}\n\nfor svc in nginx ssh cron; do\n  systemctl is-active --quiet \"$svc\" && echo \"$svc: UP\" || echo \"$svc: DOWN\"\ndone\n\n# Dọn file tạm dù script thoát bình thường hay lỗi\nTMP_FILE=$(mktemp)\ntrap 'rm -f \"$TMP_FILE\"' EXIT\n```\n\n---\n\n## 3. Bảo mật SSH (SSH Hardening)\nGiao thức SSH (cổng mặc định `22`) là cửa ngõ quản trị mọi Linux server.\n\n```mermaid\nflowchart LR\n    A[\"Client: ssh-keygen -t ed25519\"] --> B[\"id_ed25519 (Private Key - giữ bí mật 600)\"]\n    A --> C[\"id_ed25519.pub (Public Key)\"]\n    C -->|\"ssh-copy-id user@server\"| D[\"Server: ~/.ssh/authorized_keys (600)\"]\n    B -->|\"Xác thực bất đối xứng\"| D\n```\n\n### Quy trình Hardening `/etc/ssh/sshd_config`\n1. Tạo cặp khóa trên máy client: `ssh-keygen -t ed25519 -C \"devops@work\"`.\n2. Copy public key lên server: `ssh-copy-id -i ~/.ssh/id_ed25519.pub ubuntu@<server-ip>`.\n3. Kiểm tra đăng nhập không cần mật khẩu thành công trước khi khóa password!\n4. Chỉnh sửa `/etc/ssh/sshd_config`:\n   - `PermitRootLogin no`: cấm đăng nhập trực tiếp bằng `root`.\n   - `PasswordAuthentication no`: bắt buộc dùng SSH Key, vô hiệu hóa brute-force mật khẩu.\n   - `PubkeyAuthentication yes`.\n5. Kiểm tra cú pháp **trước khi reload** để tránh rớt SSH: `sudo sshd -t && sudo systemctl reload sshd` (hoặc `ssh` trên Ubuntu).\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **Lỗi `Permission denied` khi chạy script hoặc mở file:** Kiểm tra quyền thực thi (`ls -l`), thêm `chmod +x` cho script hoặc kiểm tra nhóm user (`id`) và quyền thư mục cha.\n- **Lỗi `No such file or directory` dù nhìn thấy tên file:** Kiểm tra đường dẫn tương đối vs tuyệt đối (`pwd`), dấu cách trong tên file (cần bọc ngoặc kép `\"$FILE\"`), hoặc file dùng line ending `CRLF` từ Windows (xử lý bằng `sed -i 's/\\r$//' file`).\n- **Lỗi `command not found`:** Kiểm tra lại tên lệnh, biến `$PATH` (`echo $PATH`), hoặc cài đặt gói còn thiếu bằng `apt`/`yum`.",
   "walkthroughMd": "## Walkthrough: Viết Bash Script kiểm tra sức khỏe Service + Cài đặt SSH Key\n\n### Bước 1: Viết script `service-check.sh` nhận danh sách service từ tham số\n```bash\ncat <<'EOF' > service-check.sh\n#!/bin/bash\nset -euo pipefail\n\nif [[ $# -eq 0 ]]; then\n  echo \"Cách dùng: $0 <service1> [service2 ...]\" >&2\n  exit 1\nfi\n\ncheck_service() {\n  local svc=\"$1\"\n  if systemctl is-active --quiet \"$svc\"; then\n    echo \"[OK] $svc đang chạy\"\n  else\n    echo \"[FAIL] $svc KHÔNG hoạt động\"\n    return 1\n  fi\n}\n\nFAILED=0\nfor s in \"$@\"; do\n  check_service \"$s\" || FAILED=$((FAILED + 1))\ndone\n\nexit \"$FAILED\"\nEOF\nchmod +x service-check.sh\n```\n\n### Bước 2: Chạy thử và kiểm tra exit code `$?`\n```bash\n./service-check.sh ssh cron\necho \"Exit code: $?\"\n```\nOutput mong đợi:\n```\n[OK] ssh đang chạy\n[OK] cron đang chạy\nExit code: 0\n```\n\n### Bước 3: Kiểm tra cú pháp sshd_config trước khi áp dụng\n```bash\nsudo sshd -t\necho \"SSH config syntax exit code: $?\"\n```",
   "summaryMd": "## Tóm tắt Ngày 10\n- **Environment:** Dùng `export` cho tiến trình con; lưu cấu hình lâu dài ở `~/.bashrc` hoặc `/etc/profile`; kiểm tra `$PATH` khi gặp `command not found`.\n- **Bash Scripting:** Bắt đầu bằng `#!/bin/bash` và `set -euo pipefail`; luôn bọc biến trong dấu ngoặc kép `\"$VAR\"`; kiểm tra exit code `$?` và dùng `trap` dọn tài nguyên tạm.\n- **SSH Security:** Dùng cặp khóa `ed25519` + `ssh-copy-id`; đặt `PermitRootLogin no` và `PasswordAuthentication no` sau khi đã test đăng nhập bằng key thành công; luôn chạy `sshd -t` trước khi reload.\n- **Kết thúc Module 2 (Linux):** Bạn đã đủ nền tảng quản trị Linux và Shell Scripting để bước sang Module 3 (Vagrant) và các công cụ tự động hóa phía sau.",
   "nextDayNoteMd": "Ngày mai (Ngày 11) chúng ta bắt đầu **Module 3: Vagrant & Multi-VM Lab Automation** — tự động dựng và hủy nhiều máy ảo Linux chỉ bằng một file `Vagrantfile`.",
@@ -24,7 +24,7 @@
     "requirementsMd": "- Máy chủ Ubuntu/Debian (hoặc RHEL/Rocky điều chỉnh tên gói `httpd`).\n- Quyền `sudo`.\n- Có thể chạy kiểm tra qua `curl` nội bộ.",
     "problemMd": "1. Viết script `/usr/local/bin/deploy-web.sh` nhận 1 tham số là tên site (ví dụ `\"DevOps Lab\"`).\n2. Script phải:\n   - Kiểm tra xem đang chạy dưới quyền `root` (`$EUID -eq 0`) hay chưa; nếu chưa thì thoát với mã lỗi `1`.\n   - Kiểm tra hệ điều hành có `apt-get` hay `dnf` để cài đặt `apache2` (Ubuntu) hoặc `httpd` (RHEL) nếu chưa cài.\n   - Tạo `/var/www/html/index.html` chứa tên site truyền vào và thời gian deploy.\n   - Bật và khởi động service web (`systemctl enable --now`).\n   - Kiểm tra `curl -sf http://127.0.0.1` thành công thì báo `[SUCCESS]`, thất bại thì thoát `1`.",
     "solutionMd": "```bash\nsudo tee /usr/local/bin/deploy-web.sh > /dev/null <<'EOF'\n#!/bin/bash\nset -euo pipefail\n\nif [[ $EUID -ne 0 ]]; then\n  echo \"[ERROR] Vui lòng chạy script này với quyền root (sudo).\" >&2\n  exit 1\nfi\n\nSITE_NAME=\"${1:-DevOps Study Lab}\"\n\nif command -v apt-get >/dev/null 2>&1; then\n  PKG=\"apache2\"\n  SVC=\"apache2\"\n  if ! dpkg -s \"$PKG\" >/dev/null 2>&1; then\n    apt-get update -y\n    apt-get install -y \"$PKG\" curl\n  fi\nelif command -v dnf >/dev/null 2>&1; then\n  PKG=\"httpd\"\n  SVC=\"httpd\"\n  if ! rpm -q \"$PKG\" >/dev/null 2>&1; then\n    dnf install -y \"$PKG\" curl\n  fi\nelse\n  echo \"[ERROR] Không hỗ trợ package manager trên distro này.\" >&2\n  exit 1\nfi\n\ncat <<HTML > /var/www/html/index.html\n<!DOCTYPE html>\n<html>\n<head><meta charset=\"utf-8\"><title>${SITE_NAME}</title></head>\n<body>\n  <h1>${SITE_NAME}</h1>\n  <p>Deployed at: $(date -Iseconds)</p>\n</body>\n</html>\nHTML\n\nsystemctl enable --now \"$SVC\"\n\nif curl -sf http://127.0.0.1 >/dev/null; then\n  echo \"[SUCCESS] Service $SVC đã chạy và phản hồi HTTP 200.\"\nelse\n  echo \"[ERROR] Không thể kết nối tới http://127.0.0.1\" >&2\n  exit 1\nfi\nEOF\n\nsudo chmod 750 /usr/local/bin/deploy-web.sh\nsudo /usr/local/bin/deploy-web.sh \"DevOps M02\"\ncurl -s http://127.0.0.1\n```\n**Giải thích:** Script dùng `command -v` để tương thích cả Ubuntu (`apache2`) và RHEL (`httpd`), dùng `${1:-DevOps Study Lab}` để có giá trị mặc định nếu người dùng không truyền tham số, và kiểm tra `dpkg -s` / `rpm -q` trước khi cài lại để giữ tính idempotent.",
-    "isVerified": false,
+    "isVerified": true,
     "objectiveMd": "Viết một Bash script idempotent (chạy nhiều lần vẫn an toàn) để kiểm tra quyền root, cài đặt Apache2/HTTPD, triển khai trang web mẫu, kiểm tra dịch vụ đang lắng nghe và ghi log quá trình thực thi.",
     "verifyMd": "- Chạy không có `sudo` → báo lỗi cần quyền root và `echo $?` ra `1`.\n- Chạy `sudo /usr/local/bin/deploy-web.sh \"DevOps M02\"` → exit code `0`.\n- `curl -s http://127.0.0.1` hiển thị nội dung trang có chữ `DevOps M02`."
   },
@@ -41,7 +41,7 @@
       "alternativeMd": "Đặt biến toàn hệ thống trong `/etc/profile.d/mytools.sh`.",
       "extensionMd": "Dùng `unset APP_MODE` để xóa biến môi trường khỏi phiên hiện tại.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `export APP_MODE=staging`.",
         "Kiểm tra bằng `printenv APP_MODE`.",
@@ -62,7 +62,7 @@
       "alternativeMd": "Dùng `stat -c %s \"$TARGET\"` để in thêm kích thước theo byte.",
       "extensionMd": "Mở rộng để nhận nhiều file cùng lúc bằng vòng lặp `for f in \"$@\"`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Kiểm tra tham số rỗng bằng `-z \"${1:-}\"`.",
         "Kiểm tra file tồn tại và đọc được bằng `-f` và `-r`.",
@@ -83,7 +83,7 @@
       "alternativeMd": "Dùng `ssh-keygen -t rsa -b 4096` nếu kết nối tới hệ thống cũ không hỗ trợ `ed25519`.",
       "extensionMd": "Tạo file `~/.ssh/config` cấu hình alias `Host mylab` trỏ tới `IdentityFile ~/.ssh/id_devops`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `ssh-keygen -t ed25519 -f ~/.ssh/id_devops`.",
         "Chỉnh `chmod 700 ~/.ssh` và `chmod 600 ~/.ssh/id_devops`.",
@@ -104,7 +104,7 @@
       "alternativeMd": "Dùng `nc -z -w 2 \"$host\" 22` nếu máy có cài `netcat`.",
       "extensionMd": "Đếm tổng số host UP và DOWN rồi in bản tổng kết cuối script.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Đọc file bằng `while IFS= read -r host`.",
         "Bỏ qua dòng trống hoặc bắt đầu bằng `#`.",
@@ -125,7 +125,7 @@
       "alternativeMd": "Tạo thư mục tạm bằng `mktemp -d` và xóa bằng `rm -rf` khi cần chứa nhiều file tạm.",
       "extensionMd": "Thử thêm `sleep 10` trước khi kết thúc và nhấn `Ctrl+C` để kiểm chứng `trap` vẫn xóa file tạm.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Tạo file tạm bằng `mktemp`.",
         "Đăng ký `trap cleanup EXIT INT TERM`.",
@@ -168,7 +168,7 @@
       "alternativeMd": "Gửi webhook Slack/Telegram bằng `curl` khi `EXIT_CODE -eq 2`.",
       "extensionMd": "Bổ sung kiểm tra `df -i` để cảnh báo luôn cả trường hợp hết inode dù dung lượng GB vẫn còn.",
       "isSupplement": true,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Lọc bỏ `tmpfs`/`devtmpfs`/`squashfs` từ `df -P`.",
         "Tách số phần trăm (bỏ ký tự `%`) để so sánh số nguyên `-ge`.",
@@ -189,7 +189,7 @@
       "alternativeMd": "Dùng `find \"$DEST\" -name 'backup-*.tar.gz' -printf '%T@ %p\\n' | sort -nr` nếu tên file có ký tự đặc biệt.",
       "extensionMd": "Thêm `rsync` hoặc `scp` đẩy bản nén vừa verify sang server lưu trữ dự phòng.",
       "isSupplement": true,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Kiểm tra đủ 2 tham số và thư mục nguồn tồn tại.",
         "Nén + kiểm chứng cấu trúc tar + sinh `sha256sum`.",
@@ -210,7 +210,7 @@
       "alternativeMd": "Bật `shopt -s nullglob` nếu muốn dùng glob `\"$DIR\"/*.log`.",
       "extensionMd": "Cài và chạy công cụ `shellcheck` trên script để tự động bắt các lỗi quoting và word splitting.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Chỉ ra ít nhất 3 rủi ro/lỗi nghiêm trọng.",
         "Viết lại phiên bản an toàn."
@@ -230,7 +230,7 @@
       "alternativeMd": "Dùng `ssh-copy-id deploy@server` từ đầu để tự động tạo đúng quyền và owner.",
       "extensionMd": "Kiểm tra thêm quyền của chính `/home/deploy` (không được phép `chmod 777`).",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Chỉ ra cả lỗi owner và lỗi permission.",
         "Viết đủ lệnh `chown` và `chmod`."
@@ -250,7 +250,7 @@
       "alternativeMd": "Dùng `ssh-import-id` hoặc cloud-init `ssh_authorized_keys` ngay từ lúc khởi tạo VM.",
       "extensionMd": "Thiết lập thêm `fail2ban` nếu server bắt buộc phải mở port 22 ra Internet công cộng.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Nêu cách vào lại máy qua Console/Single-User.",
         "Nêu cách kiểm tra lý do key bị từ chối.",
@@ -280,6 +280,46 @@
       ],
       "verifyMd": "Chạy `sudo /usr/local/bin/m02-setup.sh` hai lần liên tiếp đều thoát với code `0`, `curl -s http://127.0.0.1:8088` trả về HTML chứa `Module 2 Mini-Project`.",
       "pitfallsMd": "Quên thêm `Listen 8088` vào `/etc/apache2/ports.conf` nên VirtualHost `*:8088` không mở cổng; hoặc quên thoát dấu `\\$` ở `${APACHE_LOG_DIR}` trong heredoc không nháy đơn."
+    },
+    {
+      "orderIndex": 13,
+      "level": "basic",
+      "title": "Viết hàm Bash kiểm tra danh sách dịch vụ/file và trả về mã lỗi chuẩn",
+      "promptMd": "Viết script Bash có hàm `check_required_files()` nhận danh sách đường dẫn file qua tham số `$@`, kiểm tra từng file có tồn tại không; nếu thiếu bất kỳ file nào thì in tên file thiếu ra `stderr` và trả về exit code `1`.",
+      "criteria": [
+        "Dùng hàm trong Bash, vòng lặp `for f in \"$@\"`.",
+        "Xuất thông báo lỗi ra `>&2` và dùng `return 1`."
+      ],
+      "hint1": "Luôn bọc `\"$@\"` trong ngoặc kép để giữ nguyên từng tham số kể cả khi có khoảng trắng.",
+      "hint2": "Kiểm tra file tồn tại bằng `[[ -f \"$f\" ]]`.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\ncheck_required_files() {\n  local missing=0\n  for f in \"$@\"; do\n    if [[ ! -f \"$f\" ]]; then\n      echo \"[MISSING] $f\" >&2\n      missing=1\n    else\n      echo \"[OK] $f\"\n    fi\n  done\n  return \"$missing\"\n}\n\ncheck_required_files /etc/hosts /etc/passwd\n```",
+      "explanationMd": "Tách logic kiểm tra thành hàm giúp tái sử dụng trong các script pre-flight check trước khi deploy ứng dụng.",
+      "verifyMd": "Chạy trên Ubuntu container với `/etc/hosts /etc/passwd` trả exit code `0`, thử thêm `/tmp/khong_ton_tai` trả exit code `1`.",
+      "pitfallsMd": "Dùng `exit 1` bên trong hàm thay vì `return 1` làm thoát luôn script cha nếu người gọi muốn xử lý lỗi.",
+      "alternativeMd": "Dùng `local -a missing_files=()` để gom danh sách file thiếu rồi báo một lần.",
+      "extensionMd": "Mở rộng kiểm tra thêm quyền đọc `-r` hoặc quyền thực thi `-x`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "medium",
+      "title": "Đọc file cấu hình `.env` an toàn trong Bash và xuất biến môi trường",
+      "promptMd": "Cho file `/tmp/app.env` chứa các dòng `KEY=VALUE` và dòng chú thích `# comment`. Viết đoạn lệnh Bash đọc file đó, bỏ qua dòng trống và dòng `#`, nạp biến vào môi trường của script mà không bị lỗi nếu giá trị có khoảng trắng.",
+      "criteria": [
+        "Bỏ qua dòng bắt đầu bằng `#` và dòng trống.",
+        "Nạp biến bằng `set -a; source ...; set +a` hoặc vòng lặp `IFS='=' read -r`."
+      ],
+      "hint1": "`set -a` (allexport) tự động `export` mọi biến được gán sau đó cho tới khi gặp `set +a`.",
+      "hint2": "Với file `.env` chuẩn Bash, `set -a && source /tmp/app.env && set +a` rất gọn.",
+      "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\ncat << 'EOF' > /tmp/app.env\n# Database config\nAPP_ENV=production\nAPP_PORT=8088\nAPP_NAME=\"DevOps Study\"\nEOF\n\nset -a\nsource /tmp/app.env\nset +a\n\necho \"ENV=$APP_ENV PORT=$APP_PORT NAME=$APP_NAME\"\n```",
+      "explanationMd": "`set -a` kết hợp `source` là cách chuẩn để nạp `.env` vào tiến trình con (như Docker entrypoint hoặc systemd script) mà không cần hardcode secret trong code.",
+      "verifyMd": "Chạy trên Ubuntu container in ra `ENV=production PORT=8088 NAME=DevOps Study`.",
+      "pitfallsMd": "File `.env` tạo trên Windows có `\r\n` (CRLF) sẽ làm giá trị biến dính ký tự `\r` gây lỗi kết nối DB.",
+      "alternativeMd": "Dùng `grep -v '^#' /tmp/app.env | xargs` (nhưng cẩn thận nếu giá trị có khoảng trắng).",
+      "extensionMd": "Thêm bước `sed -i 's/\\r$//' /tmp/app.env` trước khi `source` để chống lỗi CRLF.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -538,6 +578,81 @@
       "explanationMd": "`trap ... EXIT` đăng ký một lệnh/hàm dọn dẹp chắc chắn được gọi khi shell kết thúc.",
       "type": "single",
       "level": "analyze"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Dòng `set -euo pipefail` ở đầu script Bash mang lại tác dụng gì?",
+      "payload": {
+        "options": [
+          "Dừng script ngay khi có lệnh lỗi (`-e`), báo lỗi nếu dùng biến chưa khai báo (`-u`), và bắt lỗi ở bất kỳ lệnh nào trong chuỗi pipe (`-o pipefail`)",
+          "Tự động cài đặt toàn bộ gói phần mềm thiếu",
+          "Ẩn toàn bộ lỗi ra `/dev/null`",
+          "Chạy script với quyền `root`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`set -euo pipefail` là chuẩn an toàn (strict mode) giúp script không âm thầm chạy tiếp khi một bước giữa chừng bị lỗi."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong Bash, cơ chế `trap cleanup EXIT` dùng để làm gì?",
+      "payload": {
+        "options": [
+          "Luôn tự động chạy hàm `cleanup` (xóa file tạm, nhả lock) dù script kết thúc bình thường hay thoát sớm vì lỗi",
+          "Chặn không cho người dùng bấm Ctrl+C",
+          "Khởi động lại script vô hạn lần",
+          "Mã hóa toàn bộ nội dung script"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`trap ... EXIT` đảm bảo bước dọn dẹp luôn chạy khi shell kết thúc."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "Khi cấu hình `/etc/ssh/sshd_config` trên server từ xa (ví dụ tắt `PasswordAuthentication`), nên mở giữ sẵn một phiên SSH dự phòng và chạy `sshd -t` kiểm tra cú pháp trước khi reload SSH daemon.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Nếu có lỗi cú pháp hoặc chưa nạp SSH key đúng, phiên SSH dự phòng đang mở giúp bạn khôi phục mà không bị khóa ngoài server."
+    },
+    {
+      "orderIndex": 19,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trên máy chủ đích, Public Key của người dùng được thêm vào file `____` (đường dẫn tương đối từ thư mục home) để cho phép đăng nhập SSH không cần mật khẩu.",
+      "payload": {
+        "acceptedAnswers": [
+          ".ssh/authorized_keys",
+          "~/.ssh/authorized_keys"
+        ]
+      },
+      "explanationMd": "Public key nằm trong `~/.ssh/authorized_keys` (quyền `600`) và Private key giữ bí mật trên máy client."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "Khi viết Bash script nhận đường dẫn thư mục từ `$1`, những thực hành nào giúp tránh lỗi khi tên thư mục có khoảng trắng hoặc bị bỏ trống?",
+      "payload": {
+        "options": [
+          "Bọc biến trong ngoặc kép ở mọi nơi: `\"$DIR\"`",
+          "Kiểm tra `[[ -n \"$DIR\" && -d \"$DIR\" ]]` trước khi thao tác",
+          "Dùng `\"$@\"` khi truyền tiếp toàn bộ tham số cho hàm",
+          "Viết `rm -rf $DIR/*` không cần ngoặc kép cho gọn"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bọc ngoặc kép quanh `$DIR` khi `$DIR` rỗng hoặc có dấu cách là nguyên nhân gây xóa nhầm dữ liệu rất nguy hiểm."
     }
   ],
   "flashcards": [
@@ -582,14 +697,22 @@
   ],
   "resources": [
     {
-      "title": "Lesson 2: Linux - Bash Scripting, Env Variables & SSH Hardening",
-      "sourcePath": "Lesson 2/Linux",
-      "resourceType": "doc"
+      "title": "Linux Basics Study Guide (Ch 2 & Ch 5)",
+      "sourcePath": "Lesson 5. Ansible/Linux-Basics-Course-Study-Guide-1-1.pdf",
+      "resourceType": "guide",
+      "note": "Shell, Env vars, SSH Security"
     },
     {
-      "title": "Linux Complete Guide & Shell Scripting Notes",
-      "sourcePath": "Lesson 2/Linux",
-      "resourceType": "doc"
+      "title": "LinuxSlides & QuickstartV5 (Capstone httpd)",
+      "sourcePath": "Lesson 3. Linux Server Administration/LinuxQuickstartV5.pdf",
+      "resourceType": "guide",
+      "note": "Bash scripting & Web Server"
+    },
+    {
+      "title": "02 - Linux Checklist",
+      "sourcePath": "NEW handouts + checklists/02 - Linux Checklist.pdf",
+      "resourceType": "checklist",
+      "note": "Đánh giá cuối Module M02"
     }
   ]
 }

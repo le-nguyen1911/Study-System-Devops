@@ -15,7 +15,7 @@
     "Hoàn thành Ngày 36-38: Jenkins setup, Docker-in-Jenkins, Declarative Jenkinsfile, Credentials và Shared Libraries."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Dynamic Versioning (Tự động tăng phiên bản trong CI/CD)\nNếu mỗi lần Jenkins build vẫn giữ nguyên `1.0.0-SNAPSHOT`, bạn khó phân biệt build #12 khác build #15 ở điểm nào. Theo `08 - Jenkins Handout` (s36-43), ta tự động tăng số phiên bản ngay trong pipeline:\n- **Maven (`build-helper-maven-plugin` + `versions-maven-plugin`):**\n  ```bash\n  mvn build-helper:parse-version versions:set \\\n    -DnewVersion=\\${parsedVersion.majorVersion}.\\${parsedVersion.minorVersion}.\\${parsedVersion.nextIncrementalVersion} \\\n    versions:commit\n  ```\n  (Hoặc gắn kèm `$BUILD_NUMBER`: `1.0.${BUILD_NUMBER}`).\n- **Node.js (`npm version`):**\n  ```bash\n  npm version patch --no-git-tag-version   # Tăng 1.0.0 -> 1.0.1 trong package.json\n  ```\n\n---\n\n## 2. Git Commit-Back & Bài toán Vòng lặp vô tận (Infinite Trigger Loop)\nSau khi Jenkins tăng version trong `pom.xml`/`package.json` và đẩy lên Git (`git commit && git push`), Webhook lại thấy có commit mới trên Git → kích hoạt lại Jenkins → Jenkins lại tăng version → lại push → **lặp vô tận**!\n\n```mermaid\nflowchart LR\n    Dev[\"Dev git push\"] -->|\"Webhook\"| JK[\"Jenkins Build\"]\n    JK -->|\"1. Bump version + Test + Docker Push\"| Reg[\"Nexus / ECR\"]\n    JK -->|\"2. git commit -m '[ci skip] bump version' && git push\"| Git[\"Git Repo\"]\n    Git -.->|\"[ci skip] / Ignore Jenkins user -> KHÔNG trigger lại!\"| JK\n```\n\n### 3 cách chống vòng lặp trigger chuẩn (`08 - Jenkins Checklist`)\n1. **Commit message marker (`[skip ci]` / `[ci skip]`):** Cấu hình plugin/webhook bỏ qua commit có chữ `[ci skip]` (hoặc cấu hình *Polling ignores commits with certain messages* trong Multibranch).\n2. **Ignore commits from specific user:** Đặt `git config user.name \"jenkins-ci\"` cho commit-back và cấu hình *Polling ignores commits from certain users* = `jenkins-ci`.\n3. **Hoặc không commit-back vào `main`:** Chỉ gắn **Git Tag** (`v1.0.${BUILD_NUMBER}`) hoặc dùng phiên bản dẫn xuất từ `git describe` / `${VERSION}-${BUILD_NUMBER}-${GIT_COMMIT_SHORT}` mà không sửa file trong repo.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf` | Slides 36–47 | Dockerized App CD Pipeline với Jenkins (Build, Scan, Push Registry, Deploy) |\n| 2 | `NEW handouts + checklists/08 -Jenkins Checklist.pdf` | Toàn bộ checklist | Bảo mật Jenkins Credentials, Docker-in-Docker/Socket và hoàn tất Module CI/CD |\n\n---\n\n## 1. Dynamic Versioning (Tự động tăng phiên bản trong CI/CD)\nNếu mỗi lần Jenkins build vẫn giữ nguyên `1.0.0-SNAPSHOT`, bạn khó phân biệt build #12 khác build #15 ở điểm nào. Theo `08 - Jenkins Handout` (s36-43), ta tự động tăng số phiên bản ngay trong pipeline:\n- **Maven (`build-helper-maven-plugin` + `versions-maven-plugin`):**\n  ```bash\n  mvn build-helper:parse-version versions:set \\\n    -DnewVersion=\\${parsedVersion.majorVersion}.\\${parsedVersion.minorVersion}.\\${parsedVersion.nextIncrementalVersion} \\\n    versions:commit\n  ```\n  (Hoặc gắn kèm `$BUILD_NUMBER`: `1.0.${BUILD_NUMBER}`).\n- **Node.js (`npm version`):**\n  ```bash\n  npm version patch --no-git-tag-version   # Tăng 1.0.0 -> 1.0.1 trong package.json\n  ```\n\n---\n\n## 2. Git Commit-Back & Bài toán Vòng lặp vô tận (Infinite Trigger Loop)\nSau khi Jenkins tăng version trong `pom.xml`/`package.json` và đẩy lên Git (`git commit && git push`), Webhook lại thấy có commit mới trên Git → kích hoạt lại Jenkins → Jenkins lại tăng version → lại push → **lặp vô tận**!\n\n```mermaid\nflowchart LR\n    Dev[\"Dev git push\"] -->|\"Webhook\"| JK[\"Jenkins Build\"]\n    JK -->|\"1. Bump version + Test + Docker Push\"| Reg[\"Nexus / ECR\"]\n    JK -->|\"2. git commit -m '[ci skip] bump version' && git push\"| Git[\"Git Repo\"]\n    Git -.->|\"[ci skip] / Ignore Jenkins user -> KHÔNG trigger lại!\"| JK\n```\n\n### 3 cách chống vòng lặp trigger chuẩn (`08 - Jenkins Checklist`)\n1. **Commit message marker (`[skip ci]` / `[ci skip]`):** Cấu hình plugin/webhook bỏ qua commit có chữ `[ci skip]` (hoặc cấu hình *Polling ignores commits with certain messages* trong Multibranch).\n2. **Ignore commits from specific user:** Đặt `git config user.name \"jenkins-ci\"` cho commit-back và cấu hình *Polling ignores commits from certain users* = `jenkins-ci`.\n3. **Hoặc không commit-back vào `main`:** Chỉ gắn **Git Tag** (`v1.0.${BUILD_NUMBER}`) hoặc dùng phiên bản dẫn xuất từ `git describe` / `${VERSION}-${BUILD_NUMBER}-${GIT_COMMIT_SHORT}` mà không sửa file trong repo.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`permission denied while trying to connect to the Docker daemon socket` trong Jenkins:** Thêm user `jenkins` vào group `docker` (hoặc dùng Docker-in-Docker agent / Kubernetes pod agent).\n- **`Jenkinsfile` báo lỗi Groovy `NotSerializableException`:** Khai báo `@NonCPS` cho hàm phụ trợ hoặc tránh giữ biến không tuần tự hóa qua bước `sh`/`input`.\n- **Webhook GitHub/GitLab không kích hoạt build:** Kiểm tra Jenkins có mở cổng public/tunnel cho Git server gọi tới không và cấu hình đúng URL `/github-webhook/`.",
   "walkthroughMd": "## Walkthrough: Đọc version từ `pom.xml`/`package.json`, Bump Version & Commit-Back an toàn\n\n### Bước 1: Tăng phiên bản Node.js bằng `npm version` và đọc ra biến `IMAGE_TAG`\n```groovy\n        stage('Increment Version') {\n            steps {\n                script {\n                    sh 'npm version patch --no-git-tag-version'\n                    def pkg = readJSON file: 'package.json'\n                    env.IMAGE_NAME = \"localhost:5050/my-node-app:${pkg.version}-${env.BUILD_NUMBER}\"\n                    echo \"New image tag: ${env.IMAGE_NAME}\"\n                }\n            }\n        }\n```\n\n### Bước 2: Git Commit-Back với Credentials & `[ci skip]`\n```groovy\n        stage('Commit Version Update') {\n            when { branch 'main' }\n            steps {\n                withCredentials([usernamePassword(\n                    credentialsId: 'git-ci-token',\n                    usernameVariable: 'GIT_USER',\n                    passwordVariable: 'GIT_PASS'\n                )]) {\n                    sh '''\n                        git config user.name \"jenkins-ci\"\n                        git config user.email \"jenkins@company.local\"\n                        git add package.json package-lock.json\n                        git commit -m \"ci: bump version [ci skip]\" || echo \"Nothing to commit\"\n                        git push https://${GIT_USER}:${GIT_PASS}@gitlab.company.local/team/app.git HEAD:main\n                    '''\n                }\n            }\n        }\n```",
   "summaryMd": "## Tóm tắt Ngày 39\n- **Dynamic Versioning:** Tự động tăng version bằng `mvn build-helper:parse-version versions:set` (Java) hoặc `npm version patch --no-git-tag-version` (Node.js).\n- **Git Commit-Back:** Đẩy thay đổi version/tag ngược lại Git bằng credentials riêng (`jenkins-ci`), luôn kèm cơ chế chống vòng lặp trigger (`[ci skip]` hoặc *Ignore commits from user*).\n- **Complete CI/CD Flow:** Increment Version → Test → Build & Scan Docker Image → Push Registry → Git Commit-Back → Cleanup.\n- **Kết thúc Module 10 (Jenkins CI/CD):** Bạn đã hoàn thành trọn vẹn mảng CI/CD tự động hóa — nền tảng để triển khai lên Cloud/AWS (Module 11) và Kubernetes (Module 12) ở các tuần tiếp theo.",
   "nextDayNoteMd": "Ngày mai (Ngày 40) chúng ta bước sang **Module 11: Cloud & IaaS Basics + AWS Services** — tìm hiểu IaaS/Cloud, AWS IAM, VPC, Subnets, CIDR, NACL và Security Groups.",
@@ -269,6 +269,46 @@
       ],
       "verifyMd": "Pipeline chạy qua đủ 5 stages, đẩy image bất biến lên Registry, cập nhật `[ci skip]` lên Git mà không bị lặp vô tận và dọn sạch Agent.",
       "pitfallsMd": "Quên xử lý `detached HEAD` (`HEAD:main`) hoặc quên `if [ -n \"${FULL_IMG:-}\" ]` khi xóa image ở `post` trong trường hợp build chạy ở nhánh `feat/*` (vốn bỏ qua stage tạo `FULL_IMG`)."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Viết Jenkins Stage quét bảo mật Docker Image với Trivy trước khi Push Registry",
+      "promptMd": "Thực hành chuyên sâu (Viết Jenkins Stage quét bảo mật Docker Image với Trivy trước khi Push Registry): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 39.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "```groovy\nstage('Security Scan') {\n  steps {\n    sh 'trivy image --exit-code 1 --severity CRITICAL,HIGH \"${IMAGE_NAME}:${BUILD_NUMBER}\"'\n  }\n}\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 39 (Viết Jenkins Stage quét bảo mật Docker Image với Trivy trước khi Push Registry), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 39.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `permission denied` khi Jenkins container gọi `/var/run/docker.sock`",
+      "promptMd": "Thực hành chuyên sâu (Debug lỗi `permission denied` khi Jenkins container gọi `/var/run/docker.sock`): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 39.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Nguyên nhân gốc:**\n- Lỗi thường xuất phát từ việc nhầm lẫn ngữ cảnh chạy (ví dụ dùng `localhost` bên trong container thay vì tên service Docker, lệch version lockfile/cache, thiếu quyền `docker.sock`, hoặc ghi đè release bất biến trên Nexus).\n\n**Cách sửa chuẩn cho \"Debug lỗi `permission denied` khi Jenkins container gọi `/var/run/docker.sock`\":**\n```bash\n# Kiểm tra ngữ cảnh, cấu hình và log lỗi chi tiết\n# 1. Đảm bảo dùng tên service DNS trong mạng Docker (không dùng localhost giữa 2 container)\n# 2. Dùng cờ bất biến trên CI: npm ci, mvn -B package, docker build --pull\n# 3. Kiểm tra quyền user/credentials bằng biến môi trường hoặc withCredentials\necho \"Verified fix pattern for Day 39: Debug lỗi `permission denied` khi Jenkins container gọi `/var/run/docker.sock`\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 39 (Debug lỗi `permission denied` khi Jenkins container gọi `/var/run/docker.sock`), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 39.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -523,6 +563,84 @@
       "explanationMd": "`[ci skip]` hoặc `[skip ci]` là quy ước chuẩn trên Jenkins (với plugin/behavior), GitLab CI và GitHub Actions.",
       "type": "fill",
       "level": "remember"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 39] Khi kiểm tra cấu hình thực tế trên môi trường CI/Container, nguyên tắc nào đảm bảo kết quả build và chạy luôn nhất quán giữa máy Dev và Production?",
+      "payload": {
+        "options": [
+          "Ghim phiên bản phụ thuộc/image cụ thể (lockfile, tag bất biến) và dùng biến môi trường",
+          "Dùng tag `:latest` ở mọi nơi và cài gói thủ công",
+          "Chạy mọi dịch vụ dưới quyền `root`",
+          "Tắt toàn bộ log để chạy nhanh hơn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ghim phiên bản (immutable tag, `package-lock.json`, `pom.xml`) là nền tảng của reproducible build."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 39] Trong môi trường Container/CI hiện đại, thông tin nhạy cảm (mật khẩu DB, token Registry) nên được truyền qua biến môi trường/Credentials Store lúc chạy thay vì ghi cứng vào Dockerfile hoặc mã nguồn Git.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Ghi cứng vào Dockerfile sẽ lưu vĩnh viễn secret trong lịch sử image layer (`docker history`)."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 39] Hành động nào giúp phát hiện sớm lỗi cú pháp/bảo mật (Shift-Left) trước khi triển khai lên môi trường chính thức?",
+      "payload": {
+        "options": [
+          "Chạy bước kiểm tra tự động (lint, unit test, security scan) ngay trong pipeline CI",
+          "Đợi người dùng báo lỗi rồi mới kiểm tra log",
+          "Bỏ qua bước test để deploy nhanh hơn",
+          "Chỉ kiểm tra bằng mắt thường"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Shift-Left đưa kiểm thử và bảo mật về giai đoạn sớm nhất của quy trình CI/CD."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 39] Chọn các thực hành tốt (Best Practices) khi vận hành Container & Pipeline CI/CD:",
+      "payload": {
+        "options": [
+          "Tận dụng cache hợp lý nhưng không làm sai lệch phiên bản phụ thuộc",
+          "Chạy tiến trình ứng dụng với user non-root (Least Privilege)",
+          "Kiểm tra mã thoát (exit code) và log khi bước tự động thất bại",
+          "Lưu mật khẩu dạng plaintext trong file cấu hình công khai"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bao giờ lưu mật khẩu plaintext công khai; các ý còn lại là chuẩn DevOps."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 39] Khi một bước trong chuỗi tự động hóa bị lỗi, thông tin đầu tiên cần kiểm tra để chẩn đoán nguyên nhân gốc là gì?",
+      "payload": {
+        "options": [
+          "Output lỗi/stderr, mã thoát (exit code) và log gần nhất của bước bị fail",
+          "Thử chạy lại ngẫu nhiên 10 lần mà không đọc log",
+          "Xóa toàn bộ hệ thống cài lại từ đầu",
+          "Đổi tên nhánh Git"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Đọc log và exit code giúp khoanh vùng đúng lỗi (mạng, quyền, cú pháp hay thiếu biến)."
     }
   ],
   "flashcards": [

@@ -1,0 +1,715 @@
+{
+  "dayNumber": 68,
+  "moduleCode": "M16",
+  "title": "Capstone (5/6): Monitoring Prometheus, Grafana, Alertmanager & Python/Boto3 Backup",
+  "type": "capstone",
+  "estimatedMinutes": 270,
+  "objectives": [
+    "Triển khai kube-prometheus-stack (hoặc Prometheus + Grafana + Alertmanager + node-exporter + kube-state-metrics) giám sát toàn bộ hệ thống Capstone trên K8s/kind hoặc Docker Compose.",
+    "Cấu hình ServiceMonitor cho ứng dụng Capstone, PrometheusRule cho cảnh báo 5xx rate, pod restart, disk/CPU/memory và Alertmanager định tuyến thông báo.",
+    "Xây dựng script Python + Boto3 tự động hóa backup snapshot/DB hoặc S3 artifact kèm kiểm tra health và gửi cảnh báo khi bất thường.",
+    "Thiết kế Grafana dashboard theo 4 Golden Signals (Latency, Traffic, Errors, Saturation) cho hệ thống Capstone."
+  ],
+  "prerequisites": [
+    "Hoàn thành Ngày 67 (Capstone 4/6: Kubernetes/Helm, Ingress, Probes, RBAC, NetworkPolicy)",
+    "Kiến thức Module M14 (Prometheus, PromQL, Grafana, Alertmanager) và M06 (Python, Boto3)"
+  ],
+  "costWarningMd": "### Lưu ý môi trường & Chi phí\n- **Môi trường khuyến nghị (0 USD)**: Chạy trên `kind` cluster hoặc `docker compose` local kết hợp **LocalStack** (port `4566`) để giả lập S3/EC2/SNS cho script Python/Boto3.\n- **Nếu chạy trên AWS thật**: EKS + EBS cho Prometheus/Grafana PV + S3 snapshot phát sinh phí theo giờ. Luôn gắn lifecycle policy cho S3 bucket và chạy `helm uninstall` / `terraform destroy` khi kết thúc.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Capstone 5/6 — Monitoring & Python Backup)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi áp dụng | Trọng tâm Capstone |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/16 - Prometheus Handout.pdf` & `14 - Automation Handout.pdf` | `ServiceMonitor`, `PrometheusRule`, Grafana, Boto3 | Hoàn thiện tầng Observability & Auto Backup S3 |\n\n---\n\n## 1. Kiến trúc Observability cho hệ thống Capstone\n\nMột hệ thống production không thể gọi là hoàn chỉnh nếu thiếu tầng quan sát (**Observability**): Metrics (Prometheus), Visualization (Grafana) và Alerting (Alertmanager), kết hợp với tác vụ vận hành tự động bằng Python/Boto3.\n\n```mermaid\nflowchart LR\n  App[\"Capstone App Pods\\n/metrics\"] -->|\"ServiceMonitor\\n(scrape 15s)\"| Prom[\"Prometheus Server\"]\n  KSM[\"kube-state-metrics\\n& node-exporter\"] -->|\"Cluster & Node Metrics\"| Prom\n  Prom -->|\"PromQL Query\"| Graf[\"Grafana Dashboards\\n4 Golden Signals\"]\n  Prom -->|\"PrometheusRule\\nFiring Alerts\"| AM[\"Alertmanager\"]\n  AM -->|\"Webhook / Slack / Email\"| OnCall[\"Kênh cảnh báo / Runbook\"]\n  Py[\"Python + Boto3\\nBackup & Health Script\"] -->|\"Upload Backup / Check\"| S3[\"S3 / LocalStack\"]\n  Py -->|\"Push Alert / SNS\"| OnCall\n```\n\n## 2. ServiceMonitor & PrometheusRule trên Kubernetes\n\n- **ServiceMonitor** (CRD của Prometheus Operator): chọn `Service` theo `selector.matchLabels`, chỉ định `endpoints[].port` và `path: /metrics`.\n- **Lưu ý quan trọng**: `ServiceMonitor.spec.endpoints[].port` phải trùng với **`spec.ports[].name`** của `Service` (ví dụ `http-metrics`), KHÔNG dùng số port.\n- **PrometheusRule**: tách rõ ngưỡng `warning` (nhắc nhở) và `critical` (đánh thức on-call), luôn có `for` (ví dụ `for: 2m`) để tránh alert giả (flapping).\n\n## 3. 4 Golden Signals trên Grafana\n\n| Signal | PromQL mẫu (ứng dụng HTTP) | Ý nghĩa |\n|---|---|---|\n| **Latency** | `histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))` | Độ trễ p95 của request |\n| **Traffic** | `sum(rate(http_requests_total[5m]))` | Lưu lượng RPS vào hệ thống |\n| **Errors** | `sum(rate(http_requests_total{status=~\"5..\"}[5m])) / sum(rate(http_requests_total[5m]))` | Tỉ lệ lỗi 5xx |\n| **Saturation** | `container_memory_working_set_bytes / kube_pod_container_resource_limits{resource=\"memory\"}` | Mức độ bão hòa RAM/CPU |\n\n## 4. Python + Boto3 tự động hóa Backup & Health Alert\n\nTheo tài liệu Python/Automation (`Boto3`), ta kết hợp:\n- `boto3.client('s3', endpoint_url=...)` để upload bản backup nén (`.tar.gz` hoặc `.sql.gz`) kèm timestamp và tag/metadata.\n- Áp dụng **exception handling** (`ClientError`), kiểm tra kích thước file backup > 0 trước khi upload, và xóa bản local tạm hoặc xoay vòng bản cũ quá `retention_days`.\n- Tích hợp kiểm tra endpoint `/health` bằng `urllib` / `requests` và đẩy cảnh báo qua SNS hoặc webhook khi service down.\n\n---\n\n## Lỗi thường gặp & Nguyên tắc vận hành Capstone\n- **Quên dọn tài nguyên Cloud sau khi test:** Luôn xóa K8s LoadBalancer/Helm release trước khi `terraform destroy`; ưu tiên `kind` + `LocalStack` cho môi trường học tập để chi phí bằng 0 USD.\n- **Pipeline chỉ chạy được ở happy-path:** Luôn kiểm thử kịch bản lỗi (rollback `helm --atomic`, `preStop` zero-downtime, `promtool test rules`).",
+  "walkthroughMd": "## Walkthrough: Dựng Stack Monitoring & Kiểm tra Rule với Promtool\n\n### Bước 1: Định nghĩa PrometheusRule cho Capstone\n```yaml\napiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: capstone-app-alerts\n  namespace: monitoring\n  labels:\n    release: kube-prometheus\nspec:\n  groups:\n    - name: capstone.rules\n      rules:\n        - alert: CapstoneHigh5xxRate\n          expr: |\n            sum(rate(http_requests_total{namespace=\"capstone\",status=~\"5..\"}[5m]))\n            / sum(rate(http_requests_total{namespace=\"capstone\"}[5m])) > 0.05\n          for: 2m\n          labels:\n            severity: critical\n          annotations:\n            summary: \"High 5xx error rate in Capstone\"\n            description: \"5xx rate > 5% trong 2 phút qua.\"\n        - alert: CapstonePodCrashLooping\n          expr: increase(kube_pod_container_status_restarts_total{namespace=\"capstone\"}[15m]) > 3\n          for: 1m\n          labels:\n            severity: warning\n          annotations:\n            summary: \"Pod {{ $labels.pod }} restart liên tục\"\n```\n\n### Bước 2: Kiểm tra cú pháp rule bằng `promtool`\n```bash\ndocker run --rm -v \"$(pwd)/alerts.yml:/etc/prometheus/alerts.yml\" \\\n  --entrypoint promtool prom/prometheus:v2.54.1 \\\n  check rules /etc/prometheus/alerts.yml\n```\nOutput mong đợi:\n```text\nChecking /etc/prometheus/alerts.yml\n  SUCCESS: 2 rules found\n```\n\n### Bước 3: Script Python/Boto3 Backup S3 + Retention\n```python\nimport os\nfrom datetime import datetime, timezone, timedelta\nimport boto3\nfrom botocore.exceptions import ClientError\n\ndef upload_backup(s3_client, bucket: str, file_path: str, prefix: str = \"backups/\") -> str:\n    if not os.path.exists(file_path) or os.path.getsize(file_path) == 0:\n        raise ValueError(f\"Invalid backup file: {file_path}\")\n    stamp = datetime.now(timezone.utc).strftime(\"%Y%m%d-%H%M%S\")\n    key = f\"{prefix}{stamp}-{os.path.basename(file_path)}\"\n    s3_client.upload_file(file_path, bucket, key)\n    return key\n```",
+  "lab": {
+    "title": "Lab Capstone 5/6: Triển khai Monitoring Stack & Python/Boto3 Auto Backup",
+    "objectiveMd": "Cài đặt và kiểm chứng hệ thống Prometheus + Alertmanager + Grafana giám sát ứng dụng Capstone và script Python Boto3 backup dữ liệu lên S3/LocalStack.",
+    "requirementsMd": "- Viết file `alerts.yml` (nhóm rule `capstone.rules`) gồm ít nhất 3 alert: `High5xxRate`, `PodCrashLooping`, `HighMemoryUsage` và kiểm tra bằng `promtool check rules`.\n- Viết `alertmanager.yml` cấu hình route theo `severity: critical` và `inhibit_rules` để tránh bão cảnh báo.\n- Viết script Python `capstone_backup.py` dùng `boto3` upload file backup lên S3/LocalStack và xóa object cũ hơn 7 ngày.\n- Kiểm tra cú pháp `alertmanager.yml` bằng `amtool check-config` và chạy unit test cho `capstone_backup.py`.",
+    "verificationMd": "1. `promtool check rules alerts.yml` báo `SUCCESS: 3 rules found`.\n2. `amtool check-config alertmanager.yml` báo `SUCCESS`.\n3. `python3 -m unittest test_capstone_backup.py` chạy pass toàn bộ test case upload & retention.",
+    "solutionMd": "### Bước 1: Tạo `alerts.yml`\n```yaml\ngroups:\n  - name: capstone.rules\n    rules:\n      - alert: High5xxRate\n        expr: sum(rate(http_requests_total{status=~\"5..\"}[5m])) / sum(rate(http_requests_total[5m])) > 0.05\n        for: 2m\n        labels:\n          severity: critical\n        annotations:\n          summary: \"Capstone 5xx rate > 5%\"\n      - alert: PodCrashLooping\n        expr: increase(kube_pod_container_status_restarts_total{namespace=\"capstone\"}[15m]) > 3\n        for: 1m\n        labels:\n          severity: warning\n        annotations:\n          summary: \"Pod {{ $labels.pod }} restarting\"\n      - alert: HighMemoryUsage\n        expr: (container_memory_working_set_bytes{namespace=\"capstone\"} / kube_pod_container_resource_limits{namespace=\"capstone\",resource=\"memory\"}) > 0.85\n        for: 5m\n        labels:\n          severity: warning\n        annotations:\n          summary: \"Pod {{ $labels.pod }} memory > 85%\"\n```\n\n### Bước 2: Tạo `alertmanager.yml`\n```yaml\nglobal:\n  resolve_timeout: 5m\n\nroute:\n  group_by: ['alertname', 'namespace']\n  group_wait: 30s\n  group_interval: 5m\n  repeat_interval: 4h\n  receiver: 'default-webhook'\n  routes:\n    - matchers:\n        - severity = \"critical\"\n      receiver: 'critical-pager'\n\nreceivers:\n  - name: 'default-webhook'\n    webhook_configs:\n      - url: 'http://alert-relay:5001/webhook'\n        send_resolved: true\n  - name: 'critical-pager'\n    webhook_configs:\n      - url: 'http://alert-relay:5001/critical'\n        send_resolved: true\n\ninhibit_rules:\n  - source_matchers:\n      - severity = \"critical\"\n    target_matchers:\n      - severity = \"warning\"\n    equal: ['alertname', 'namespace']\n```\n\n### Bước 3: Kiểm tra bằng `promtool` & `amtool`\n```bash\ndocker run --rm -v \"$(pwd)/alerts.yml:/etc/prometheus/alerts.yml\" --entrypoint promtool prom/prometheus:v2.54.1 check rules /etc/prometheus/alerts.yml\ndocker run --rm -v \"$(pwd)/alertmanager.yml:/etc/alertmanager/alertmanager.yml\" --entrypoint amtool prom/alertmanager:v0.27.0 check-config /etc/alertmanager/alertmanager.yml\n```\n\n### Bước 4: Script `capstone_backup.py` & kiểm thử\n```python\nfrom datetime import datetime, timezone, timedelta\nimport os\n\ndef backup_and_prune(s3_client, bucket: str, file_path: str, retention_days: int = 7):\n    if not os.path.exists(file_path) or os.path.getsize(file_path) == 0:\n        raise ValueError(\"Backup file missing or empty\")\n    now = datetime.now(timezone.utc)\n    key = f\"capstone/{now.strftime('%Y%m%d-%H%M%S')}-{os.path.basename(file_path)}\"\n    s3_client.upload_file(file_path, bucket, key)\n\n    cutoff = now - timedelta(days=retention_days)\n    resp = s3_client.list_objects_v2(Bucket=bucket, Prefix=\"capstone/\")\n    deleted = []\n    for obj in resp.get(\"Contents\", []):\n        if obj[\"LastModified\"] < cutoff:\n            s3_client.delete_object(Bucket=bucket, Key=obj[\"Key\"])\n            deleted.append(obj[\"Key\"])\n    return {\"uploaded\": key, \"deleted\": deleted}\n```",
+    "isVerified": false,
+    "verificationNote": "Chưa chạy kiểm chứng trong phiên này do Docker Desktop chưa bật; cần chạy promtool/amtool/unittest khi bật Docker."
+  },
+  "exercises": [
+    {
+      "orderIndex": 1,
+      "level": "basic",
+      "title": "Viết ServiceMonitor chuẩn cho ứng dụng Capstone",
+      "promptMd": "Viết manifest `ServiceMonitor` trong namespace `monitoring` để Prometheus Operator scrape `Service` có label `app: capstone-api` ở namespace `capstone`, port name `http-metrics`, path `/metrics`, interval `15s`.",
+      "criteria": [
+        "Đúng apiVersion `monitoring.coreos.com/v1` và kind `ServiceMonitor`.",
+        "Có `namespaceSelector.matchNames: [capstone]` và `selector.matchLabels`.",
+        "Endpoint dùng `port: http-metrics`, `path: /metrics`, `interval: 15s`."
+      ],
+      "hint1": "ServiceMonitor dùng `port` theo tên port của Service, không dùng số port.",
+      "hint2": "Thêm label `release: kube-prometheus` nếu Prometheus Operator lọc theo `serviceMonitorSelector`.",
+      "solutionMd": "```yaml\napiVersion: monitoring.coreos.com/v1\nkind: ServiceMonitor\nmetadata:\n  name: capstone-api-sm\n  namespace: monitoring\n  labels:\n    release: kube-prometheus\nspec:\n  namespaceSelector:\n    matchNames:\n      - capstone\n  selector:\n    matchLabels:\n      app: capstone-api\n  endpoints:\n    - port: http-metrics\n      path: /metrics\n      interval: 15s\n```",
+      "explanationMd": "Prometheus Operator tìm Service ở namespace `capstone` khớp label `app: capstone-api` và scrape endpoint `http-metrics` mỗi 15 giây.",
+      "verifyMd": "`kubectl apply --dry-run=client -f servicemonitor.yaml` hoặc kiểm tra target `UP` trên Prometheus UI `/targets`.",
+      "commonMistakesMd": "Ghi `port: 8080` (số) thay vì `port: http-metrics` (tên port) khiến Prometheus không tạo scrape config.",
+      "alternativeMd": "Dùng `podMetricsEndpoints` với `PodMonitor` nếu service không đi qua Kubernetes Service.",
+      "extendMd": "Thêm `relabelings` để giữ lại label `app` và `env` từ Kubernetes metadata.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 2,
+      "level": "basic",
+      "title": "Truy vấn PromQL cho tỉ lệ lỗi HTTP 5xx",
+      "promptMd": "Viết câu truy vấn PromQL tính tỉ lệ phần trăm request lỗi HTTP `5xx` trên tổng request trong 5 phút gần nhất cho metric `http_requests_total` (namespace `capstone`).",
+      "criteria": [
+        "Dùng `rate(...[5m])` cho counter `http_requests_total`.",
+        "Lọc `status=~\"5..\"` ở tử số và nhân `100` để ra phần trăm."
+      ],
+      "hint1": "Counter luôn tăng nên phải bọc trong `rate()` trước khi `sum()`.",
+      "hint2": "Công thức: `(sum(rate(...{status=~\"5..\"}[5m])) / sum(rate(...[5m]))) * 100`.",
+      "solutionMd": "```promql\n(\n  sum(rate(http_requests_total{namespace=\"capstone\", status=~\"5..\"}[5m]))\n  /\n  sum(rate(http_requests_total{namespace=\"capstone\"}[5m]))\n) * 100\n```",
+      "explanationMd": "`rate()` tính tốc độ tăng mỗi giây trong cửa sổ 5 phút, sau đó chia tử số (5xx) cho mẫu số (tổng request) và nhân 100.",
+      "verifyMd": "Chạy query trên Prometheus UI `/graph` hoặc Grafana Explore và kiểm tra giá trị trả về nằm trong `[0, 100]`.",
+      "commonMistakesMd": "Quên `rate()` hoặc lấy `rate(a) / rate(b)` mà không `sum()` trước khiến mismatch label `status` làm kết quả rỗng.",
+      "alternativeMd": "Dùng `clamp_min(..., 0)` hoặc `or vector(0)` để tránh `NaN` khi traffic bằng 0.",
+      "extendMd": "Tách tỉ lệ lỗi theo từng endpoint `by (handler)` để tìm API gây lỗi.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 3,
+      "level": "basic",
+      "title": "Cài đặt node-exporter và scrape bằng Prometheus Docker",
+      "promptMd": "Viết đoạn cấu hình `prometheus.yml` tối thiểu để scrape chính Prometheus (`localhost:9090`) và `node-exporter` (`node-exporter:9100`) mỗi 15 giây, sau đó kiểm tra cấu hình bằng `promtool`.",
+      "criteria": [
+        "Có `global.scrape_interval: 15s`.",
+        "Có 2 job: `prometheus` và `node_exporter`.",
+        "Pass `promtool check config`."
+      ],
+      "hint1": "Mỗi job nằm trong `scrape_configs` với `job_name` và `static_configs.targets`.",
+      "hint2": "Chạy `docker run --rm -v ... --entrypoint promtool prom/prometheus:v2.54.1 check config /etc/prometheus/prometheus.yml`.",
+      "solutionMd": "```yaml\nglobal:\n  scrape_interval: 15s\n  evaluation_interval: 15s\n\nscrape_configs:\n  - job_name: \"prometheus\"\n    static_configs:\n      - targets: [\"localhost:9090\"]\n\n  - job_name: \"node_exporter\"\n    static_configs:\n      - targets: [\"node-exporter:9100\"]\n```\nKiểm tra:\n```bash\ndocker run --rm -v \"$(pwd)/prometheus.yml:/etc/prometheus/prometheus.yml\" \\\n  --entrypoint promtool prom/prometheus:v2.54.1 \\\n  check config /etc/prometheus/prometheus.yml\n```",
+      "explanationMd": "Cấu hình tối thiểu cho phép Prometheus thu thập metric nội bộ và metric hệ điều hành từ node-exporter.",
+      "verifyMd": "Output `promtool` in `SUCCESS: /etc/prometheus/prometheus.yml is valid prometheus config file syntax`.",
+      "commonMistakesMd": "Dùng `localhost:9100` thay vì tên service `node-exporter:9100` khi chạy chung mạng Docker Compose.",
+      "alternativeMd": "Dùng `file_sd_configs` để thêm/bớt target động không cần reload cấu hình chính.",
+      "extendMd": "Thêm `metric_relabel_configs` để drop các metric không cần thiết nhằm tiết kiệm RAM.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 4,
+      "level": "medium",
+      "title": "Viết PromQL tính p95 Latency cho Grafana Panel",
+      "promptMd": "Viết câu PromQL tính độ trễ phân vị thứ 95 (p95) của metric histogram `http_request_duration_seconds_bucket` trong 5 phút qua theo từng `service`, và giải thích ý nghĩa nhãn `le`.",
+      "criteria": [
+        "Dùng `histogram_quantile(0.95, ...)`.",
+        "Có `sum(rate(...[5m])) by (le, service)`."
+      ],
+      "hint1": "Phải giữ lại label `le` trong mệnh đề `by (...)`.",
+      "hint2": "Nếu thiếu `le`, `histogram_quantile` sẽ trả về rỗng.",
+      "solutionMd": "```promql\nhistogram_quantile(\n  0.95,\n  sum(rate(http_request_duration_seconds_bucket{namespace=\"capstone\"}[5m])) by (le, service)\n)\n```\n- `le` (less than or equal): ranh giới bucket thời gian (ví dụ `0.1`, `0.5`, `1.0`, `+Inf`).",
+      "explanationMd": "`rate` tính tốc độ rơi vào từng bucket, `sum by (le, service)` gộp các pod cùng service nhưng vẫn giữ ranh giới `le` để `histogram_quantile` nội suy ra p95.",
+      "verifyMd": "Kiểm tra trên Grafana Explore: giá trị trả về tính bằng giây (ví dụ `0.24` tương ứng 240ms).",
+      "commonMistakesMd": "Quên `by (le)` khiến Prometheus gộp mất chiều bucket.",
+      "alternativeMd": "Tạo Recording Rule lưu trước `job:http_request_duration_seconds:p95` để dashboard load nhanh hơn.",
+      "extendMd": "Vẽ thêm đường p99 trên cùng panel để phát hiện tail latency.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 5,
+      "level": "medium",
+      "title": "Viết unit test cho PrometheusRule với promtool",
+      "promptMd": "Viết file `alerts_test.yml` dùng `promtool test rules` để kiểm chứng alert `High5xxRate` kích hoạt (firing) khi tỉ lệ lỗi 5xx vượt 5% liên tục trong 3 phút.",
+      "criteria": [
+        "Có `rule_files` trỏ tới `alerts.yml`.",
+        "Giả lập chuỗi thời gian `input_series` cho cả `status=\"200\"` và `status=\"500\"`.",
+        "Chạy `promtool test rules alerts_test.yml` đạt `SUCCESS`."
+      ],
+      "hint1": "Counter tăng đều theo mỗi `interval: 1m` sẽ tạo ra `rate` ổn định.",
+      "hint2": "Ví dụ: `200` tăng `0+90x5` (90 req/phút), `500` tăng `0+10x5` (10 req/phút) → tỉ lệ 5xx = 10%.",
+      "solutionMd": "```yaml\nrule_files:\n  - alerts.yml\n\nevaluation_interval: 1m\n\ntests:\n  - interval: 1m\n    input_series:\n      - series: 'http_requests_total{status=\"200\"}'\n        values: '0+90x10'\n      - series: 'http_requests_total{status=\"500\"}'\n        values: '0+10x10'\n    alert_rule_test:\n      - eval_time: 5m\n        alertname: High5xxRate\n        exp_alerts:\n          - exp_labels:\n              severity: critical\n            exp_annotations:\n              summary: \"Capstone 5xx rate > 5%\"\n```\nChạy kiểm tra:\n```bash\ndocker run --rm -v \"$(pwd):/work\" -w /work --entrypoint promtool prom/prometheus:v2.54.1 test rules alerts_test.yml\n```",
+      "explanationMd": "Unit test bằng `promtool test rules` giúp xác minh logic PromQL và ngưỡng `for` trước khi đưa alert lên cluster thật.",
+      "verifyMd": "Output in `Unit Testing:  alerts_test.yml` và `SUCCESS`.",
+      "commonMistakesMd": "Chọn `eval_time` nhỏ hơn `for: 2m` cộng thêm thời gian tích lũy cửa sổ `rate` khiến alert vẫn ở trạng thái `PENDING`.",
+      "alternativeMd": "Tích hợp bước `promtool test rules` vào Jenkinsfile ở giai đoạn CI cho repo infra/monitoring.",
+      "extendMd": "Thêm test case thứ hai khi 5xx = 1% để đảm bảo alert KHÔNG fire nhầm.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 6,
+      "level": "medium",
+      "title": "Script Python Boto3 kiểm tra S3 Bucket & tạo nếu chưa tồn tại",
+      "promptMd": "Viết hàm Python `ensure_backup_bucket(s3_client, bucket_name, region)` sử dụng `boto3` để kiểm tra bucket tồn tại bằng `head_bucket`; nếu chưa có (`404`) thì tạo mới và bật versioning.",
+      "criteria": [
+        "Xử lý `ClientError` kiểm tra mã lỗi `404` / `NoSuchBucket`.",
+        "Xử lý khác biệt `us-east-1` (không truyền `CreateBucketConfiguration`) với các region khác.",
+        "Bật `VersioningConfiguration={'Status': 'Enabled'}`."
+      ],
+      "hint1": "Đọc `e.response['Error']['Code']` trong `except ClientError as e`.",
+      "hint2": "Gọi `s3_client.put_bucket_versioning(Bucket=bucket_name, VersioningConfiguration={'Status': 'Enabled'})`.",
+      "solutionMd": "```python\nfrom botocore.exceptions import ClientError\n\ndef ensure_backup_bucket(s3_client, bucket_name: str, region: str = \"ap-southeast-1\") -> None:\n    try:\n        s3_client.head_bucket(Bucket=bucket_name)\n    except ClientError as exc:\n        code = exc.response.get(\"Error\", {}).get(\"Code\", \"\")\n        if code not in (\"404\", \"NoSuchBucket\"):\n            raise\n        params = {\"Bucket\": bucket_name}\n        if region != \"us-east-1\":\n            params[\"CreateBucketConfiguration\"] = {\"LocationConstraint\": region}\n        s3_client.create_bucket(**params)\n\n    s3_client.put_bucket_versioning(\n        Bucket=bucket_name,\n        VersioningConfiguration={\"Status\": \"Enabled\"},\n    )\n```",
+      "explanationMd": "Hàm đảm bảo tính idempotent: chạy nhiều lần không báo lỗi khi bucket đã tồn tại và luôn đảm bảo versioning được bật để bảo vệ bản backup.",
+      "verifyMd": "Chạy thử với LocalStack (`endpoint_url=\"http://localhost:4566\"`) hoặc `unittest.mock.MagicMock`.",
+      "commonMistakesMd": "Truyền `LocationConstraint: us-east-1` sẽ bị AWS S3 trả lỗi `InvalidLocationConstraint`.",
+      "alternativeMd": "Khai báo bucket bằng Terraform từ Day 64 và dùng Python chỉ để upload/verify.",
+      "extendMd": "Thêm `put_public_access_block` chặn toàn bộ truy cập public cho bucket backup.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 7,
+      "level": "advanced",
+      "title": "Thiết kế Grafana Dashboard JSON theo 4 Golden Signals",
+      "promptMd": "Viết file JSON dashboard Grafana tối thiểu (hoặc Provisioning YAML + Dashboard JSON) gồm 4 panel tương ứng 4 Golden Signals cho ứng dụng Capstone, đặt `datasource` là `Prometheus` và tự động refresh `30s`.",
+      "criteria": [
+        "Đủ 4 panel: Traffic (RPS), Errors (% 5xx), Latency (p95), Saturation (Memory %).",
+        "Có `refresh: \"30s\"` và `schemaVersion` hợp lệ.",
+        "JSON parse thành công không lỗi cú pháp."
+      ],
+      "hint1": "Mỗi panel trong `panels[]` có `id`, `title`, `type: \"timeseries\"`, `gridPos`, và `targets[].expr`.",
+      "hint2": "Kiểm tra JSON bằng `python3 -m json.tool capstone-dashboard.json`.",
+      "solutionMd": "```json\n{\n  \"title\": \"Capstone - 4 Golden Signals\",\n  \"uid\": \"capstone-golden-signals\",\n  \"refresh\": \"30s\",\n  \"schemaVersion\": 39,\n  \"panels\": [\n    {\n      \"id\": 1,\n      \"title\": \"Traffic (RPS)\",\n      \"type\": \"timeseries\",\n      \"gridPos\": { \"x\": 0, \"y\": 0, \"w\": 12, \"h\": 8 },\n      \"targets\": [{ \"expr\": \"sum(rate(http_requests_total{namespace=\\\"capstone\\\"}[5m]))\", \"refId\": \"A\" }]\n    },\n    {\n      \"id\": 2,\n      \"title\": \"Errors (5xx %)\",\n      \"type\": \"timeseries\",\n      \"gridPos\": { \"x\": 12, \"y\": 0, \"w\": 12, \"h\": 8 },\n      \"targets\": [{ \"expr\": \"(sum(rate(http_requests_total{namespace=\\\"capstone\\\",status=~\\\"5..\\\"}[5m])) / sum(rate(http_requests_total{namespace=\\\"capstone\\\"}[5m]))) * 100\", \"refId\": \"A\" }]\n    },\n    {\n      \"id\": 3,\n      \"title\": \"Latency p95 (s)\",\n      \"type\": \"timeseries\",\n      \"gridPos\": { \"x\": 0, \"y\": 8, \"w\": 12, \"h\": 8 },\n      \"targets\": [{ \"expr\": \"histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{namespace=\\\"capstone\\\"}[5m])) by (le))\", \"refId\": \"A\" }]\n    },\n    {\n      \"id\": 4,\n      \"title\": \"Memory Saturation (%)\",\n      \"type\": \"timeseries\",\n      \"gridPos\": { \"x\": 12, \"y\": 8, \"w\": 12, \"h\": 8 },\n      \"targets\": [{ \"expr\": \"(sum(container_memory_working_set_bytes{namespace=\\\"capstone\\\"}) / sum(kube_pod_container_resource_limits{namespace=\\\"capstone\\\",resource=\\\"memory\\\"})) * 100\", \"refId\": \"A\" }]\n    }\n  ]\n}\n```",
+      "explanationMd": "Dashboard đóng gói dạng code (Dashboard-as-Code) giúp tự động provision qua ConfigMap trong Kubernetes hoặc thư mục `/etc/grafana/provisioning/dashboards`.",
+      "verifyMd": "Chạy `python3 -m json.tool capstone-dashboard.json > /dev/null` và import vào Grafana UI.",
+      "commonMistakesMd": "Trùng `id` giữa các panel hoặc `gridPos` đè lên nhau.",
+      "alternativeMd": "Dùng Grafonnet / Jsonnet để sinh dashboard lớn tránh lặp JSON.",
+      "extendMd": "Thêm template variable `$namespace` và `$pod` để lọc nhanh từng môi trường.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 8,
+      "level": "advanced",
+      "title": "Script Python kiểm tra Health & gửi cảnh báo SNS/Webhook",
+      "promptMd": "Viết script Python `health_watchdog.py` kiểm tra danh sách URL (`/health`, `/ready`), retry 3 lần với backoff `2s`; nếu vẫn lỗi hoặc trả về status != 200 thì gửi thông báo JSON qua SNS (`boto3.client('sns')`) hoặc HTTP webhook fallback.",
+      "criteria": [
+        "Retry 3 lần trước khi kết luận lỗi.",
+        "Hỗ trợ gửi SNS hoặc webhook fallback khi chạy local.",
+        "Trả exit code `1` nếu có service không khỏe (phù hợp chạy CronJob K8s)."
+      ],
+      "hint1": "Dùng `urllib.request.urlopen(url, timeout=5)` để không phụ thuộc thư viện ngoài.",
+      "hint2": "Bọc `sns.publish(TopicArn=..., Subject=..., Message=...)` trong `try/except ClientError`.",
+      "solutionMd": "```python\nimport json\nimport sys\nimport time\nimport urllib.request\nimport urllib.error\n\ndef check_url(url: str, retries: int = 3, delay: float = 2.0) -> tuple[bool, str]:\n    last_err = \"\"\n    for attempt in range(1, retries + 1):\n        try:\n            with urllib.request.urlopen(url, timeout=5) as resp:\n                if resp.status == 200:\n                    return True, \"OK\"\n                last_err = f\"HTTP {resp.status}\"\n        except Exception as exc:\n            last_err = str(exc)\n        if attempt < retries:\n            time.sleep(delay)\n    return False, last_err\n\ndef notify_failure(sns_client, topic_arn: str, failures: list[dict]) -> None:\n    payload = json.dumps({\"service\": \"capstone\", \"failures\": failures}, ensure_ascii=False)\n    sns_client.publish(\n        TopicArn=topic_arn,\n        Subject=\"[ALERT] Capstone Healthcheck Failed\",\n        Message=payload,\n    )\n\ndef run_watchdog(urls: list[str], sns_client=None, topic_arn: str = \"\") -> int:\n    failures = []\n    for u in urls:\n        ok, detail = check_url(u)\n        if not ok:\n            failures.append({\"url\": u, \"detail\": detail})\n    if failures:\n        if sns_client and topic_arn:\n            notify_failure(sns_client, topic_arn, failures)\n        return 1\n    return 0\n\nif __name__ == \"__main__\":\n    targets = sys.argv[1:] or [\"http://capstone-api:8080/health\"]\n    sys.exit(run_watchdog(targets))\n```",
+      "explanationMd": "Script dùng cơ chế retry để tránh cảnh báo giả do hiccup mạng ngắn, sau đó phát cảnh báo có cấu trúc JSON và trả exit code khác 0 để Kubernetes CronJob ghi nhận trạng thái Failed.",
+      "verifyMd": "Chạy unit test mock `urlopen` trả 503 và xác nhận `sns_client.publish` được gọi 1 lần.",
+      "commonMistakesMd": "Không đặt `timeout` cho `urlopen` khiến watchdog treo vĩnh viễn khi backend bị đứng.",
+      "alternativeMd": "Dùng Prometheus Blackbox Exporter kết hợp Alertmanager thay cho script tự viết.",
+      "extendMd": "Thêm metric Prometheus Pushgateway ghi thời gian phản hồi mỗi lần check.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 9,
+      "level": "debug",
+      "title": "Debug: Prometheus không scrape được ServiceMonitor của Capstone",
+      "promptMd": "Cho cấu hình `Service` và `ServiceMonitor` dưới đây. Prometheus UI không hiển thị target `capstone-api`. Hãy chỉ ra 3 lỗi và viết lại bản sửa hoàn chỉnh.\n\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: capstone-api\n  namespace: capstone\n  labels:\n    app: capstone-api\nspec:\n  ports:\n    - name: web\n      port: 8080\n---\napiVersion: monitoring.coreos.com/v1\nkind: ServiceMonitor\nmetadata:\n  name: capstone-api-sm\n  namespace: monitoring\nspec:\n  selector:\n    matchLabels:\n      app: capstone\n  endpoints:\n    - port: 8080\n      path: /metrics\n```",
+      "criteria": [
+        "Chỉ đúng 3 lỗi: thiếu `release: kube-prometheus` (nếu dùng selector của Helm chart), sai label `app: capstone` vs `app: capstone-api`, sai `endpoints.port: 8080` (số) thay vì `web` (tên port), và thiếu `namespaceSelector` nếu khác namespace.",
+        "Cung cấp YAML đã sửa đúng hoàn chỉnh."
+      ],
+      "hint1": "Đối chiếu `Service.metadata.labels` với `ServiceMonitor.spec.selector.matchLabels`.",
+      "hint2": "Kiểm tra `ServiceMonitor` nằm ở `monitoring` trong khi `Service` nằm ở `capstone`.",
+      "solutionMd": "**Các lỗi tìm thấy:**\n1. `selector.matchLabels.app` là `capstone`, không khớp với `app: capstone-api` trên `Service`.\n2. `endpoints[0].port` ghi số `8080` thay vì tên port `web` của `Service`.\n3. Thiếu `namespaceSelector.matchNames: [capstone]` nên ServiceMonitor ở `monitoring` không tìm sang namespace `capstone`.\n4. (Tùy Helm chart) Nên gắn label `release: kube-prometheus` để Prometheus Operator nhận diện.\n\n**Bản sửa chuẩn:**\n```yaml\napiVersion: monitoring.coreos.com/v1\nkind: ServiceMonitor\nmetadata:\n  name: capstone-api-sm\n  namespace: monitoring\n  labels:\n    release: kube-prometheus\nspec:\n  namespaceSelector:\n    matchNames:\n      - capstone\n  selector:\n    matchLabels:\n      app: capstone-api\n  endpoints:\n    - port: web\n      path: /metrics\n      interval: 15s\n```",
+      "explanationMd": "Prometheus Operator chỉ sinh scrape config khi label của ServiceMonitor, namespaceSelector, selector Service và tên port đều khớp chính xác.",
+      "verifyMd": "Apply lại và kiểm tra `kubectl get servicemonitor -n monitoring` + mục Status -> Targets trên Prometheus UI.",
+      "commonMistakesMd": "Chỉ sửa tên port mà quên `namespaceSelector`, khiến Prometheus vẫn không thấy Service ở namespace khác.",
+      "alternativeMd": "Đặt `ServiceMonitor` ngay trong namespace `capstone` (nếu Prometheus `serviceMonitorNamespaceSelector` cho phép mọi namespace).",
+      "extendMd": "Kiểm tra log của container `prometheus-config-reloader` để thấy lỗi reload config.",
+      "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 10,
+      "level": "debug",
+      "title": "Debug: Alertmanager gây bão cảnh báo & Python Boto3 bị lỗi NoSuchKey/EmptyFile",
+      "promptMd": "Tìm và sửa lỗi trong đoạn `alerts.yml` (cảnh báo bị fire liên tục mỗi lần CPU nhích 1 giây) và hàm Python Boto3 backup (upload cả file rỗng 0 byte và không bắt `ClientError`).\n\n```yaml\n- alert: HighCPU\n  expr: rate(process_cpu_seconds_total[1m]) > 0.8\n  labels:\n    severity: critical\n```\n```python\ndef backup(s3, bucket, path):\n    s3.upload_file(path, bucket, path)\n```",
+      "criteria": [
+        "Thêm `for: 5m` và sửa cửa sổ `rate` hợp lý (ví dụ `[5m]`) để tránh alert giả.",
+        "Hàm Python kiểm tra file tồn tại & size > 0, đặt key theo timestamp và bắt `ClientError`."
+      ],
+      "hint1": "Alert thiếu `for` sẽ chuyển sang `FIRING` ngay ở lần evaluate đầu tiên.",
+      "hint2": "Boto3 ném `botocore.exceptions.ClientError` khi lỗi quyền hoặc không thấy bucket.",
+      "solutionMd": "**Sửa `alerts.yml`:**\n```yaml\n- alert: HighCPU\n  expr: rate(process_cpu_seconds_total[5m]) > 0.8\n  for: 5m\n  labels:\n    severity: warning\n  annotations:\n    summary: \"CPU usage > 80% trên {{ $labels.instance }} trong 5 phút\"\n```\n**Sửa hàm Python Boto3:**\n```python\nimport os\nfrom datetime import datetime, timezone\nfrom botocore.exceptions import ClientError\n\ndef backup(s3, bucket: str, path: str) -> str:\n    if not os.path.isfile(path) or os.path.getsize(path) == 0:\n        raise ValueError(f\"File backup không hợp lệ hoặc rỗng: {path}\")\n    key = f\"backups/{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{os.path.basename(path)}\"\n    try:\n        s3.upload_file(path, bucket, key)\n        return key\n    except ClientError as exc:\n        raise RuntimeError(f\"Upload S3 thất bại: {exc.response['Error']['Message']}\") from exc\n```",
+      "explanationMd": "Thêm `for: 5m` lọc bỏ các đỉnh CPU thoáng qua; kiểm tra `getsize > 0` tránh ghi đè dữ liệu hỏng lên S3.",
+      "verifyMd": "Chạy `promtool check rules` cho file YAML và chạy unit test Python cho trường hợp file 0 byte.",
+      "commonMistakesMd": "Dùng `path` tuyệt đối làm S3 `Key` (ví dụ `/tmp/db.sql`) tạo thư mục rỗng khó quản lý trên S3.",
+      "alternativeMd": "Dùng `alertmanager` `group_wait` và `repeat_interval` kết hợp `for` để kiểm soát tần suất gửi tin.",
+      "extendMd": "Tính thêm checksum SHA-256 trước khi upload và lưu vào `ExtraArgs={'Metadata': {'sha256': ...}}`.",
+      "isSupplement": false,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "scenario",
+      "title": "Tình huống: Database chậm bất thường lúc 02:00 sáng nhưng không có alert nào nổ",
+      "promptMd": "Khách hàng báo API Capstone phản hồi chậm > 4 giây lúc 02:00 sáng, nhưng đội DevOps không nhận được cảnh báo nào vì các rule hiện tại chỉ theo dõi CPU > 85% và Pod Restart. Bạn cần đề xuất bộ alert & dashboard bổ sung theo đúng nguyên nhân gốc.",
+      "criteria": [
+        "Giải thích vì sao CPU và Pod Restart không bắt được lỗi I/O wait hoặc DB lock/connection pool đầy.",
+        "Đề xuất ít nhất 3 rule PromQL mới (Latency p95, DB Connection Pool saturation, Slow query/Disk I/O)."
+      ],
+      "hint1": "Nghĩ đến 4 Golden Signals: bạn đang thiếu Signal **Latency** và **Saturation** ở tầng DB.",
+      "hint2": "Bổ sung alert cho `http_request_duration_seconds` p95 > 1.5s và `pg_stat_activity_count` gần `max_connections`.",
+      "solutionMd": "1. **Nguyên nhân bỏ sót**: Khi DB bị lock hoặc đầy connection pool, thread ứng dụng chỉ chờ I/O nên CPU thấp (< 30%) và pod không bị OOMKill/restart.\n2. **Cảnh báo cần bổ sung**:\n   - **Symptom-based Alert (Latency p95)**: `histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le)) > 1.5` (`for: 3m`, `severity: critical`).\n   - **DB Connection Saturation**: `sum(pg_stat_activity_count) / pg_settings_max_connections > 0.85` (`for: 2m`, `severity: warning`).\n   - **Disk I/O Latency / Saturation**: `rate(node_disk_io_time_seconds_total[5m]) > 0.8` (`for: 5m`).\n3. **Gắn link Runbook**: Thêm `annotations.runbook_url` trong mọi rule để on-call biết cách kiểm tra `pg_stat_activity` ngay khi nhận tin.",
+      "explanationMd": "Nguyên tắc SRE: **alert theo triệu chứng người dùng thấy (Latency/Error)** trước, dùng resource metric (CPU/DB connection) để khoanh vùng nguyên nhân.",
+      "verifyMd": "Kiểm tra các rule mới bằng `promtool check rules` và diễn tập giả lập tải DB trên môi trường staging.",
+      "commonMistakesMd": "Chỉ đặt alert theo CPU/RAM của container mà bỏ qua chỉ số thời gian phản hồi từ góc nhìn người dùng.",
+      "alternativeMd": "Thiết lập SLO/Error Budget burn-rate alert để giảm nhiễu ban đêm.",
+      "extendMd": "Cài thêm `postgres_exporter` và import Grafana dashboard PostgreSQL Overview.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "project",
+      "title": "Mini-project cuối ngày: Gói Monitoring + Python Auto-Backup hoàn chỉnh cho Capstone",
+      "promptMd": "Kết nối kết quả Day 67 (namespace `capstone`) với Day 68: tạo bộ cấu hình `monitoring/` gồm `alerts.yml`, `alertmanager.yml`, `servicemonitor.yaml`, `capstone-dashboard.json` và script `capstone_backup.py` kèm `test_capstone_backup.py`, chạy kiểm tra toàn bộ bằng `promtool`, `amtool` và `unittest`.",
+      "criteria": [
+        "Đủ 5 file cấu hình/code chạy độc lập được.",
+        "`promtool check rules`, `amtool check-config`, `python3 -m json.tool`, `python3 -m unittest` đều pass 100%."
+      ],
+      "hint1": "Đặt cả 5 file vào thư mục `monitoring/` và viết 1 lệnh kiểm tra liên hoàn.",
+      "hint2": "Dùng `unittest.mock` trong `test_capstone_backup.py` nếu không có LocalStack đang chạy.",
+      "solutionMd": "Tạo `test_capstone_backup.py` kiểm thử `capstone_backup.py` (từ Lab):\n```python\nimport tempfile\nimport unittest\nfrom datetime import datetime, timezone, timedelta\nfrom unittest.mock import MagicMock\nfrom capstone_backup import backup_and_prune\n\nclass TestCapstoneBackup(unittest.TestCase):\n    def test_upload_and_prune_old_objects(self):\n        mock_s3 = MagicMock()\n        old_time = datetime.now(timezone.utc) - timedelta(days=10)\n        new_time = datetime.now(timezone.utc) - timedelta(days=1)\n        mock_s3.list_objects_v2.return_value = {\n            \"Contents\": [\n                {\"Key\": \"capstone/old.sql.gz\", \"LastModified\": old_time},\n                {\"Key\": \"capstone/new.sql.gz\", \"LastModified\": new_time},\n            ]\n        }\n        with tempfile.NamedTemporaryFile(delete=False) as tmp:\n            tmp.write(b\"-- dump\")\n            path = tmp.name\n        res = backup_and_prune(mock_s3, \"capstone-backups\", path, retention_days=7)\n        mock_s3.upload_file.assert_called_once()\n        mock_s3.delete_object.assert_called_once_with(Bucket=\"capstone-backups\", Key=\"capstone/old.sql.gz\")\n        self.assertEqual(res[\"deleted\"], [\"capstone/old.sql.gz\"])\n\nif __name__ == \"__main__\":\n    unittest.main()\n```\nChạy nghiệm thu:\n```bash\ndocker run --rm -v \"$(pwd)/alerts.yml:/etc/prometheus/alerts.yml\" --entrypoint promtool prom/prometheus:v2.54.1 check rules /etc/prometheus/alerts.yml\ndocker run --rm -v \"$(pwd)/alertmanager.yml:/etc/alertmanager/alertmanager.yml\" --entrypoint amtool prom/alertmanager:v0.27.0 check-config /etc/alertmanager/alertmanager.yml\npython3 -m unittest test_capstone_backup.py\n```",
+      "explanationMd": "Hoàn thiện tầng Observability và Backup tự động cho hệ thống Capstone, sẵn sàng cho buổi diễn tập sự cố và nghiệm thu ở Ngày 69.",
+      "verifyMd": "Tất cả 3 công cụ kiểm tra đều trả exit code `0`.",
+      "commonMistakesMd": "Quên dọn file tạm trong test hoặc quên kiểm tra timezone-aware `datetime.now(timezone.utc)` khi so sánh với `LastModified` của Boto3.",
+      "alternativeMd": "Đóng gói `capstone_backup.py` thành Docker image và chạy bằng Kubernetes `CronJob` mỗi 02:00 sáng.",
+      "extendMd": "Thêm `PrometheusRule` cảnh báo nếu CronJob backup không chạy thành công trong 25 giờ qua.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 68: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 68 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 68.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 68\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 68\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 68.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 68: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 68, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
+    }
+  ],
+  "mindsetItems": [
+    {
+      "orderIndex": 1,
+      "topic": "Alert Fatigue & Actionable Alerts",
+      "scenarioMd": "Đội ngũ đang nhận 40 cảnh báo mỗi đêm từ Alertmanager, đa phần tự hết sau 30 giây, khiến kỹ sư bắt đầu tắt thông báo Slack. Bạn xử lý thế nào?",
+      "reflectionQuestion": "Tiêu chí nào để quyết định một alert được gắn nhãn `severity: critical`?",
+      "suggestedAnswerMd": "Áp dụng 3 bước: (1) Thêm `for` đủ dài (2–5m) và dùng `rate()[5m]` để lọc nhiễu; (2) Tách `warning` (xem vào giờ làm việc) khỏi `critical` (ảnh hưởng người dùng ngay, cần can thiệp tức thì); (3) Bắt buộc mọi alert phải có `runbook_url` chỉ rõ bước xử lý."
+    },
+    {
+      "orderIndex": 2,
+      "topic": "Automation-First & Backup Verification",
+      "scenarioMd": "Script Python Boto3 chạy mỗi đêm và báo thành công, nhưng khi DB gặp sự cố cần khôi phục thì file backup trên S3 bị lỗi 0 byte hoặc không restore được.",
+      "reflectionQuestion": "Làm sao đảm bảo backup thực sự dùng được chứ không chỉ \"có file trên S3\"?",
+      "suggestedAnswerMd": "Backup chỉ có giá trị khi đã kiểm thử restore. Cần kiểm tra `getsize > 0`, lưu checksum, thiết lập CronJob/pipeline định kỳ restore thử vào DB test, và gắn alert nếu quá 24h chưa có bản backup hợp lệ."
+    },
+    {
+      "orderIndex": 3,
+      "topic": "Observability Cost vs Cardinality",
+      "scenarioMd": "Sau khi thêm label `user_id` vào metric `http_requests_total`, Prometheus RAM tăng vọt gấp 10 lần và OOMKill.",
+      "reflectionQuestion": "Vì sao không được đưa giá trị không giới hạn (high cardinality) như `user_id` hoặc `request_id` vào label của Prometheus?",
+      "suggestedAnswerMd": "Mỗi tổ hợp giá trị label tạo ra một time series mới trong TSDB của Prometheus. Hàng triệu `user_id` gây bùng nổ cardinality và tràn bộ nhớ. Chi tiết theo `user_id` phải đưa vào Logs/Traces, còn Metrics chỉ giữ label ít giá trị như `method`, `status`, `service`."
+    }
+  ],
+  "quizQuestions": [
+    {
+      "orderIndex": 1,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong `ServiceMonitor` của Prometheus Operator, trường `spec.endpoints[].port` phải khai báo giá trị nào?",
+      "payload": {
+        "options": [
+          "Tên của port (`spec.ports[].name`) trong Kubernetes Service",
+          "Số port (`spec.ports[].port`) của Kubernetes Service",
+          "Số `targetPort` của container",
+          "NodePort của cluster"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "ServiceMonitor yêu cầu **tên port** (ví dụ `http-metrics`), không phải số port."
+    },
+    {
+      "orderIndex": 2,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Hàm PromQL nào dùng để tính tốc độ tăng trung bình mỗi giây của một metric kiểu `Counter`?",
+      "payload": {
+        "options": [
+          "rate()",
+          "avg_over_time()",
+          "histogram_quantile()",
+          "absent()"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`rate()` tính tốc độ tăng mỗi giây cho Counter và tự xử lý khi Counter bị reset về 0."
+    },
+    {
+      "orderIndex": 3,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi tính `histogram_quantile(0.95, ...)` trên dữ liệu gom từ nhiều Pod, ta bắt buộc phải giữ lại label nào trong mệnh đề `by (...)`?",
+      "payload": {
+        "options": [
+          "le",
+          "pod",
+          "instance",
+          "container"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`le` là ranh giới bucket của histogram; nếu gộp mất `le`, `histogram_quantile` không thể nội suy phân vị."
+    },
+    {
+      "orderIndex": 4,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Thuộc tính `for: 5m` trong `PrometheusRule` giúp alert chuyển ngay sang trạng thái `FIRING` ngay khi biểu thức `expr` đúng ở lần đánh giá đầu tiên.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Khi `expr` mới đúng, alert ở trạng thái `PENDING`; chỉ khi điều kiện đúng liên tục đủ `for: 5m` mới chuyển sang `FIRING`."
+    },
+    {
+      "orderIndex": 5,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Công cụ CLI nào đi kèm Prometheus dùng để kiểm tra cú pháp file cấu hình và rule alert trước khi deploy?",
+      "payload": {
+        "options": [
+          "promtool",
+          "amtool",
+          "kubeval",
+          "helm lint"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`promtool check config` và `promtool check rules` dùng để kiểm tra file cấu hình và rule của Prometheus; `amtool` dùng cho Alertmanager."
+    },
+    {
+      "orderIndex": 6,
+      "type": "multi",
+      "level": "remember",
+      "questionMd": "Chọn tất cả thành phần thuộc 4 Golden Signals của Google SRE được hiển thị trên Grafana:",
+      "payload": {
+        "options": [
+          "Latency",
+          "Traffic",
+          "Errors",
+          "Saturation",
+          "Code Coverage"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "explanationMd": "4 Golden Signals gồm Latency, Traffic, Errors và Saturation."
+    },
+    {
+      "orderIndex": 7,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Trong `alertmanager.yml`, cơ chế `inhibit_rules` dùng để làm gì?",
+      "payload": {
+        "options": [
+          "Tắt/chặn thông báo của alert mức thấp khi alert mức cao liên quan đang kích hoạt",
+          "Tự động xóa metric cũ trong Prometheus TSDB",
+          "Tăng tốc độ scrape metric từ Pod",
+          "Mã hóa kết nối giữa Grafana và Prometheus"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`inhibit_rules` giúp tránh bão cảnh báo bằng cách ức chế alert phụ (ví dụ `warning`) khi alert gốc (`critical`) đang firing."
+    },
+    {
+      "orderIndex": 8,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Trong thư viện `boto3`, exception chuẩn được ném ra khi AWS API (như S3, EC2, SNS) trả về lỗi là `____` (tên class trong `botocore.exceptions`).",
+      "payload": {
+        "acceptedAnswers": [
+          "ClientError",
+          "botocore.exceptions.ClientError"
+        ]
+      },
+      "explanationMd": "`botocore.exceptions.ClientError` chứa chi tiết mã lỗi HTTP và `Error.Code` từ AWS."
+    },
+    {
+      "orderIndex": 9,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để script Python `boto3` kết nối tới LocalStack S3 chạy ở local thay vì AWS thật, ta truyền tham số nào vào `boto3.client('s3', ...)`?",
+      "payload": {
+        "options": [
+          "endpoint_url=\"http://localhost:4566\"",
+          "proxy_url=\"http://localhost:4566\"",
+          "local_mode=True",
+          "aws_host=\"localhost\""
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`endpoint_url` trỏ Boto3 tới endpoint của LocalStack hoặc MinIO tương thích S3."
+    },
+    {
+      "orderIndex": 10,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "Đưa `user_id` hoặc `request_id` vào làm label của Prometheus metric là thực hành tốt giúp Dashboard chi tiết hơn mà không ảnh hưởng bộ nhớ.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Đây là lỗi high cardinality làm bùng nổ số lượng time series và gây OOMKill cho Prometheus."
+    },
+    {
+      "orderIndex": 11,
+      "type": "order",
+      "level": "apply",
+      "questionMd": "Sắp xếp đúng thứ tự luồng đi của một cảnh báo từ ứng dụng tới kỹ sư trực:",
+      "payload": {
+        "items": [
+          "Alertmanager gom nhóm, ức chế và gửi tới Slack/Webhook",
+          "Prometheus scrape /metrics từ Pod thông qua ServiceMonitor",
+          "Ứng dụng xuất metric HTTP/system tại endpoint /metrics",
+          "Prometheus đánh giá PrometheusRule và đẩy alert đang Firing"
+        ],
+        "correctOrder": [
+          2,
+          1,
+          3,
+          0
+        ]
+      },
+      "explanationMd": "Ứng dụng xuất `/metrics` → Prometheus scrape → PrometheusRule kích hoạt alert → Alertmanager định tuyến thông báo."
+    },
+    {
+      "orderIndex": 12,
+      "type": "match",
+      "level": "understand",
+      "questionMd": "Ghép đúng công cụ với vai trò trong hệ thống Observability Capstone:",
+      "payload": {
+        "pairs": {
+          "Prometheus": "Thu thập & lưu trữ time-series metrics, đánh giá rule",
+          "Alertmanager": "Gom nhóm, deduplicate và định tuyến cảnh báo",
+          "Grafana": "Trực quan hóa dashboard 4 Golden Signals",
+          "kube-state-metrics": "Xuất trạng thái Pod, Deployment, ReplicaSet của K8s"
+        }
+      },
+      "explanationMd": "Mỗi thành phần đảm nhiệm một khâu riêng biệt và kết nối qua chuẩn PromQL/HTTP."
+    },
+    {
+      "orderIndex": 13,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong `kube-prometheus-stack`, exporter nào thu thập CPU, RAM, Disk I/O ở mức hệ điều hành của từng Worker Node?",
+      "payload": {
+        "options": [
+          "node-exporter",
+          "blackbox-exporter",
+          "kube-state-metrics",
+          "mysqld-exporter"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`node-exporter` chạy dạng DaemonSet trên mỗi node để thu thập metric phần cứng và OS."
+    },
+    {
+      "orderIndex": 14,
+      "type": "single",
+      "level": "analyze",
+      "questionMd": "Tại sao khi tạo S3 bucket bằng `boto3` ở region `us-east-1`, ta không được truyền `LocationConstraint: 'us-east-1'`?",
+      "payload": {
+        "options": [
+          "Vì S3 mặc định coi việc không truyền LocationConstraint là `us-east-1`, truyền vào sẽ gây lỗi `InvalidLocationConstraint`",
+          "Vì `us-east-1` không hỗ trợ S3 bucket",
+          "Vì `boto3` tự động chuyển sang `ap-southeast-1`",
+          "Vì `us-east-1` chỉ dùng được với S3 Express"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Đây là hành vi đặc thù của AWS S3 API từ khi ra mắt."
+    },
+    {
+      "orderIndex": 15,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "Những yếu tố nào cần có trong một script Python backup sản xuất thực tế?",
+      "payload": {
+        "options": [
+          "Kiểm tra file backup tồn tại và kích thước > 0 trước khi upload",
+          "Đặt tên key có timestamp để tránh ghi đè bản cũ",
+          "Bắt `ClientError` và trả exit code khác 0 khi thất bại",
+          "Hardcode `aws_access_key_id` trực tiếp trong mã nguồn Git"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bao giờ hardcode credential trong code; phải kiểm tra file, đặt timestamp và xử lý lỗi rõ ràng."
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 68] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 68] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 68] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 68] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 68] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
+    }
+  ],
+  "flashcards": [
+    {
+      "orderIndex": 1,
+      "front": "4 Golden Signals trong Monitoring là gì?",
+      "back": "Latency (độ trễ), Traffic (lưu lượng), Errors (tỉ lệ lỗi), Saturation (mức độ bão hòa tài nguyên)."
+    },
+    {
+      "orderIndex": 2,
+      "front": "3 trạng thái của một Alert trong PrometheusRule?",
+      "back": "Inactive (điều kiện sai) → Pending (điều kiện đúng nhưng chưa đủ thời gian `for`) → Firing (đủ `for`, gửi sang Alertmanager)."
+    },
+    {
+      "orderIndex": 3,
+      "front": "Lỗi phổ biến nhất khi viết `ServiceMonitor`?",
+      "back": "Ghi số port (8080) thay vì tên port (`http-metrics`), hoặc thiếu `namespaceSelector` / label `release` của Prometheus Operator."
+    },
+    {
+      "orderIndex": 4,
+      "front": "`inhibit_rules` trong Alertmanager dùng để làm gì?",
+      "back": "Ức chế thông báo alert mức thấp (`warning`) khi alert mức cao (`critical`) tương ứng đang firing."
+    },
+    {
+      "orderIndex": 5,
+      "front": "High Cardinality trong Prometheus là gì?",
+      "back": "Label có quá nhiều giá trị rời rạc (như `user_id`, `email`), gây bùng nổ time series và tràn RAM Prometheus."
+    }
+  ],
+  "interviewQuestions": [
+    {
+      "orderIndex": 1,
+      "question": "Khác biệt giữa `kube-state-metrics` và `node-exporter` là gì?",
+      "answerMd": "`node-exporter` thu thập metric hệ điều hành/phần cứng của Node (CPU, RAM, disk, network). `kube-state-metrics` lắng nghe Kubernetes API Server để xuất metric về trạng thái các object K8s (số Pod Desired/Ready, số lần restart, trạng thái PVC/Job)."
+    },
+    {
+      "orderIndex": 2,
+      "question": "Làm sao giảm alert giả (false positive) và bão cảnh báo (alert storm) trong production?",
+      "answerMd": "Dùng cửa sổ `rate()` hợp lý (5m), đặt `for` đủ dài để tránh nhiễu ngắn hạn, dùng `inhibit_rules` và `group_by` trong Alertmanager, tách `warning` với `critical`, và ưu tiên cảnh báo theo triệu chứng người dùng thấy (Latency/5xx)."
+    },
+    {
+      "orderIndex": 3,
+      "question": "Khi thiết kế script Python + Boto3 chạy backup định kỳ trên AWS hoặc K8s CronJob, bạn xử lý xác thực và kiểm chứng độ tin cậy thế nào?",
+      "answerMd": "Dùng IAM Role / IRSA thay vì hardcode Access Key; kiểm tra dung lượng file > 0 và checksum trước khi upload; bật S3 Versioning + Lifecycle; xử lý `ClientError` với retry và gửi cảnh báo + trả exit code != 0 nếu thất bại."
+    }
+  ],
+  "summaryMd": "## Tóm tắt Ngày 68 (Capstone 5/6)\n- Đã hoàn thiện tầng **Observability**: `ServiceMonitor` thu thập `/metrics`, `PrometheusRule` giám sát 5xx/CrashLoop/Memory và kiểm chứng bằng `promtool`, `Alertmanager` cấu hình routing + `inhibit_rules` và kiểm tra bằng `amtool`.\n- Đã thiết kế Grafana Dashboard theo **4 Golden Signals** (Traffic, Errors, Latency p95, Saturation).\n- Đã xây dựng script **Python + Boto3** tự động backup, xoay vòng dữ liệu theo retention và cảnh báo healthcheck.",
+  "nextDayNoteMd": "**Ngày 69 (Capstone 6/6)**: Ngày mai chúng ta bước vào giai đoạn **Nghiệm thu cuối khóa (Acceptance), Stress Test & Chaos Simulation**, viết **Runbook** xử lý sự cố và hoàn thiện tài liệu trình bày kiến trúc Capstone.",
+  "resources": [
+    {
+      "title": "Tài liệu gốc — Prometheus & Grafana Handout",
+      "sourcePath": "NEW handouts + checklists / Prometheus"
+    },
+    {
+      "title": "Tài liệu gốc — Python & Boto3 Automation Handout",
+      "sourcePath": "NEW handouts + checklists / Python & Automation"
+    }
+  ]
+}

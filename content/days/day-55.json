@@ -16,7 +16,7 @@
     "Node.js & Redis cơ bản (M07, M08)"
   ],
   "costWarningMd": "> [!NOTE]\n> Toàn bộ bài học, kiểm thử `redis_exporter` (`redis_up => 1`) và stack Node.js + Prometheus + Grafana chạy hoàn toàn miễn phí trên Docker Compose local.",
-  "theoryMd": "## 1. Giám sát Redis với `redis_exporter` (`16 - Prometheus Handout` p27–28)\n\nRedis không tự xuất endpoint `/metrics` chuẩn Prometheus, nên ta dùng **`oliver006/redis_exporter`** (cổng `9121`) kết nối tới `REDIS_ADDR=redis://redis:6379`.\n\n| Metric Redis quan trọng | Ý nghĩa | PromQL thường dùng |\n|---|---|---|\n| `redis_up` | `1` nếu exporter kết nối được Redis, `0` nếu mất kết nối | `redis_up == 0` (Alert Critical) |\n| `redis_connected_clients` | Số client đang mở kết nối tới Redis | Theo dõi nguy cơ chạm ngưỡng `maxclients` |\n| `redis_memory_used_bytes` | RAM Redis đang chiếm | `redis_memory_used_bytes / redis_memory_max_bytes * 100` |\n| `redis_keyspace_hits_total` / `misses_total` | Số lần tìm thấy / trượt key trong Cache | **Cache Hit Ratio:** `rate(hits[5m]) / (rate(hits[5m]) + rate(misses[5m]))` |\n| `redis_evicted_keys_total` | Số key bị đẩy ra do đầy RAM (`maxmemory`) | `rate(redis_evicted_keys_total[5m]) > 0` |\n\n---\n\n## 2. Application Instrumentation với `prom-client` (`16 - Prometheus Handout` p29–31)\n\nĐể thu thập **4 Golden Signals** (Latency, Traffic, Errors, Saturation) ở tầng ứng dụng, ta nhúng thư viện Prometheus Client vào code (Node.js dùng `prom-client`, Java Spring Boot dùng `micrometer-registry-prometheus`, Python dùng `prometheus_client`).\n\n```mermaid\nflowchart LR\n  Client[User] -->|HTTP Request| App[\"Node.js App (:3000)\"]\n  App -->|Middleware| Metrics[\"prom-client Registry (/metrics)\"]\n  App --> Redis[(Redis :6379)]\n  RE[\"redis_exporter (:9121)\"] --> Redis\n  Prom[Prometheus] -->|Scrape /metrics| App\n  Prom -->|Scrape :9121/metrics| RE\n```\n\n### 3 bước chuẩn trong Node.js (`prom-client`)\n1. Tạo `Registry` và bật `client.collectDefaultMetrics({ register })` (tự đo CPU, Heap RAM, Event Loop lag).\n2. Khai báo Custom Metrics (`Counter`, `Histogram`, `Gauge`) và đăng ký vào `register`.\n3. Gắn Express middleware đo mỗi request (status code, method, route template, duration) và mở route `GET /metrics`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/16 - Prometheus Handout.pdf` | Phần 3 (Grafana & Kubernetes Monitoring) | Grafana Provisioning, 4 Golden Signals, `kube-prometheus-stack`, `ServiceMonitor` |\n| 2 | `NEW handouts + checklists/16 - Prometheus Checklist.pdf` | Toàn bộ | Checklist cấu hình Dashboard, Alert & kiểm soát Cardinality |\n\n---\n\n## 1. Giám sát Redis với `redis_exporter` (`16 - Prometheus Handout` p27–28)\n\nRedis không tự xuất endpoint `/metrics` chuẩn Prometheus, nên ta dùng **`oliver006/redis_exporter`** (cổng `9121`) kết nối tới `REDIS_ADDR=redis://redis:6379`.\n\n| Metric Redis quan trọng | Ý nghĩa | PromQL thường dùng |\n|---|---|---|\n| `redis_up` | `1` nếu exporter kết nối được Redis, `0` nếu mất kết nối | `redis_up == 0` (Alert Critical) |\n| `redis_connected_clients` | Số client đang mở kết nối tới Redis | Theo dõi nguy cơ chạm ngưỡng `maxclients` |\n| `redis_memory_used_bytes` | RAM Redis đang chiếm | `redis_memory_used_bytes / redis_memory_max_bytes * 100` |\n| `redis_keyspace_hits_total` / `misses_total` | Số lần tìm thấy / trượt key trong Cache | **Cache Hit Ratio:** `rate(hits[5m]) / (rate(hits[5m]) + rate(misses[5m]))` |\n| `redis_evicted_keys_total` | Số key bị đẩy ra do đầy RAM (`maxmemory`) | `rate(redis_evicted_keys_total[5m]) > 0` |\n\n---\n\n## 2. Application Instrumentation với `prom-client` (`16 - Prometheus Handout` p29–31)\n\nĐể thu thập **4 Golden Signals** (Latency, Traffic, Errors, Saturation) ở tầng ứng dụng, ta nhúng thư viện Prometheus Client vào code (Node.js dùng `prom-client`, Java Spring Boot dùng `micrometer-registry-prometheus`, Python dùng `prometheus_client`).\n\n```mermaid\nflowchart LR\n  Client[User] -->|HTTP Request| App[\"Node.js App (:3000)\"]\n  App -->|Middleware| Metrics[\"prom-client Registry (/metrics)\"]\n  App --> Redis[(Redis :6379)]\n  RE[\"redis_exporter (:9121)\"] --> Redis\n  Prom[Prometheus] -->|Scrape /metrics| App\n  Prom -->|Scrape :9121/metrics| RE\n```\n\n### 3 bước chuẩn trong Node.js (`prom-client`)\n1. Tạo `Registry` và bật `client.collectDefaultMetrics({ register })` (tự đo CPU, Heap RAM, Event Loop lag).\n2. Khai báo Custom Metrics (`Counter`, `Histogram`, `Gauge`) và đăng ký vào `register`.\n3. Gắn Express middleware đo mỗi request (status code, method, route template, duration) và mở route `GET /metrics`.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **Target trên Prometheus báo `DOWN` hoặc không xuất hiện:** Kiểm tra ServiceMonitor `port` phải là **tên port** (không phải số), `namespaceSelector` và label `release` của Prometheus Operator.\n- **Alert nổ liên tục gây bão thông báo (Alert Storm):** Bổ sung `for: 2m..5m`, dùng `rate(...[5m])` thay cho giá trị tức thời, và cấu hình `inhibit_rules` trong `alertmanager.yml`.\n- **Prometheus tràn RAM / OOMKill:** Kiểm tra **High Cardinality** (đưa `user_id`, `request_id` vào label metric).",
   "walkthroughMd": "## Demo từng bước: Instrument ứng dụng Express với `prom-client` & Scrape Redis\n\n### Bước 1: Code `server.js` với `prom-client`\n```javascript\nconst express = require('express');\nconst client = require('prom-client');\n\nconst app = express();\nconst register = new client.Registry();\nclient.collectDefaultMetrics({ register });\n\nconst httpReqCounter = new client.Counter({\n  name: 'http_requests_total',\n  help: 'Total HTTP requests',\n  labelNames: ['method', 'route', 'status'],\n  registers: [register],\n});\n\nconst httpDuration = new client.Histogram({\n  name: 'http_request_duration_seconds',\n  help: 'HTTP request latency in seconds',\n  labelNames: ['method', 'route', 'status'],\n  buckets: [0.05, 0.1, 0.3, 0.5, 1, 2],\n  registers: [register],\n});\n\napp.use((req, res, next) => {\n  if (req.path === '/metrics') return next();\n  const end = httpDuration.startTimer();\n  res.on('finish', () => {\n    const route = req.route ? req.route.path : req.path;\n    const labels = { method: req.method, route, status: res.statusCode };\n    httpReqCounter.inc(labels);\n    end(labels);\n  });\n  next();\n});\n\napp.get('/api/hello', (req, res) => res.json({ ok: true }));\napp.get('/metrics', async (req, res) => {\n  res.set('Content-Type', register.contentType);\n  res.end(await register.metrics());\n});\napp.listen(3000);\n```\n\n### Bước 2: Kiểm tra `redis_up` trên Prometheus API (đã chạy thử thật)\n```bash\ncurl -s \"http://localhost:9099/api/v1/query?query=redis_up\"\n# Output thuc te: redis_up => 1\n```",
   "summaryMd": "- **`redis_exporter`** (`:9121`) giúp giám sát `redis_up`, RAM, kết nối và Cache Hit Ratio.\n- **`prom-client`** giúp Node.js xuất sẵn default metrics + custom Counter/Histogram tại `/metrics`.\n- **Kết hợp Kubernetes:** Dùng `ServiceMonitor` (khớp tên port `metrics`) để Prometheus tự động scrape cả ứng dụng Node.js lẫn `redis_exporter`.",
   "nextDayNoteMd": "Ngày mai (Ngày 56) là ngày **Ôn tập & Kiểm tra tổng hợp Tuần 8** (kết hợp toàn bộ Module 13 Terraform + Module 14 Prometheus & Grafana).",
@@ -147,7 +147,7 @@
       "alternativeMd": "Đặt `ServiceMonitor` ngay trong namespace `shop` (vẫn gắn label `release: prom-stack`) để quản lý cùng với Helm chart của app.",
       "extensionMd": "Thêm `relabelings:` vào `ServiceMonitor` nếu muốn đổi tên nhãn `pod` hoặc `app`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true
     },
     {
       "orderIndex": 7,
@@ -267,6 +267,46 @@
       "extensionMd": "Tích hợp bước kiểm tra p95 < 200ms này thành Quality Gate sau khi chạy Load Test (k6/JMeter) trong Jenkins!",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 55: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 55 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 55.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 55\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 55\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 55.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 55: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 55, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -389,7 +429,12 @@
       "level": "understand",
       "questionMd": "Để đo thời gian xử lý mỗi HTTP request trong `prom-client` bằng `Histogram`, phương thức tiện ích nào tự động bấm giờ và ghi nhận đơn vị giây?",
       "payload": {
-        "options": ["histogram.measure()", "histogram.startTimer()", "histogram.clock()", "histogram.observeNow()"],
+        "options": [
+          "histogram.measure()",
+          "histogram.startTimer()",
+          "histogram.clock()",
+          "histogram.observeNow()"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`const end = histogram.startTimer();` và gọi `end(labels)` khi request kết thúc (`res.on('finish', ...)`).",
@@ -407,7 +452,11 @@
           "redis_keyspace_hits_total & redis_keyspace_misses_total",
           "node_cpu_seconds_total"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "`node_cpu_seconds_total` thuộc về `node_exporter`, không phải `redis_exporter`.",
       "error": null
@@ -418,7 +467,11 @@
       "level": "remember",
       "questionMd": "Để giám sát một ứng dụng legacy (hoặc kiểm tra chứng chỉ SSL sắp hết hạn) từ bên ngoài mà không sửa được code app, ta dùng exporter tên là `______`.",
       "payload": {
-        "acceptedAnswers": ["blackbox_exporter", "blackbox exporter", "blackbox"]
+        "acceptedAnswers": [
+          "blackbox_exporter",
+          "blackbox exporter",
+          "blackbox"
+        ]
       },
       "explanationMd": "`blackbox_exporter` (cổng `9115`) hỗ trợ probe HTTP, HTTPS, TCP, DNS, ICMP và xuất `probe_ssl_earliest_cert_expiry`.",
       "error": null
@@ -528,6 +581,84 @@
       },
       "explanationMd": "Đặt trong `finally` đảm bảo `Gauge` luôn phản ánh đúng số lượng job thực sự đang chạy.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 55] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 55] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 55] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 55] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 55] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

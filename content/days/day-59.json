@@ -16,7 +16,7 @@
     "Jenkins CI/CD & Shared Libraries (M10)"
   ],
   "costWarningMd": "> [!NOTE]\n> Toàn bộ Jenkins CI/CD Pipeline chạy trên cụm Vagrant / Docker local **miễn phí 0 đồng**.",
-  "theoryMd": "## Tổng kết luồng CI/CD End-to-End (Phần 3/3)\n\n```mermaid\nflowchart LR\n  Git[\"Git Push (main)\"] --> WH[Webhook Trigger]\n  WH --> Test[\"Stage 1: Unit Test (mvn test)\"]\n  Test --> Ver[\"Stage 2: Bump Version + git push [ci skip]\"]\n  Ver --> Jar[\"Stage 3: mvn deploy -> Nexus (:8081)\"]\n  Jar --> Img[\"Stage 4: Docker Build & Push -> Nexus (:8082)\"]\n  Img --> Dep[\"Stage 5: sshagent -> app-node compose up\"]\n  Dep --> Smoke{\"Stage 6: Smoke Test /health\"}\n  Smoke -->|Fail| Rollback[\"Auto Rollback to PREV_IMAGE\"]\n  Smoke -->|Pass| Done[Success & Save .good_image]\n```\n\n---\n\n## Checklist nghiệm thu hoàn chỉnh Mini-Project 1 (Ngày 57–59)\n- [ ] Push code lên Git nhánh `main` tự kích hoạt Jenkins build qua Webhook.\n- [ ] Jenkins chạy Unit Test thành công; nếu test fail thì dừng ngay (không đẩy artifact lỗi lên Nexus!).\n- [ ] Dynamic Version tăng đúng số patch và commit ngược lại Git có `[ci skip]` không gây build lặp.\n- [ ] Nexus Maven Repo (`8081`) có artifact `.jar` mới và Nexus Docker Repo (`8082`) có image tag mới.\n- [ ] `app-node` tự pull image mới, chạy cùng PostgreSQL và pass Smoke Test `curl http://192.168.56.13:8080/actuator/health`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Mini-Project 1 — Ngày 3/3)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi tham khảo | Mục tiêu áp dụng |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/16 - Prometheus Handout.pdf` & `Bonus - Databases Handout.pdf` | Exporters, Alerting & DB Backup | Gắn Prometheus/Grafana giám sát stack Mini-Project 1 |\n\n---\n\n## Tổng kết luồng CI/CD End-to-End (Phần 3/3)\n\n```mermaid\nflowchart LR\n  Git[\"Git Push (main)\"] --> WH[Webhook Trigger]\n  WH --> Test[\"Stage 1: Unit Test (mvn test)\"]\n  Test --> Ver[\"Stage 2: Bump Version + git push [ci skip]\"]\n  Ver --> Jar[\"Stage 3: mvn deploy -> Nexus (:8081)\"]\n  Jar --> Img[\"Stage 4: Docker Build & Push -> Nexus (:8082)\"]\n  Img --> Dep[\"Stage 5: sshagent -> app-node compose up\"]\n  Dep --> Smoke{\"Stage 6: Smoke Test /health\"}\n  Smoke -->|Fail| Rollback[\"Auto Rollback to PREV_IMAGE\"]\n  Smoke -->|Pass| Done[Success & Save .good_image]\n```\n\n---\n\n## Checklist nghiệm thu hoàn chỉnh Mini-Project 1 (Ngày 57–59)\n- [ ] Push code lên Git nhánh `main` tự kích hoạt Jenkins build qua Webhook.\n- [ ] Jenkins chạy Unit Test thành công; nếu test fail thì dừng ngay (không đẩy artifact lỗi lên Nexus!).\n- [ ] Dynamic Version tăng đúng số patch và commit ngược lại Git có `[ci skip]` không gây build lặp.\n- [ ] Nexus Maven Repo (`8081`) có artifact `.jar` mới và Nexus Docker Repo (`8082`) có image tag mới.\n- [ ] `app-node` tự pull image mới, chạy cùng PostgreSQL và pass Smoke Test `curl http://192.168.56.13:8080/actuator/health`.\n\n---\n\n## Lỗi thường gặp & Kiến trúc tích hợp (Troubleshooting)\n- **Đứt gãy giữa các tầng (Git → Jenkins → Docker → K8s/Terraform):** Luôn kiểm tra contract giữa các bước: tên image tag (`BUILD_NUMBER` / Git SHA), tên port Service vs Container, và tên secret/credentials.\n- **Không tái lập được ở môi trường sạch:** Đóng gói mọi cấu hình vào Git + Docker Compose / Helm / Terraform để chỉ cần 1 lệnh là dựng lại được từ đầu.",
   "walkthroughMd": "## Kiến trúc mẫu `Jenkinsfile` End-to-End cho Mini-Project 1\n\n```groovy\npipeline {\n  agent any\n  tools { maven 'Maven-3.9' }\n  environment {\n    NEXUS_URL      = 'http://192.168.56.12:8081'\n    NEXUS_DOCKER   = '192.168.56.12:8082'\n    IMAGE_NAME     = \"${NEXUS_DOCKER}/shop-api\"\n    APP_HOST       = '192.168.56.13'\n  }\n  stages {\n    stage('Test') {\n      steps { sh 'mvn test -B' }\n    }\n    stage('Bump Version') {\n      when { branch 'main' }\n      steps {\n        sh 'mvn build-helper:parse-version versions:set -DnewVersion=\\${parsedVersion.majorVersion}.\\${parsedVersion.minorVersion}.\\${parsedVersion.nextIncrementalVersion} versions:commit'\n        script {\n          env.APP_VER = sh(script: \"mvn help:evaluate -Dexpression=project.version -q -DforceStdout\", returnStdout: true).trim()\n        }\n      }\n    }\n    stage('Deploy JAR & Docker to Nexus') {\n      when { branch 'main' }\n      steps {\n        withCredentials([usernamePassword(credentialsId: 'nexus-ci', usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASS')]) {\n          sh '''\n            mvn deploy -DskipTests -B\n            echo \"$NEXUS_PASS\" | docker login $NEXUS_DOCKER -u \"$NEXUS_USER\" --password-stdin\n            docker build -t $IMAGE_NAME:$APP_VER .\n            docker push $IMAGE_NAME:$APP_VER\n          '''\n        }\n      }\n    }\n    stage('Commit Version Back') {\n      when { branch 'main' }\n      steps {\n        sshagent(['git-ssh-key']) {\n          sh '''\n            git config user.email \"jenkins@company.local\"\n            git config user.name \"Jenkins Bot\"\n            git add pom.xml\n            git commit -m \"ci: bump version to ${APP_VER} [ci skip]\"\n            git push origin HEAD:main\n          '''\n        }\n      }\n    }\n    stage('Deploy to app-node & Smoke Test') {\n      when { branch 'main' }\n      steps {\n        sshagent(['app-node-ssh']) {\n          sh '''\n            ssh -o StrictHostKeyChecking=no devops@$APP_HOST \"/opt/app/deploy.sh $IMAGE_NAME:$APP_VER\"\n          '''\n        }\n      }\n    }\n  }\n}\n```",
   "summaryMd": "- Đã hoàn thành **Mini-Project 1 (Ngày 57–59)**: Tích hợp liền mạch **Vagrant + Linux + Git + Ansible + Maven + Nexus + Docker + Jenkins**.\n- Pipeline đạt chuẩn Production: có test gate, dynamic versioning với `[ci skip]`, tách credentials bằng `withCredentials`/`sshagent`, và cơ chế deploy + rollback tự động.",
   "nextDayNoteMd": "Ngày mai (Ngày 60), chúng ta bắt đầu **Mini-Project 2: Cloud-Native Microservices, IaC & Observability** — Phần 1/3: **Terraform Modules cấp phát hạ tầng AWS VPC/ECR/EKS (kèm test LocalStack/Docker)**.",
@@ -263,6 +263,46 @@
       "extensionMd": "Bổ sung xuất báo cáo điểm Rubric ra file `mp1-report.txt`.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 59: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 59 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 59.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 59\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 59\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 59.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 59: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 59, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -408,7 +448,11 @@
           "Xóa hết các nhánh phụ trên Git",
           "Dùng Multibranch Pipeline"
         ],
-        "correctIndices": [0, 1, 3]
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
       },
       "explanationMd": "Nhánh `feature/*` vẫn phải chạy Test (Shift-left), chỉ bỏ qua các stage Push/Deploy Production.",
       "error": null
@@ -419,7 +463,9 @@
       "level": "remember",
       "questionMd": "Trong `Jenkinsfile`, để tự động xóa các log build cũ và chỉ giữ lại 15 bản gần nhất trong block `options`, ta dùng `buildDiscarder(______(numToKeepStr: '15'))`.",
       "payload": {
-        "acceptedAnswers": ["logRotator"]
+        "acceptedAnswers": [
+          "logRotator"
+        ]
       },
       "explanationMd": "`logRotator(numToKeepStr: '15')` tránh phình dung lượng `/var/jenkins_home/jobs/`.",
       "error": null
@@ -529,6 +575,84 @@
       },
       "explanationMd": "Fail Fast giúp tiết kiệm tài nguyên CI và dung lượng lưu trữ Nexus.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 59] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 59] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 59] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 59] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 59] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

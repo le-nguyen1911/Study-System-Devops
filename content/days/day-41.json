@@ -17,7 +17,7 @@
     "Jenkinsfile Declarative Pipeline & Credentials (M10)"
   ],
   "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud Lab (theo ASSUMPTIONS.md):**\n> - **EC2:** Chọn `t2.micro` hoặc `t3.micro` (nằm trong AWS Free Tier 750 giờ/tháng năm đầu). Nếu dùng ngoài Free Tier, giá ~$0.0104–0.012/giờ.\n> - **EBS Volume:** 30 GB General Purpose SSD (`gp2`/`gp3`) miễn phí trong Free Tier; ngoài Free Tier ~$0.08–0.10/GB/tháng.\n> - **AWS ECR:** 500 MB lưu trữ miễn phí/tháng cho Private Repository.\n> - **Dọn tài nguyên sau Lab:** Luôn `Terminate` EC2 (không chỉ Stop nếu muốn giải phóng EBS) và xóa image trên ECR khi học xong.",
-  "theoryMd": "## 1. AWS EC2 (Elastic Compute Cloud) (`09 - AWS Handout` p17–21)\n\nEC2 là dịch vụ máy ảo IaaS cốt lõi của AWS.\n\n- **AMI (Amazon Machine Image):** Template chứa OS và phần mềm cài sẵn (ví dụ Amazon Linux 2023, Ubuntu 24.04 LTS).\n- **Instance Type:** Quy định CPU, RAM, Network (ví dụ `t2.micro` 1 vCPU/1GB RAM cho Free Tier, `t3.medium`, `c5.large` tối ưu CPU, `r5.large` tối ưu RAM).\n- **Key Pair (`.pem`):** Khóa SSH để đăng nhập EC2 (Linux dùng user `ec2-user` cho Amazon Linux hoặc `ubuntu` cho Ubuntu). Bắt buộc `chmod 400 my-key.pem`.\n- **User Data:** Script chạy **một lần duy nhất** với quyền `root` khi EC2 khởi động lần đầu — rất hữu ích để tự động cài Docker và Docker Compose.\n- **Elastic IP (EIP):** IP Public tĩnh gắn vào EC2 (vì mặc định khi Stop/Start EC2, Public IPv4 động sẽ bị đổi). *Lưu ý: EIP không gắn vào EC2 đang chạy sẽ bị tính phí!*\n\n---\n\n## 2. AWS ECR (Elastic Container Registry)\n\nECR là Docker Registry riêng tư được quản lý bởi AWS, tích hợp chặt với IAM:\n- URL repository có dạng: `<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/<REPO_NAME>`\n- Token đăng nhập ECR chỉ có hiệu lực **12 giờ** và lấy động qua AWS CLI:\n\n```bash\naws ecr get-login-password --region ap-southeast-1 | \\\n  docker login --username AWS --password-stdin 123456789012.dkr.ecr.ap-southeast-1.amazonaws.com\n```\n\n---\n\n## 3. Luồng Jenkins CI/CD Deploy lên EC2 (`09 -AWS Checklist` Demos 4–7)\n\n```mermaid\nflowchart LR\n  Dev[Developer Git Push] --> Jenkins[Jenkins Pipeline]\n  Jenkins -->|1. Build JAR & Docker Image| ECR[(AWS ECR / Docker Hub)]\n  Jenkins -->|2. scp docker-compose.yml & script| EC2[AWS EC2 Target]\n  Jenkins -->|3. sshagent run server-cmds.sh| EC2\n  EC2 -->|4. docker compose pull & up -d| App[Running Containers]\n```\n\n### Các thành phần chính trên Jenkins & EC2\n1. **Jenkins Credentials:**\n   - `ec2-ssh-key`: SSH Username with private key (`ec2-user` + nội dung file `.pem`).\n   - `aws-ecr-creds` hoặc IAM Role nếu Jenkins chạy trên EC2.\n2. **Plugin `SSH Agent`:** Cho phép `Jenkinsfile` thực thi `scp` và `ssh` an toàn trong block `sshagent(['ec2-ssh-key']) { ... }`.\n3. **`server-cmds.sh` trên EC2:** Nhận tên/tag image (ví dụ `IMAGE=$1`), xuất biến môi trường `export IMAGE`, rồi chạy `docker compose -f docker-compose.yaml up -d` (tránh hardcode version trong `docker-compose.yaml`).",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/09 - AWS Handout.pdf` | Phần 2 (VPC Networking & EC2) | CIDR, Public vs Private Subnet, IGW, NAT Gateway, Route Table, Security Group vs NACL, EC2 |\n| 2 | `NEW handouts + checklists/09 - AWS Checklist.pdf` | Mục VPC & EC2 | Kiểm tra bảo mật port SSH/DB và cấu hình EC2 User Data |\n\n---\n\n## 1. AWS EC2 (Elastic Compute Cloud) (`09 - AWS Handout` p17–21)\n\nEC2 là dịch vụ máy ảo IaaS cốt lõi của AWS.\n\n- **AMI (Amazon Machine Image):** Template chứa OS và phần mềm cài sẵn (ví dụ Amazon Linux 2023, Ubuntu 24.04 LTS).\n- **Instance Type:** Quy định CPU, RAM, Network (ví dụ `t2.micro` 1 vCPU/1GB RAM cho Free Tier, `t3.medium`, `c5.large` tối ưu CPU, `r5.large` tối ưu RAM).\n- **Key Pair (`.pem`):** Khóa SSH để đăng nhập EC2 (Linux dùng user `ec2-user` cho Amazon Linux hoặc `ubuntu` cho Ubuntu). Bắt buộc `chmod 400 my-key.pem`.\n- **User Data:** Script chạy **một lần duy nhất** với quyền `root` khi EC2 khởi động lần đầu — rất hữu ích để tự động cài Docker và Docker Compose.\n- **Elastic IP (EIP):** IP Public tĩnh gắn vào EC2 (vì mặc định khi Stop/Start EC2, Public IPv4 động sẽ bị đổi). *Lưu ý: EIP không gắn vào EC2 đang chạy sẽ bị tính phí!*\n\n---\n\n## 2. AWS ECR (Elastic Container Registry)\n\nECR là Docker Registry riêng tư được quản lý bởi AWS, tích hợp chặt với IAM:\n- URL repository có dạng: `<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/<REPO_NAME>`\n- Token đăng nhập ECR chỉ có hiệu lực **12 giờ** và lấy động qua AWS CLI:\n\n```bash\naws ecr get-login-password --region ap-southeast-1 | \\\n  docker login --username AWS --password-stdin 123456789012.dkr.ecr.ap-southeast-1.amazonaws.com\n```\n\n---\n\n## 3. Luồng Jenkins CI/CD Deploy lên EC2 (`09 -AWS Checklist` Demos 4–7)\n\n```mermaid\nflowchart LR\n  Dev[Developer Git Push] --> Jenkins[Jenkins Pipeline]\n  Jenkins -->|1. Build JAR & Docker Image| ECR[(AWS ECR / Docker Hub)]\n  Jenkins -->|2. scp docker-compose.yml & script| EC2[AWS EC2 Target]\n  Jenkins -->|3. sshagent run server-cmds.sh| EC2\n  EC2 -->|4. docker compose pull & up -d| App[Running Containers]\n```\n\n### Các thành phần chính trên Jenkins & EC2\n1. **Jenkins Credentials:**\n   - `ec2-ssh-key`: SSH Username with private key (`ec2-user` + nội dung file `.pem`).\n   - `aws-ecr-creds` hoặc IAM Role nếu Jenkins chạy trên EC2.\n2. **Plugin `SSH Agent`:** Cho phép `Jenkinsfile` thực thi `scp` và `ssh` an toàn trong block `sshagent(['ec2-ssh-key']) { ... }`.\n3. **`server-cmds.sh` trên EC2:** Nhận tên/tag image (ví dụ `IMAGE=$1`), xuất biến môi trường `export IMAGE`, rồi chạy `docker compose -f docker-compose.yaml up -d` (tránh hardcode version trong `docker-compose.yaml`).\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **EC2 không SSH được dù đã mở Security Group Port 22:** Kiểm tra instance có nằm trong **Public Subnet** có gắn **Internet Gateway (`0.0.0.0/0 -> igw-...`)** và có Public IP hay không; đồng thời kiểm tra quyền file key `chmod 400 key.pem`.\n- **Private Subnet EC2 không tải được gói `apt`/`yum`:** Kiểm tra Route Table của Private Subnet đã trỏ `0.0.0.0/0` tới **NAT Gateway** đặt ở Public Subnet chưa.\n- **ALB Health Check báo `Unhealthy`:** Kiểm tra Security Group của EC2 đã cho phép traffic từ **Security Group của ALB** ở đúng cổng ứng dụng và đường dẫn `/health` trả HTTP `200` chưa.",
   "walkthroughMd": "## Demo từng bước: User Data cài Docker trên EC2 & Deploy từ Jenkins\n\n### Bước 1: Script User Data cài Docker khi tạo EC2 (Amazon Linux 2023 / Ubuntu)\n```bash\n#!/bin/bash\napt-get update -y\napt-get install -y docker.io docker-compose-v2\nsystemctl enable --now docker\nusermod -aG docker ubuntu\n```\n\n### Bước 2: Chuẩn bị `docker-compose.yaml` dùng biến môi trường `${IMAGE}`\n```yaml\nservices:\n  java-app:\n    image: ${IMAGE}\n    ports:\n      - \"8080:8080\"\n    restart: unless-stopped\n  postgres:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_PASSWORD: ${DB_PASS}\n```\n\n### Bước 3: Script `server-cmds.sh` và gọi từ `Jenkinsfile`\n```groovy\nstage('Deploy to EC2') {\n  steps {\n    sshagent(['ec2-ssh-key']) {\n      sh \"\"\"\n        scp -o StrictHostKeyChecking=no docker-compose.yaml server-cmds.sh ubuntu@${EC2_HOST}:/home/ubuntu/\n        ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} \"bash /home/ubuntu/server-cmds.sh ${ECR_REPO}:${IMAGE_TAG}\"\n      \"\"\"\n    }\n  }\n}\n```",
   "summaryMd": "- **EC2:** Chọn đúng AMI, Instance Type (`t2.micro`/`t3.micro` Free Tier), bảo mật Key Pair `chmod 400`, dùng User Data để bootstrap Docker.\n- **ECR:** Private registry chuẩn AWS, đăng nhập bằng token tạm 12h từ `aws ecr get-login-password`.\n- **Jenkins → EC2:** Dùng `sshagent` copy `docker-compose.yaml` + `server-cmds.sh`, truyền `${IMAGE_TAG}` động qua tham số để zero-hardcode version.",
   "nextDayNoteMd": "Ngày mai (Ngày 42) là ngày **Ôn tập & Kiểm tra tổng hợp Tuần 6** (kết hợp M10 Jenkins CI/CD + M11 Cloud/IAM/VPC/EC2/ECR).",
@@ -271,6 +271,46 @@
       ],
       "verifyMd": "Chạy `bash deploy-sim.sh nginx:alpine` in ra `Healthcheck OK for nginx:alpine!` và không để lại container rác.",
       "pitfallsMd": "Quên dọn container sau khi test hoặc curl ngay lập tức trước khi container kịp lắng nghe port."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thiết kế Subnet CIDR cho VPC `10.0.0.0/16` gồm 2 Public + 2 Private Subnet",
+      "promptMd": "Cho VPC CIDR `10.0.0.0/16`. Hãy chia thành 4 subnet `/24` trải đều qua 2 Availability Zone (`ap-southeast-1a` và `ap-southeast-1b`) cho 2 tầng Public (ALB/NAT) và Private (App/DB), kèm cấu hình Route Table tương ứng.",
+      "criteria": [
+        "4 CIDR không chồng lấn: `10.0.1.0/24`, `10.0.2.0/24`, `10.0.11.0/24`, `10.0.12.0/24`.",
+        "Public Route Table trỏ `0.0.0.0/0 -> igw`; Private Route Table trỏ `0.0.0.0/0 -> nat-gw`."
+      ],
+      "hint1": "Mỗi subnet `/24` có 256 IP (251 IP dùng được trên AWS vì AWS giữ 5 IP đầu/cuối).",
+      "hint2": "Private Subnet tuyệt đối không trỏ `0.0.0.0/0` ra Internet Gateway.",
+      "solutionMd": "| Tên Subnet | AZ | CIDR | Route Table (`0.0.0.0/0`) |\n|---|---|---|---|\n| `public-1a` | `ap-southeast-1a` | `10.0.1.0/24` | `igw-xxxx` |\n| `public-1b` | `ap-southeast-1b` | `10.0.2.0/24` | `igw-xxxx` |\n| `private-1a` | `ap-southeast-1a` | `10.0.11.0/24` | `nat-xxxx` |\n| `private-1b` | `ap-southeast-1b` | `10.0.12.0/24` | `nat-xxxx` |",
+      "explanationMd": "Phân bổ 2 AZ đảm bảo High Availability cho ALB và RDS Multi-AZ; tách rõ Route Table bảo vệ tầng App/DB khỏi truy cập trực tiếp từ Internet.",
+      "verifyMd": "Kiểm tra không có dải CIDR nào chồng lấn và mỗi subnet có đúng 251 usable IPs.",
+      "pitfallsMd": "Gắn Private Subnet vào nhầm Main Route Table có trỏ `0.0.0.0/0 -> igw`.",
+      "alternativeMd": "Thêm tầng `isolated-db` subnet không có route ra NAT Gateway cho RDS nội bộ.",
+      "extensionMd": "Tính số IP dùng được của subnet `/26` trên AWS (`64 - 5 = 59`).",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi EC2 trong Private Subnet không tải được gói `apt` dù Security Group đã mở Outbound",
+      "promptMd": "EC2 đặt trong Private Subnet cần chạy `apt-get update` nhưng bị timeout. Security Group đã mở toàn bộ Outbound (`0.0.0.0/0`). Hãy kiểm tra 2 nguyên nhân ở tầng VPC/Route Table/NACL và cách sửa.",
+      "criteria": [
+        "Kiểm tra Route Table của Private Subnet có route `0.0.0.0/0 -> NAT Gateway` chưa.",
+        "Kiểm tra NAT Gateway có đang nằm trong Public Subnet (có IGW) và NACL có mở ephemeral ports (`1024-65535`) chiều về không."
+      ],
+      "hint1": "NACL là **Stateless**, khác với Security Group là **Stateful**!",
+      "hint2": "NAT Gateway phải đặt ở **Public Subnet**, không phải Private Subnet.",
+      "solutionMd": "1. **Kiểm tra Route Table:** Đảm bảo Private Route Table có dòng `0.0.0.0/0 -> nat-xxxx` và NAT Gateway phải nằm trong **Public Subnet** (nơi có `0.0.0.0/0 -> igw`).\n2. **Kiểm tra Network ACL (NACL):** Vì NACL là stateless, ngoài rule cho phép Outbound HTTP/HTTPS (`80`/`443`), Inbound của NACL phải mở cổng trả về (ephemeral ports `1024–65535`).",
+      "explanationMd": "Lỗi phổ biến nhất khi dựng VPC bằng tay/Terraform là đặt NAT Gateway nhầm vào Private Subnet hoặc quên mở ephemeral port trên NACL tùy chỉnh.",
+      "verifyMd": "Dùng AWS VPC Reachability Analyzer từ Private EC2 ra `0.0.0.0/0`.",
+      "pitfallsMd": "Nhầm lẫn tính Stateful của Security Group với Stateless của NACL.",
+      "alternativeMd": "Dùng VPC Endpoint (Gateway Endpoint cho S3/DynamoDB, Interface Endpoint cho ECR) để không tốn phí NAT Gateway.",
+      "extensionMd": "Ước tính chi phí NAT Gateway (~0.045 USD/giờ + 0.045 USD/GB) và nhớ xóa khi xong lab.",
+      "isSupplement": false,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -528,6 +568,84 @@
         ],
         "correctIndex": 1
       }
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 41] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 41] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 41] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 41] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 41] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

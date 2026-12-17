@@ -14,7 +14,7 @@
     "Hoàn thành Module 1 & Module 2 (Ngày 1-10): hiểu về Virtualization, Linux CLI, SSH và networking cơ bản."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Vagrant là gì & Tại sao cần Vagrant?\n**Vagrant** (của HashiCorp) là công cụ quản lý vòng đời máy ảo (VM) bằng file cấu hình văn bản **`Vagrantfile`** (viết bằng ngôn ngữ Ruby DSL đơn giản).\n\n### Vấn đề trước khi có Vagrant\n- Tạo VM thủ công trên VirtualBox GUI tốn thời gian, dễ sai cấu hình giữa các thành viên (\"Works on my machine\").\n- Khó chia sẻ nhanh môi trường gồm nhiều VM kết nối mạng với nhau.\n\n### Kiến trúc Vagrant\n```mermaid\nflowchart LR\n    U[\"Kỹ sư DevOps / CLI\"] --> V[\"Vagrant (Đọc Vagrantfile)\"]\n    V --> B[\"Vagrant Box (Base Image)\"]\n    V --> P[\"Provider: VirtualBox / VMware / Libvirt\"]\n    P --> VM1[\"VM Linux (CentOS / Ubuntu)\"]\n    H[\"Thư mục dự án trên Host\"] <-->|\"Synced Folder (/vagrant)\"| VM1\n```\n\n---\n\n## 2. Quản lý Vagrant Box & Vòng đời VM\n**Box** là file ảnh cơ sở (base image) đã đóng gói sẵn hệ điều hành (ví dụ `ubuntu/jammy64`, `generic/ubuntu2204`, `eurolinux-vagrant/centos-stream-9`).\n\n### Bảng lệnh Vagrant cốt lõi\n| Lệnh | Tác dụng | Ghi chú |\n| --- | --- | --- |\n| `vagrant box list` | Xem danh sách box đã tải về máy host | Lưu mặc định tại `~/.vagrant.d/boxes` |\n| `vagrant box add <ten-box>` | Tải box từ Vagrant Cloud về máy | VD: `vagrant box add ubuntu/jammy64` |\n| `vagrant box remove <ten-box>` | Xóa box khỏi máy để giải phóng ổ cứng | Cần chỉ định `--provider` nếu có nhiều bản |\n| `vagrant init <ten-box>` | Sinh file `Vagrantfile` mẫu ở thư mục hiện tại | Thêm `-m` (`--minimal`) để tạo file gọn không comment |\n| `vagrant up` | Khởi tạo (lần đầu) hoặc bật VM lên | Cờ `--provider=virtualbox` chỉ định provider |\n| `vagrant status` | Xem trạng thái VM (`running`, `poweroff`, `not created`) | Chạy trong thư mục chứa `Vagrantfile` |\n| `vagrant ssh` | SSH thẳng vào VM (dùng key tự động của Vagrant) | Mặc định user `vagrant` có `sudo` không cần pass |\n| `vagrant halt` | Tắt VM êm (giống Shutdown OS) | Giữ nguyên ổ đĩa & trạng thái trên đĩa |\n| `vagrant suspend` | Ngủ đông (lưu trạng thái RAM xuống đĩa) | Bật lại nhanh bằng `vagrant resume` nhưng tốn dung lượng đĩa |\n| `vagrant reload` | Tắt (`halt`) rồi bật lại (`up`) VM | Dùng khi sửa IP, port, RAM hoặc synced folder trong `Vagrantfile` |\n| `vagrant destroy -f` | Xóa sạch VM khỏi ổ cứng | Không ảnh hưởng `Vagrantfile` và box gốc |\n\n---\n\n## 3. Cấu trúc Vagrantfile: Network, Synced Folder & Provider\n```ruby\nVagrant.configure(\"2\") do |config|\n  config.vm.box = \"ubuntu/jammy64\"\n  config.vm.hostname = \"web-01\"\n\n  # 1. Port Forwarding: Host:8080 -> Guest:80\n  config.vm.network \"forwarded_port\", guest: 80, host: 8080\n\n  # 2. Private Network (Host-Only): giao tiếp giữa Host và các VM\n  config.vm.network \"private_network\", ip: \"192.168.56.10\"\n\n  # 3. Synced Folder: đồng bộ thư mục Host <-> Guest\n  config.vm.synced_folder \"./app\", \"/var/www/app\"\n\n  # 4. Cấu hình tài nguyên cho VirtualBox\n  config.vm.provider \"virtualbox\" do |vb|\n    vb.name = \"m03-web-01\"\n    vb.memory = \"1024\"\n    vb.cpus = 2\n  end\nend\n```\n\n### Phân biệt 3 kiểu mạng trong Vagrant\n| Kiểu mạng | Cú pháp | Cách truy cập | Khi nào dùng |\n| --- | --- | --- | --- |\n| **Forwarded Port** | `forwarded_port` | Truy cập qua `localhost:<host_port>` trên máy thật | Test nhanh web app từ trình duyệt host |\n| **Private Network** | `private_network` | Gán IP tĩnh (VD `192.168.56.10`) hoặc DHCP nội bộ | Kết nối giữa các VM (Web ↔ DB) và Ansible/SSH từ host |\n| **Public Network** | `public_network` | Bridged — VM nhận IP trực tiếp từ router mạng LAN thật | Khi cần máy khác trong cùng mạng LAN truy cập VM |\n\n- **Mặc định Synced Folder:** Thư mục chứa `Vagrantfile` trên host luôn được tự động mount vào `/vagrant` bên trong VM. Ngoài ra giao diện NAT mặc định của Vagrant luôn có card `eth0`/`enp0s3` để VM đi Internet và dùng cho `vagrant ssh`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\nHãy đọc lần lượt các tài liệu gốc sau trước khi thực hành `Vagrantfile`:\n\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 4. Vagrant/Vagrant.pdf` | Slides 1–24 | Kiến trúc Vagrant, Providers (VirtualBox/VMware), Boxes (`vagrant box add`), vòng đời `up/halt/suspend/destroy`, Synced Folders |\n| 2 | `Lesson 2. Do Lab Everything/VmSetup/Vagrant.pdf` | Toàn bộ | Cấu trúc `Vagrantfile` cơ bản và cách SSH vào VM bằng `vagrant ssh` |\n| 3 | `Lesson 5. Ansible/code/2.SyncDirectories.zip` | Giải nén xem `Vagrantfile` | Mẫu cấu hình `config.vm.synced_folder` giữa máy Host và Guest VM |\n\n---\n\n## 1. Vagrant là gì & Tại sao cần Vagrant?\n**Vagrant** (của HashiCorp) là công cụ quản lý vòng đời máy ảo (VM) bằng file cấu hình văn bản **`Vagrantfile`** (viết bằng ngôn ngữ Ruby DSL đơn giản).\n\n### Vấn đề trước khi có Vagrant\n- Tạo VM thủ công trên VirtualBox GUI tốn thời gian, dễ sai cấu hình giữa các thành viên (\"Works on my machine\").\n- Khó chia sẻ nhanh môi trường gồm nhiều VM kết nối mạng với nhau.\n\n### Kiến trúc Vagrant\n```mermaid\nflowchart LR\n    U[\"Kỹ sư DevOps / CLI\"] --> V[\"Vagrant (Đọc Vagrantfile)\"]\n    V --> B[\"Vagrant Box (Base Image)\"]\n    V --> P[\"Provider: VirtualBox / VMware / Libvirt\"]\n    P --> VM1[\"VM Linux (CentOS / Ubuntu)\"]\n    H[\"Thư mục dự án trên Host\"] <-->|\"Synced Folder (/vagrant)\"| VM1\n```\n\n---\n\n## 2. Quản lý Vagrant Box & Vòng đời VM\n**Box** là file ảnh cơ sở (base image) đã đóng gói sẵn hệ điều hành (ví dụ `ubuntu/jammy64`, `generic/ubuntu2204`, `eurolinux-vagrant/centos-stream-9`).\n\n### Bảng lệnh Vagrant cốt lõi\n| Lệnh | Tác dụng | Ghi chú |\n| --- | --- | --- |\n| `vagrant box list` | Xem danh sách box đã tải về máy host | Lưu mặc định tại `~/.vagrant.d/boxes` |\n| `vagrant box add <ten-box>` | Tải box từ Vagrant Cloud về máy | VD: `vagrant box add ubuntu/jammy64` |\n| `vagrant box remove <ten-box>` | Xóa box khỏi máy để giải phóng ổ cứng | Cần chỉ định `--provider` nếu có nhiều bản |\n| `vagrant init <ten-box>` | Sinh file `Vagrantfile` mẫu ở thư mục hiện tại | Thêm `-m` (`--minimal`) để tạo file gọn không comment |\n| `vagrant up` | Khởi tạo (lần đầu) hoặc bật VM lên | Cờ `--provider=virtualbox` chỉ định provider |\n| `vagrant status` | Xem trạng thái VM (`running`, `poweroff`, `not created`) | Chạy trong thư mục chứa `Vagrantfile` |\n| `vagrant ssh` | SSH thẳng vào VM (dùng key tự động của Vagrant) | Mặc định user `vagrant` có `sudo` không cần pass |\n| `vagrant halt` | Tắt VM êm (giống Shutdown OS) | Giữ nguyên ổ đĩa & trạng thái trên đĩa |\n| `vagrant suspend` | Ngủ đông (lưu trạng thái RAM xuống đĩa) | Bật lại nhanh bằng `vagrant resume` nhưng tốn dung lượng đĩa |\n| `vagrant reload` | Tắt (`halt`) rồi bật lại (`up`) VM | Dùng khi sửa IP, port, RAM hoặc synced folder trong `Vagrantfile` |\n| `vagrant destroy -f` | Xóa sạch VM khỏi ổ cứng | Không ảnh hưởng `Vagrantfile` và box gốc |\n\n---\n\n## 3. Cấu trúc Vagrantfile: Network, Synced Folder & Provider\n```ruby\nVagrant.configure(\"2\") do |config|\n  config.vm.box = \"ubuntu/jammy64\"\n  config.vm.hostname = \"web-01\"\n\n  # 1. Port Forwarding: Host:8080 -> Guest:80\n  config.vm.network \"forwarded_port\", guest: 80, host: 8080\n\n  # 2. Private Network (Host-Only): giao tiếp giữa Host và các VM\n  config.vm.network \"private_network\", ip: \"192.168.56.10\"\n\n  # 3. Synced Folder: đồng bộ thư mục Host <-> Guest\n  config.vm.synced_folder \"./app\", \"/var/www/app\"\n\n  # 4. Cấu hình tài nguyên cho VirtualBox\n  config.vm.provider \"virtualbox\" do |vb|\n    vb.name = \"m03-web-01\"\n    vb.memory = \"1024\"\n    vb.cpus = 2\n  end\nend\n```\n\n### Phân biệt 3 kiểu mạng trong Vagrant\n| Kiểu mạng | Cú pháp | Cách truy cập | Khi nào dùng |\n| --- | --- | --- | --- |\n| **Forwarded Port** | `forwarded_port` | Truy cập qua `localhost:<host_port>` trên máy thật | Test nhanh web app từ trình duyệt host |\n| **Private Network** | `private_network` | Gán IP tĩnh (VD `192.168.56.10`) hoặc DHCP nội bộ | Kết nối giữa các VM (Web ↔ DB) và Ansible/SSH từ host |\n| **Public Network** | `public_network` | Bridged — VM nhận IP trực tiếp từ router mạng LAN thật | Khi cần máy khác trong cùng mạng LAN truy cập VM |\n\n- **Mặc định Synced Folder:** Thư mục chứa `Vagrantfile` trên host luôn được tự động mount vào `/vagrant` bên trong VM. Ngoài ra giao diện NAT mặc định của Vagrant luôn có card `eth0`/`enp0s3` để VM đi Internet và dùng cho `vagrant ssh`.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`VT-x is not available` hoặc VM kẹt khi boot:** Bật ảo hóa trong BIOS; trên Windows nếu bật WSL2/Docker Desktop thì Hyper-V xung đột với VirtualBox (chọn dùng Hyper-V provider hoặc WSL2/Docker cho lab Linux).\n- **`Address already in use` khi forward port:** Đổi `host:` port trong `forwarded_port` (ví dụ `8080` → `8089`).\n- **Synced folder không đồng bộ hoặc báo lỗi Guest Additions:** Chạy `vagrant plugin install vagrant-vbguest` hoặc dùng `type: \"rsync\"`.",
   "walkthroughMd": "## Walkthrough: Dựng một Ubuntu VM có IP tĩnh và Port Forwarding bằng Vagrant\n\n### Bước 1: Tạo thư mục dự án và khởi tạo Vagrantfile tối giản\n```bash\nmkdir -p ~/vagrant-lab/day11 && cd ~/vagrant-lab/day11\nvagrant init -m ubuntu/jammy64\n```\n\n### Bước 2: Chỉnh sửa `Vagrantfile` với Private IP, Forwarded Port và RAM 1GB\n```ruby\nVagrant.configure(\"2\") do |config|\n  config.vm.box = \"ubuntu/jammy64\"\n  config.vm.hostname = \"day11-vm\"\n  config.vm.network \"forwarded_port\", guest: 80, host: 8081\n  config.vm.network \"private_network\", ip: \"192.168.56.11\"\n  config.vm.provider \"virtualbox\" do |vb|\n    vb.memory = \"1024\"\n    vb.cpus = 1\n  end\nend\n```\n\n### Bước 3: Kiểm tra cú pháp, khởi chạy VM và SSH vào kiểm tra\n```bash\nvagrant validate\nvagrant up\nvagrant ssh -c \"hostname && ip -4 addr show | grep 192.168.56.11 && ls -la /vagrant\"\n```\nOutput mong đợi:\n- `vagrant validate` báo `Vagrantfile validated successfully.`\n- `vagrant ssh -c ...` in hostname `day11-vm`, IP `192.168.56.11` và thấy file `Vagrantfile` nằm trong `/vagrant`.\n\n### Bước 4: Dọn dẹp VM khi kết thúc\n```bash\nvagrant halt\n# Hoặc xóa hoàn toàn nếu không dùng nữa:\n# vagrant destroy -f\n```",
   "summaryMd": "## Tóm tắt Ngày 11\n- **Vagrant** quản lý VM bằng code (`Vagrantfile` dùng Ruby DSL), tách biệt phần khai báo cấu hình khỏi Hypervisor (`virtualbox`, `libvirt`...).\n- **Box** là ảnh hệ điều hành gốc; dùng `vagrant box list/add/remove` để quản lý.\n- **Lifecycle:** `init` → `up` → `ssh` → `halt` / `suspend` / `reload` → `destroy`.\n- **Networking:** `forwarded_port` map cổng về `localhost`; `private_network` tạo mạng nội bộ giữa host và các VM; `public_network` cầu nối ra mạng LAN thật.\n- **Synced Folder:** Mặc định thư mục dự án trên host gắn vào `/vagrant` bên trong VM.",
   "nextDayNoteMd": "Ngày mai (Ngày 12) chúng ta sẽ học **Vagrant Provisioning** (tự động cài phần mềm bằng Shell và Ansible khi `vagrant up`), **Multi-VM Vagrantfile** và hoàn thành **Mini-Project Module 3**.",
@@ -271,6 +271,46 @@
       ],
       "verifyMd": "`curl -s http://localhost:8080` và `curl -s http://192.168.56.40` đều trả về `<h1>Day 11 Mini-Project: Vagrant + Nginx</h1>`.",
       "pitfallsMd": "Cài `nginx` trước hoặc chạy `vagrant up` khi cổng `8080` trên host đang bị service khác chiếm mà không bật `auto_correct: true`."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Cấu hình Synced Folder chọn lọc (`disabled: true` và `rsync`)",
+      "promptMd": "Trong dự án có thư mục `node_modules` rất nặng khiến VirtualBox shared folder chạy chậm. Hãy viết đoạn cấu hình `Vagrantfile` tắt mount mặc định `/vagrant` và chỉ mount thư mục `./app` sang `/opt/app` dùng `type: \"rsync\"` với tùy chọn loại trừ `.git/` và `node_modules/`.",
+      "criteria": [
+        "Tắt `/vagrant` bằng `disabled: true`.",
+        "Mount `./app` sang `/opt/app` với `type: \"rsync\"` và `rsync__exclude`."
+      ],
+      "hint1": "Cú pháp: `config.vm.synced_folder \".\", \"/vagrant\", disabled: true`.",
+      "hint2": "Truyền mảng `rsync__exclude: [\".git/\", \"node_modules/\"]`.",
+      "solutionMd": "```ruby\nVagrant.configure(\"2\") do |config|\n  config.vm.box = \"ubuntu/jammy64\"\n  config.vm.synced_folder \".\", \"/vagrant\", disabled: true\n  config.vm.synced_folder \"./app\", \"/opt/app\",\n    type: \"rsync\",\n    rsync__exclude: [\".git/\", \"node_modules/\"]\nend\n```",
+      "explanationMd": "Dùng `rsync` loại trừ thư mục nặng giúp giảm I/O đáng kể và tránh lỗi file permission trên VirtualBox shared folder.",
+      "verifyMd": "Kiểm tra bằng `vagrant rsync` hoặc `vagrant ssh -c 'ls -la /opt/app'`.",
+      "pitfallsMd": "Quên chạy `vagrant rsync-auto` khi sửa code trên host khiến file trong VM chưa cập nhật.",
+      "alternativeMd": "Dùng `type: \"nfs\"` trên Linux/macOS host để đồng bộ hai chiều nhanh hơn.",
+      "extensionMd": "Cấu hình thêm `owner: \"www-data\", group: \"www-data\"` cho synced folder.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `vagrant up` báo `Guest Additions version mismatch` và treo SSH",
+      "promptMd": "Khi chạy `vagrant up`, console báo `Vagrant was unable to mount VirtualBox shared folders` do lệch phiên bản VirtualBox Guest Additions trong box cũ, và lệnh `vagrant ssh` bị timeout. Hãy nêu nguyên nhân và 3 bước khắc phục chuẩn.",
+      "criteria": [
+        "Giải thích đúng lỗi lệch Guest Additions gây hỏng mount `/vagrant`.",
+        "Nêu giải pháp: cài plugin `vagrant-vbguest` hoặc đổi sang box mới / dùng `rsync`, và kiểm tra `virtualbox` GUI khi SSH timeout."
+      ],
+      "hint1": "Box tải từ Vagrant Cloud đôi khi build với VirtualBox cũ hơn bản trên máy bạn.",
+      "hint2": "Chạy `vagrant ssh-config` để xem port SSH và private key mà Vagrant đang dùng.",
+      "solutionMd": "1. **Khắc phục lỗi Guest Additions:** Cài plugin `vagrant plugin install vagrant-vbguest` hoặc chọn box chính chủ mới hơn (như `bento/ubuntu-22.04`). Nếu chỉ cần chạy nhanh, tắt shared folder mặc định (`disabled: true`) hoặc chuyển sang `type: \"rsync\"`.\n2. **Khắc phục SSH timeout:** Chạy `vagrant ssh-config` kiểm tra `Port 2222` và đường dẫn `IdentityFile`; mở giao diện VirtualBox kiểm tra màn hình console VM xem có bị kẹt boot hoặc thiếu VT-x không.",
+      "explanationMd": "Tách biệt lỗi mount shared folder khỏi lỗi kết nối SSH giúp xử lý nhanh khi dựng lab VM.",
+      "verifyMd": "Chạy `vagrant reload` và `vagrant ssh -c 'uname -a'` thành công.",
+      "pitfallsMd": "Xóa nhầm thư mục `.vagrant/` đang lưu ID máy ảo khiến Vagrant mất liên kết với VM đang chạy trong VirtualBox.",
+      "alternativeMd": "Chuyển sang dùng Docker container cho các bài tập chỉ cần Linux CLI/Python/Ansible.",
+      "extensionMd": "Dùng `VAGRANT_LOG=debug vagrant up` để xem log chi tiết quá trình boot.",
+      "isSupplement": false,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -523,6 +563,80 @@
       "explanationMd": "`vagrant global-status` liệt kê ID, tên, provider, trạng thái và thư mục gốc của mọi môi trường Vagrant trên máy.",
       "type": "fill",
       "level": "remember"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Lệnh nào trong Vagrant dùng để tải một OS box về máy local mà chưa khởi tạo VM?",
+      "payload": {
+        "options": [
+          "vagrant box add ubuntu/jammy64",
+          "vagrant init ubuntu/jammy64",
+          "vagrant up",
+          "vagrant package"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`vagrant box add` tải box về kho local; `vagrant init` chỉ tạo `Vagrantfile`."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Sự khác nhau giữa `vagrant halt`, `vagrant suspend` và `vagrant destroy` là gì?",
+      "payload": {
+        "options": [
+          "`halt` tắt nguồn VM sạch; `suspend` đóng băng trạng thái RAM xuống đĩa; `destroy` xóa hoàn toàn VM và ổ đĩa ảo",
+          "`halt` xóa sạch dữ liệu VM",
+          "`suspend` chỉ tạm ngưng synced folder",
+          "Cả 3 lệnh giống hệt nhau"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`destroy` giải phóng toàn bộ dung lượng đĩa của VM, chỉ giữ lại `Vagrantfile`."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "apply",
+      "questionMd": "Để tắt thư mục đồng bộ mặc định `/vagrant` khi gây chậm trên VirtualBox, ta khai báo `config.vm.synced_folder \".\", \"/vagrant\", disabled: true`.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Tùy chọn `disabled: true` vô hiệu hóa mount point mặc định."
+    },
+    {
+      "orderIndex": 19,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Tệp cấu hình trung tâm mô tả box, mạng, CPU/RAM và provisioner của một dự án Vagrant luôn có tên mặc định là `____`.",
+      "payload": {
+        "acceptedAnswers": [
+          "Vagrantfile"
+        ]
+      },
+      "explanationMd": "`Vagrantfile` viết bằng ngôn ngữ Ruby DSL."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Chọn các loại Provider được Vagrant hỗ trợ để chạy máy ảo:",
+      "payload": {
+        "options": [
+          "VirtualBox",
+          "VMware",
+          "Hyper-V",
+          "HTML5 Browser"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "VirtualBox là provider mặc định; VMware, Hyper-V, libvirt đều được hỗ trợ."
     }
   ],
   "flashcards": [

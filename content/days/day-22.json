@@ -14,7 +14,7 @@
     "Hoàn thành Module 1-5: hiểu logic lập trình cơ bản qua Bash scripting và cấu trúc dữ liệu YAML/JSON."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Tại sao DevOps Engineer cần Python?\nBash script rất tốt cho các tác vụ hệ thống ngắn, nhưng khi cần gọi REST API, xử lý JSON/YAML phức tạp, làm việc với AWS SDK (`boto3`), hay viết công cụ CLI bảo trì lâu dài, **Python** là lựa chọn số 1 vì cú pháp rõ ràng, thư viện chuẩn phong phú (`os`, `sys`, `json`, `subprocess`, `datetime`) và hệ sinh thái PyPI.\n\n```mermaid\nflowchart LR\n    B[\"Bash Script\"] -->|\"Tốt cho lệnh OS ngắn\"| L1[\"Giới hạn khi xử lý JSON/API phức tạp\"]\n    P[\"Python 3\"] -->|\"Cú pháp sạch + OOP + PyPI\"| L2[\"REST API, Boto3 AWS, Automation, Monitoring\"]\n```\n\n---\n\n## 2. Cú pháp cốt lõi, Hàm & Conditionals\n- **Biến & f-string:** Python tự suy luận kiểu động (`dynamic typing`), không cần khai báo kiểu.\n```python\napp_name = \"payment-api\"\nport = 8080\nprint(f\"Service {app_name} listening on port {port}\")\n```\n- **Hàm (`def`) & Phạm vi biến (Scope):**\n```python\ndef days_to_units(num_of_days: int, unit: str = \"hours\") -> str:\n    if num_of_days <= 0:\n        return \"Số ngày phải lớn hơn 0\"\n    if unit == \"hours\":\n        return f\"{num_of_days} ngày = {num_of_days * 24} giờ\"\n    return f\"{num_of_days} ngày = {num_of_days * 1440} phút\"\n```\n\n---\n\n## 3. Error Handling (`try / except`) & Loops\nTrong automation, dữ liệu đầu vào từ người dùng, file config hoặc API luôn có thể sai định dạng. Dùng `try/except` giúp script không bị crash đột ngột:\n```python\nuser_input = \"abc\"\ntry:\n    days = int(user_input)\n    if days > 0:\n        print(days * 24)\n    else:\n        print(\"Nhập số dương!\")\nexcept ValueError:\n    print(\"Lỗi: Dữ liệu nhập vào không phải số nguyên hợp lệ.\")\n```\n\n---\n\n## 4. Collections: List, Set & Dictionary\n| Cấu trúc | Đặc điểm | Ví dụ DevOps |\n| --- | --- | --- |\n| **List** `[...]` | Có thứ tự, cho phép trùng lặp, thay đổi được | `servers = [\"web01\", \"web02\", \"web01\"]` |\n| **Set** `{...}` | Không trùng lặp, loại bỏ phần tử giống nhau nhanh | `unique_ips = set(ip_list)` |\n| **Dictionary** `{k: v}` | Cặp key-value, tương đương JSON object | `host = {\"ip\": \"10.0.0.5\", \"port\": 22}` |\n\n---\n\n## 5. OOP cơ bản & Chuẩn PEP 8\n- **Class & Object** (ví dụ quản lý `User` hoặc `Server` trong hệ thống tự động hóa):\n```python\nclass Server:\n    def __init__(self, hostname: str, ip: str):\n        self.hostname = hostname\n        self.ip = ip\n\n    def info(self) -> str:\n        return f\"{self.hostname} ({self.ip})\"\n```\n- **PEP 8 (Python Enhancement Proposal 8):**\n  - Thụt lề **4 spaces** (không dùng Tab).\n  - Tên biến và hàm dùng `snake_case` (`check_server_health`); tên Class dùng `PascalCase` (`ServerConfig`); hằng số dùng `UPPER_SNAKE_CASE` (`MAX_RETRIES = 3`).\n  - Độ dài dòng tối đa khuyến nghị 79–100 ký tự, có 2 dòng trống trước class/hàm cấp cao nhất.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/13 - Programming Handout.pdf` | Phần 1 (Python Basics) | Kiểu dữ liệu, cấu trúc điều khiển, hàm, xử lý chuỗi/file trong Python cho DevOps |\n| 2 | `NEW handouts + checklists/13 - Programming Checklist.pdf` | Mục Python Basics | Tự đánh giá kỹ năng viết script Python sạch, đọc/ghi file JSON/YAML |\n\n---\n\n## 1. Tại sao DevOps Engineer cần Python?\nBash script rất tốt cho các tác vụ hệ thống ngắn, nhưng khi cần gọi REST API, xử lý JSON/YAML phức tạp, làm việc với AWS SDK (`boto3`), hay viết công cụ CLI bảo trì lâu dài, **Python** là lựa chọn số 1 vì cú pháp rõ ràng, thư viện chuẩn phong phú (`os`, `sys`, `json`, `subprocess`, `datetime`) và hệ sinh thái PyPI.\n\n```mermaid\nflowchart LR\n    B[\"Bash Script\"] -->|\"Tốt cho lệnh OS ngắn\"| L1[\"Giới hạn khi xử lý JSON/API phức tạp\"]\n    P[\"Python 3\"] -->|\"Cú pháp sạch + OOP + PyPI\"| L2[\"REST API, Boto3 AWS, Automation, Monitoring\"]\n```\n\n---\n\n## 2. Cú pháp cốt lõi, Hàm & Conditionals\n- **Biến & f-string:** Python tự suy luận kiểu động (`dynamic typing`), không cần khai báo kiểu.\n```python\napp_name = \"payment-api\"\nport = 8080\nprint(f\"Service {app_name} listening on port {port}\")\n```\n- **Hàm (`def`) & Phạm vi biến (Scope):**\n```python\ndef days_to_units(num_of_days: int, unit: str = \"hours\") -> str:\n    if num_of_days <= 0:\n        return \"Số ngày phải lớn hơn 0\"\n    if unit == \"hours\":\n        return f\"{num_of_days} ngày = {num_of_days * 24} giờ\"\n    return f\"{num_of_days} ngày = {num_of_days * 1440} phút\"\n```\n\n---\n\n## 3. Error Handling (`try / except`) & Loops\nTrong automation, dữ liệu đầu vào từ người dùng, file config hoặc API luôn có thể sai định dạng. Dùng `try/except` giúp script không bị crash đột ngột:\n```python\nuser_input = \"abc\"\ntry:\n    days = int(user_input)\n    if days > 0:\n        print(days * 24)\n    else:\n        print(\"Nhập số dương!\")\nexcept ValueError:\n    print(\"Lỗi: Dữ liệu nhập vào không phải số nguyên hợp lệ.\")\n```\n\n---\n\n## 4. Collections: List, Set & Dictionary\n| Cấu trúc | Đặc điểm | Ví dụ DevOps |\n| --- | --- | --- |\n| **List** `[...]` | Có thứ tự, cho phép trùng lặp, thay đổi được | `servers = [\"web01\", \"web02\", \"web01\"]` |\n| **Set** `{...}` | Không trùng lặp, loại bỏ phần tử giống nhau nhanh | `unique_ips = set(ip_list)` |\n| **Dictionary** `{k: v}` | Cặp key-value, tương đương JSON object | `host = {\"ip\": \"10.0.0.5\", \"port\": 22}` |\n\n---\n\n## 5. OOP cơ bản & Chuẩn PEP 8\n- **Class & Object** (ví dụ quản lý `User` hoặc `Server` trong hệ thống tự động hóa):\n```python\nclass Server:\n    def __init__(self, hostname: str, ip: str):\n        self.hostname = hostname\n        self.ip = ip\n\n    def info(self) -> str:\n        return f\"{self.hostname} ({self.ip})\"\n```\n- **PEP 8 (Python Enhancement Proposal 8):**\n  - Thụt lề **4 spaces** (không dùng Tab).\n  - Tên biến và hàm dùng `snake_case` (`check_server_health`); tên Class dùng `PascalCase` (`ServerConfig`); hằng số dùng `UPPER_SNAKE_CASE` (`MAX_RETRIES = 3`).\n  - Độ dài dòng tối đa khuyến nghị 79–100 ký tự, có 2 dòng trống trước class/hàm cấp cao nhất.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`ModuleNotFoundError` khi chạy script Python:** Kiểm tra bạn đã kích hoạt đúng `venv` chưa (`which python3`) và đã cài `pip install -r requirements.txt`.\n- **`botocore.exceptions.NoCredentialsError`:** Chưa cấu hình `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, `~/.aws/credentials`, IAM Role, hoặc quên `endpoint_url` khi chạy với LocalStack.\n- **`json.decoder.JSONDecodeError`:** Response trả về từ API không phải JSON (thường là trang HTML lỗi 502/404); luôn kiểm tra `resp.status_code` hoặc `resp.raise_for_status()` trước khi gọi `.json()`.",
   "walkthroughMd": "## Walkthrough: Xây dựng công cụ Countdown Deadline (Project 1 - Programming Handout)\n\n### Bước 1: Viết script `countdown.py` phân tích chuỗi `tên_mục_tiêu:dd.mm.yyyy`\n```python\nfrom datetime import datetime\n\ndef calculate_countdown(user_input: str) -> str:\n    try:\n        goal, deadline_str = user_input.split(\":\", 1)\n        deadline_date = datetime.strptime(deadline_str.strip(), \"%d.%m.%Y\")\n        today = datetime.now()\n        days_left = (deadline_date - today).days\n        return f\"Mục tiêu '{goal.strip()}' còn {days_left} ngày tới hạn ({deadline_str.strip()}).\"\n    except ValueError:\n        return \"Sai định dạng! Hãy nhập theo mẫu: Learn Python:31.12.2026\"\n\nif __name__ == \"__main__\":\n    sample = \"Hoàn thành Module Python:31.12.2026\"\n    print(calculate_countdown(sample))\n```\n\n### Bước 2: Chạy thử bằng Python 3\n```bash\npython3 countdown.py\n```\nOutput mong đợi: In ra số ngày còn lại tính từ ngày hiện tại đến `31.12.2026` không báo lỗi.",
   "summaryMd": "## Tóm tắt Ngày 22\n- **Python Core:** Cú pháp sạch, `def` hàm có type hints, `f-string`, xử lý lỗi an toàn với `try/except`.\n- **Collections:** `list` (danh sách có thứ tự), `set` (tập hợp duy nhất), `dict` (cặp key-value dùng để xử lý cấu hình/JSON).\n- **OOP & PEP 8:** Đóng gói thực thể hạ tầng thành Class với `__init__` và tuân thủ `snake_case` / 4 spaces.",
   "nextDayNoteMd": "Ngày mai (Ngày 23) chúng ta sẽ học **Python Modules, `pip`, làm việc với REST API (`requests` + GitLab API)** và khởi đầu **AWS `boto3`**.",
@@ -266,6 +266,46 @@
       ],
       "verifyMd": "`python3 inventory_manager.py --env prod --service nginx` in `Matched hosts: ['web01']`.",
       "pitfallsMd": "Quên xử lý trường hợp `services` thiếu trong JSON nên dùng `d.get(\"services\", [])` thay vì `d[\"services\"]`."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Phân tích file cấu hình JSON/INI và xuất báo cáo bằng Python",
+      "promptMd": "Viết script Python đọc chuỗi JSON chứa danh sách services (`name`, `port`, `status`), lọc ra các service có `status != 'UP'` và in cảnh báo có cấu trúc.",
+      "criteria": [
+        "Dùng `json.loads` / `json.dump` chuẩn.",
+        "Thoát exit code `1` nếu có service down."
+      ],
+      "hint1": "Dùng list comprehension `[s for s in data if s.get('status') != 'UP']`.",
+      "hint2": "Gọi `sys.exit(1)` khi danh sách lỗi khác rỗng.",
+      "solutionMd": "```python\nimport json, sys\n\nraw = '[{\"name\":\"api\",\"port\":8080,\"status\":\"UP\"},{\"name\":\"worker\",\"port\":9000,\"status\":\"DOWN\"}]'\nservices = json.loads(raw)\ndown = [s for s in services if s.get(\"status\") != \"UP\"]\nif down:\n    print(json.dumps({\"alert\": \"SERVICES_DOWN\", \"items\": down}, indent=2))\n    sys.exit(1)\nprint(\"ALL_UP\")\n```",
+      "explanationMd": "JSON là định dạng chuẩn của mọi REST API và cloud CLI (`aws`, `kubectl -o json`, `docker inspect`).",
+      "verifyMd": "Chạy `docker run --rm python:3.11-slim python3 -c ...` xác nhận in ra `worker` và exit code `1`.",
+      "pitfallsMd": "Dùng `s['status']` thay vì `s.get('status')` gây `KeyError` khi payload thiếu trường.",
+      "alternativeMd": "Dùng `jq` trên CLI cho các phép lọc đơn giản.",
+      "extensionMd": "Đọc dữ liệu từ `sys.stdin` để ghép pipe với `kubectl get pods -o json`.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `KeyError` và `TypeError` khi duyệt dữ liệu lồng nhau từ API",
+      "promptMd": "Đoạn code `port = cfg['server']['port']` bị crash `KeyError` khi `server` không có khóa `port`, hoặc `TypeError` khi `cfg['server']` là `None`. Hãy viết lại an toàn với giá trị mặc định `8080`.",
+      "criteria": [
+        "Dùng `(cfg.get('server') or {}).get('port', 8080)`.",
+        "Chạy pass cả khi key thiếu hoặc giá trị là `None`."
+      ],
+      "hint1": "`dict.get('server', {})` vẫn trả về `None` nếu JSON có `\"server\": null`.",
+      "hint2": "Mẫu `(d.get('k') or {})` xử lý được cả key thiếu lẫn `null`.",
+      "solutionMd": "```python\ndef get_port(cfg: dict) -> int:\n    server = cfg.get(\"server\") or {}\n    return int(server.get(\"port\") or 8080)\n\nassert get_port({}) == 8080\nassert get_port({\"server\": None}) == 8080\nassert get_port({\"server\": {\"port\": 9090}}) == 9090\n```",
+      "explanationMd": "API thực tế thường trả về `null` cho object con, nên `or {}` an toàn hơn `.get('k', {})` đơn thuần.",
+      "verifyMd": "Chạy 3 câu `assert` bằng `python3` pass không lỗi.",
+      "pitfallsMd": "Bỏ qua trường hợp giá trị là `0` nếu dùng `or 8080` với số có thể bằng 0 (nên dùng `is not None` khi 0 là hợp lệ).",
+      "alternativeMd": "Dùng Pydantic để validate schema đầu vào.",
+      "extensionMd": "Viết helper `deep_get(d, *keys, default=None)` dùng cho JSON nhiều tầng.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -519,6 +559,80 @@
       "explanationMd": "Context manager `with` đảm bảo giải phóng tài nguyên file tự động.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Hàm nào của module `json` trong Python chuyển đổi một chuỗi JSON thành `dict`/`list` Python?",
+      "payload": {
+        "options": [
+          "json.loads()",
+          "json.dumps()",
+          "json.load()",
+          "json.parse()"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`json.loads()` (load string) đọc từ chuỗi; `json.load()` đọc từ file object; `dumps()` chuyển ngược sang chuỗi JSON."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi dùng `with open('app.log', 'r', encoding='utf-8') as f:`, lợi ích lớn nhất của từ khóa `with` là gì?",
+      "payload": {
+        "options": [
+          "Tự động đóng file ngay khi thoát khối `with`, kể cả khi có exception xảy ra",
+          "Tăng tốc độ đọc file gấp 10 lần",
+          "Tự động mã hóa file",
+          "Không cần file tồn tại trước"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Context manager `with` đảm bảo giải phóng file descriptor tránh rò rỉ tài nguyên."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Trong Python, dùng `data.get('port', 8080)` an toàn hơn `data['port']` khi khóa `'port'` có thể không tồn tại.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. `data['port']` sẽ ném `KeyError` nếu thiếu khóa, còn `.get()` trả về giá trị mặc định."
+    },
+    {
+      "orderIndex": 19,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Để tạo môi trường ảo Python cô lập thư viện cho từng dự án bằng công cụ tích hợp sẵn từ Python 3, ta chạy `python3 -m ____ .venv`.",
+      "payload": {
+        "acceptedAnswers": [
+          "venv"
+        ]
+      },
+      "explanationMd": "`python3 -m venv .venv` tạo môi trường ảo chuẩn của Python."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "Chọn các kiểu dữ liệu bất biến (immutable) trong Python:",
+      "payload": {
+        "options": [
+          "tuple",
+          "str",
+          "int",
+          "list"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "`list` và `dict` là mutable (có thể thay đổi tại chỗ); `tuple`, `str`, `int` là immutable."
     }
   ],
   "flashcards": [

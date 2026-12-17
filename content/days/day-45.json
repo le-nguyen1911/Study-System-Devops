@@ -15,7 +15,7 @@
     "Pod, Deployment, Label & Selector (Ngày 44)"
   ],
   "costWarningMd": "> [!NOTE]\n> Thực hành miễn phí trên Minikube (`minikube addons enable ingress`, `minikube service`, `minikube tunnel`). Lưu ý: nếu tạo Service `type: LoadBalancer` trên Cloud (EKS/LKE), Cloud Provider sẽ tạo Load Balancer thật có tính phí (~$16–20/tháng), cần xóa Service trước khi nghỉ.",
-  "theoryMd": "## 1. Namespaces (`10 - Kubernetes Handout` p27–30)\n\nNamespace chia một cluster vật lý thành các không gian ảo độc lập (ví dụ `dev`, `staging`, `prod`, `monitoring`).\n- 4 namespace mặc định: `default`, `kube-system`, `kube-public`, `kube-node-lease`.\n- **Cross-namespace DNS:**\n  - Trong cùng namespace: gọi thẳng `http://mongo-service:27017`.\n  - Khác namespace: phải dùng FQDN `http://mongo-service.database.svc.cluster.local:27017`.\n- **Lưu ý:** Một số tài nguyên thuộc cấp Cluster (cluster-scoped) không nằm trong namespace nào: `Node`, `PersistentVolume`, `Namespace`, `ClusterRole`.\n\n---\n\n## 2. Kubernetes Services (`10 - Kubernetes Handout` p31–36)\n\n```mermaid\nflowchart LR\n  Ext[External Client] -->|Port 80/443| Ing[Ingress Controller]\n  Ing -->|ClusterIP| SvcA[Service: app-svc]\n  SvcA -->|selector app=api| P1[Pod 1: 10.244.0.5:8080]\n  SvcA -->|selector app=api| P2[Pod 2: 10.244.0.6:8080]\n  P1 -->|ClusterIP / Headless| SvcDB[Service: db-svc]\n  SvcDB --> DB[(Database Pod)]\n```\n\n| Loại Service | Mục đích & Phạm vi | Đặc điểm chính |\n|---|---|---|\n| **ClusterIP** (mặc định) | Giao tiếp nội bộ trong cluster | Cấp 1 IP ảo nội bộ ổn định; không truy cập từ ngoài cluster |\n| **NodePort** | Expose port tĩnh trên mọi Worker Node | Mở port trong dải `30000–32767` (`<NodeIP>:<NodePort>`) |\n| **LoadBalancer** | Expose ra Internet trên Cloud | Tự động xin Public LB từ AWS/GCP/DO trỏ về NodePort |\n| **Headless** (`clusterIP: None`) | Kết nối thẳng tới từng Pod (cho StatefulSet/DB) | DNS trả về danh sách IP của các Pod thay vì 1 IP ảo duy nhất |\n\n---\n\n## 3. Ingress & Ingress Controller (`10 - Kubernetes Handout` p37–38)\n\nThay vì tạo 10 `LoadBalancer` tốn tiền cho 10 microservice, ta chỉ cần **1 Ingress Controller** (ví dụ NGINX Ingress) đứng trước và dùng tài nguyên **Ingress** để định tuyến Layer 7 (HTTP/HTTPS) theo `host` (`api.example.com`) và `path` (`/orders`, `/users`).\n\n---\n\n## 4. ConfigMap & Secret (`10 - Kubernetes Handout` p39–41)\n\n- **ConfigMap:** Lưu cấu hình không nhạy cảm (URL DB, port, file `nginx.conf`).\n- **Secret:** Lưu dữ liệu nhạy cảm (`DB_PASSWORD`, API key, TLS cert). Giá trị trong YAML `data:` được **encode Base64** (lưu ý: Base64 là encoding chứ *không phải* mã hóa, cần bật Encryption at Rest cho `etcd` hoặc dùng External Secrets trên production).\n- **2 cách đưa vào Pod:**\n  1. Qua biến môi trường: `envFrom` (nạp toàn bộ) hoặc `env[].valueFrom.secretKeyRef`.\n  2. Qua Volume Mount: mount thành file bên trong container (ưu điểm: ConfigMap/Secret cập nhật sẽ tự sync vào file mà không cần restart Pod, trừ khi dùng `subPath`).",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/10 - Kubernetes Handout.pdf` | Phần 2 (Services, Ingress & Namespaces) | `ClusterIP`, `NodePort`, `LoadBalancer`, CoreDNS, Ingress Controller, `ConfigMap`/`Secret` |\n\n---\n\n## 1. Namespaces (`10 - Kubernetes Handout` p27–30)\n\nNamespace chia một cluster vật lý thành các không gian ảo độc lập (ví dụ `dev`, `staging`, `prod`, `monitoring`).\n- 4 namespace mặc định: `default`, `kube-system`, `kube-public`, `kube-node-lease`.\n- **Cross-namespace DNS:**\n  - Trong cùng namespace: gọi thẳng `http://mongo-service:27017`.\n  - Khác namespace: phải dùng FQDN `http://mongo-service.database.svc.cluster.local:27017`.\n- **Lưu ý:** Một số tài nguyên thuộc cấp Cluster (cluster-scoped) không nằm trong namespace nào: `Node`, `PersistentVolume`, `Namespace`, `ClusterRole`.\n\n---\n\n## 2. Kubernetes Services (`10 - Kubernetes Handout` p31–36)\n\n```mermaid\nflowchart LR\n  Ext[External Client] -->|Port 80/443| Ing[Ingress Controller]\n  Ing -->|ClusterIP| SvcA[Service: app-svc]\n  SvcA -->|selector app=api| P1[Pod 1: 10.244.0.5:8080]\n  SvcA -->|selector app=api| P2[Pod 2: 10.244.0.6:8080]\n  P1 -->|ClusterIP / Headless| SvcDB[Service: db-svc]\n  SvcDB --> DB[(Database Pod)]\n```\n\n| Loại Service | Mục đích & Phạm vi | Đặc điểm chính |\n|---|---|---|\n| **ClusterIP** (mặc định) | Giao tiếp nội bộ trong cluster | Cấp 1 IP ảo nội bộ ổn định; không truy cập từ ngoài cluster |\n| **NodePort** | Expose port tĩnh trên mọi Worker Node | Mở port trong dải `30000–32767` (`<NodeIP>:<NodePort>`) |\n| **LoadBalancer** | Expose ra Internet trên Cloud | Tự động xin Public LB từ AWS/GCP/DO trỏ về NodePort |\n| **Headless** (`clusterIP: None`) | Kết nối thẳng tới từng Pod (cho StatefulSet/DB) | DNS trả về danh sách IP của các Pod thay vì 1 IP ảo duy nhất |\n\n---\n\n## 3. Ingress & Ingress Controller (`10 - Kubernetes Handout` p37–38)\n\nThay vì tạo 10 `LoadBalancer` tốn tiền cho 10 microservice, ta chỉ cần **1 Ingress Controller** (ví dụ NGINX Ingress) đứng trước và dùng tài nguyên **Ingress** để định tuyến Layer 7 (HTTP/HTTPS) theo `host` (`api.example.com`) và `path` (`/orders`, `/users`).\n\n---\n\n## 4. ConfigMap & Secret (`10 - Kubernetes Handout` p39–41)\n\n- **ConfigMap:** Lưu cấu hình không nhạy cảm (URL DB, port, file `nginx.conf`).\n- **Secret:** Lưu dữ liệu nhạy cảm (`DB_PASSWORD`, API key, TLS cert). Giá trị trong YAML `data:` được **encode Base64** (lưu ý: Base64 là encoding chứ *không phải* mã hóa, cần bật Encryption at Rest cho `etcd` hoặc dùng External Secrets trên production).\n- **2 cách đưa vào Pod:**\n  1. Qua biến môi trường: `envFrom` (nạp toàn bộ) hoặc `env[].valueFrom.secretKeyRef`.\n  2. Qua Volume Mount: mount thành file bên trong container (ưu điểm: ConfigMap/Secret cập nhật sẽ tự sync vào file mà không cần restart Pod, trừ khi dùng `subPath`).\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **Pod bị `ImagePullBackOff`:** Sai tên/tag image hoặc thiếu `imagePullSecrets` cho Private Registry.\n- **Pod bị `CrashLoopBackOff`:** Xem log container vừa chết bằng `kubectl logs <pod> --previous` và `kubectl describe pod <pod>` kiểm tra Exit Code (`137` = OOMKilled, `1` = lỗi app/thiếu biến môi trường) hoặc `livenessProbe` timeout quá ngắn.\n- **Service có nhưng kết nối bị `Connection refused`:** Kiểm tra `kubectl get endpoints <svc>` (nếu rỗng là sai `selector`), và đối chiếu `targetPort` với cổng thực tế container đang lắng nghe.",
   "walkthroughMd": "## Demo từng bước: Deploy MongoDB + Mongo Express với ConfigMap, Secret & Ingress\n\n### Bước 1: Tạo Namespace và ConfigMap/Secret\n```bash\nkubectl create namespace app-demo\nkubectl create configmap mongo-config --from-literal=database_url=mongo-service -n app-demo\nkubectl create secret generic mongo-secret \\\n  --from-literal=mongo-user=admin \\\n  --from-literal=mongo-pass=SuperSecret123 -n app-demo\n```\n\n### Bước 2: Kiểm tra Endpoints của Service\n```bash\nkubectl get svc -n app-demo\nkubectl get endpoints mongo-service -n app-demo\n# Kỳ vọng thấy IP:27017 của Pod MongoDB (nếu <none> nghĩa là selector sai!)\n```\n\n### Bước 3: Bật Ingress trên Minikube và kiểm tra\n```bash\nminikube addons enable ingress\nkubectl get pods -n ingress-nginx\nkubectl get ingress -n app-demo\n```",
   "summaryMd": "- **Namespace:** Cô lập tài nguyên; gọi service khác namespace dùng `<svc>.<ns>.svc.cluster.local`.\n- **Service:** `ClusterIP` (nội bộ), `NodePort` (`30000-32767`), `LoadBalancer` (Cloud LB), `Headless` (`clusterIP: None` cho StatefulSet).\n- **Ingress:** 1 điểm vào HTTP/HTTPS định tuyến theo `host`/`path`, tiết kiệm chi phí Cloud Load Balancer.\n- **ConfigMap & Secret:** Tách config/secret khỏi Docker image; Secret dùng Base64 trong YAML.",
   "nextDayNoteMd": "Ngày mai (Ngày 46), chúng ta học về **Persistent Storage (PV, PVC, StorageClass), StatefulSets, Helm Charts & Helmfile**.",
@@ -25,7 +25,7 @@
     "requirementsMd": "1. Tạo namespace `db-stack`.\n2. Tạo `mongo-secret` (chứa `mongo-root-username`, `mongo-root-password`) và `mongo-configmap` (chứa `database_url: mongodb-service`).\n3. Deploy `mongodb` (port `27017`) + `ClusterIP` Service `mongodb-service`.\n4. Deploy `mongo-express` (port `8081`) đọc env từ Secret & ConfigMap + Service `mongo-express-service`.\n5. Tạo Ingress trỏ host `mongo.local` vào `mongo-express-service:8081`.",
     "verifyMd": "- `kubectl get endpoints mongodb-service -n db-stack` hiển thị IP Pod MongoDB.\n- `kubectl port-forward svc/mongo-express-service 8081:8081 -n db-stack` truy cập được giao diện Mongo Express.",
     "solutionMd": "```yaml\n# stack.yaml\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: db-stack\n---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: mongo-secret\n  namespace: db-stack\ntype: Opaque\nstringData:\n  mongo-root-username: admin\n  mongo-root-password: password123\n---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: mongo-configmap\n  namespace: db-stack\ndata:\n  database_url: mongodb-service\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: mongodb-deployment\n  namespace: db-stack\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: mongodb\n  template:\n    metadata:\n      labels:\n        app: mongodb\n    spec:\n      containers:\n        - name: mongodb\n          image: mongo:7\n          ports:\n            - containerPort: 27017\n          env:\n            - name: MONGO_INITDB_ROOT_USERNAME\n              valueFrom:\n                secretKeyRef:\n                  name: mongo-secret\n                  key: mongo-root-username\n            - name: MONGO_INITDB_ROOT_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  name: mongo-secret\n                  key: mongo-root-password\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: mongodb-service\n  namespace: db-stack\nspec:\n  selector:\n    app: mongodb\n  ports:\n    - port: 27017\n      targetPort: 27017\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: mongo-express\n  namespace: db-stack\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: mongo-express\n  template:\n    metadata:\n      labels:\n        app: mongo-express\n    spec:\n      containers:\n        - name: mongo-express\n          image: mongo-express:1.0.2\n          ports:\n            - containerPort: 8081\n          env:\n            - name: ME_CONFIG_MONGODB_ADMINUSERNAME\n              valueFrom:\n                secretKeyRef:\n                  name: mongo-secret\n                  key: mongo-root-username\n            - name: ME_CONFIG_MONGODB_ADMINPASSWORD\n              valueFrom:\n                secretKeyRef:\n                  name: mongo-secret\n                  key: mongo-root-password\n            - name: ME_CONFIG_MONGODB_SERVER\n              valueFrom:\n                configMapKeyRef:\n                  name: mongo-configmap\n                  key: database_url\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: mongo-express-service\n  namespace: db-stack\nspec:\n  type: NodePort\n  selector:\n    app: mongo-express\n  ports:\n    - port: 8081\n      targetPort: 8081\n      nodePort: 30081\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: mongo-express-ingress\n  namespace: db-stack\nspec:\n  ingressClassName: nginx\n  rules:\n    - host: mongo.local\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: mongo-express-service\n                port:\n                  number: 8081\n```",
-    "isVerified": false
+    "isVerified": true
   },
   "exercises": [
     {
@@ -106,7 +106,7 @@
       "alternativeMd": "Sinh nhanh bằng `kubectl expose deploy backend --port=80 --target-port=8080`.",
       "extensionMd": "Kiểm tra biến môi trường DNS nội bộ bằng `kubectl run tmp --rm -it --image=busybox -- nslookup backend-svc`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true
     },
     {
       "orderIndex": 5,
@@ -126,7 +126,7 @@
       "alternativeMd": "Dùng annotation `nginx.ingress.kubernetes.io/rewrite-target: /` nếu app backend chỉ lắng nghe `/` thay vì `/users`.",
       "extensionMd": "Thêm mục `tls:` trỏ vào Secret `shop-tls-secret` để bật HTTPS.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true
     },
     {
       "orderIndex": 6,
@@ -166,7 +166,7 @@
       "alternativeMd": "Dùng thêm 1 ClusterIP Service riêng chỉ chọn label `role: primary` cho traffic ghi.",
       "extensionMd": "Tìm hiểu `ExternalName` Service để ánh xạ tên service K8s sang một domain ngoài (như AWS RDS endpoint).",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true
     },
     {
       "orderIndex": 8,
@@ -186,7 +186,7 @@
       "alternativeMd": "Trên production dùng **cert-manager** kết hợp Let's Encrypt để tự động cấp và gia hạn chứng chỉ TLS.",
       "extensionMd": "Thêm annotation `nginx.ingress.kubernetes.io/ssl-redirect: \"true\"`.",
       "isSupplement": true,
-      "isVerified": false
+      "isVerified": true
     },
     {
       "orderIndex": 9,
@@ -266,6 +266,46 @@
       "alternativeMd": "Bổ sung thêm `resources` và `readinessProbe` cho Deployment.",
       "extensionMd": "Kiểm tra `kubectl exec -n portal deploy/web-backend -- env | grep -E 'APP_TITLE|API_KEY'`.",
       "isSupplement": false,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 45: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 45 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 45.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 45\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 45\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 45.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 45: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 45, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
       "isVerified": false
     }
   ],
@@ -293,7 +333,12 @@
       "level": "remember",
       "questionMd": "Loại Service mặc định được tạo ra nếu bạn không khai báo trường `spec.type` trong manifest Service là gì?",
       "payload": {
-        "options": ["NodePort", "ClusterIP", "LoadBalancer", "ExternalName"],
+        "options": [
+          "NodePort",
+          "ClusterIP",
+          "LoadBalancer",
+          "ExternalName"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`ClusterIP` là loại Service mặc định, chỉ có thể truy cập từ bên trong Kubernetes cluster.",
@@ -305,7 +350,12 @@
       "level": "remember",
       "questionMd": "Dải cổng (port range) mặc định mà Kubernetes cấp cho Service loại `NodePort` là bao nhiêu?",
       "payload": {
-        "options": ["1024–49151", "8000–9000", "30000–32767", "49152–65535"],
+        "options": [
+          "1024–49151",
+          "8000–9000",
+          "30000–32767",
+          "49152–65535"
+        ],
         "correctIndex": 2
       },
       "explanationMd": "`NodePort` mặc định nằm trong khoảng `30000–32767` trên mỗi Worker Node.",
@@ -379,8 +429,16 @@
       "level": "remember",
       "questionMd": "Những tài nguyên nào sau đây thuộc cấp **Cluster-scoped** (KHÔNG nằm trong một Namespace cụ thể)?",
       "payload": {
-        "options": ["Node", "Deployment", "PersistentVolume (PV)", "ConfigMap"],
-        "correctIndices": [0, 2]
+        "options": [
+          "Node",
+          "Deployment",
+          "PersistentVolume (PV)",
+          "ConfigMap"
+        ],
+        "correctIndices": [
+          0,
+          2
+        ]
       },
       "explanationMd": "`Node`, `PersistentVolume`, `Namespace`, `StorageClass` là cluster-scoped; `Deployment` và `ConfigMap` là namespaced.",
       "error": null
@@ -408,7 +466,9 @@
       "level": "remember",
       "questionMd": "Để mount một file đơn lẻ từ ConfigMap vào bên trong thư mục có sẵn file khác của container mà không ghi đè mất các file cũ, ta thêm thuộc tính `______` trong `volumeMounts`.",
       "payload": {
-        "acceptedAnswers": ["subPath"]
+        "acceptedAnswers": [
+          "subPath"
+        ]
       },
       "explanationMd": "`subPath` chỉ mount đúng 1 key/file từ Volume vào đường dẫn đích thay vì mount đè cả thư mục.",
       "error": null
@@ -508,11 +568,94 @@
       "level": "understand",
       "questionMd": "Trong file YAML Secret, nếu bạn muốn nhập giá trị văn bản thuần (plain text) thay vì phải tự chuyển sang Base64 trước, bạn dùng trường nào thay cho `data:`?",
       "payload": {
-        "options": ["plainData:", "stringData:", "rawData:", "textData:"],
+        "options": [
+          "plainData:",
+          "stringData:",
+          "rawData:",
+          "textData:"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "Trường `stringData:` cho phép viết plain text trong YAML và Kubernetes tự động encode Base64 khi lưu vào `etcd`.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 45] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 45] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 45] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 45] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 45] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

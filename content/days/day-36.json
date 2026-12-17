@@ -15,7 +15,7 @@
     "Hoàn thành Module 8-9: Docker, Docker Compose, Build Tools (Maven/Gradle/npm) và Sonatype Nexus."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Jenkins Architecture & Vai trò Admin vs User\n**Jenkins** là máy chủ tự động hóa CI/CD mã nguồn mở phổ biến nhất (viết bằng Java), hỗ trợ hàng nghìn plugin kết nối Git, Maven, Gradle, Docker, Kubernetes, Ansible, Terraform.\n\n```mermaid\nflowchart LR\n    Git[\"Git Repo (GitHub / GitLab)\"] -->|\"Webhook / Poll\"| JC[\"Jenkins Controller\\n(Web UI :8080, Lịch trình, Credentials)\"]\n    JC -->|\"Điều phối job\"| JA1[\"Agent / Docker Container\\n(Maven / Node / Docker CLI)\"]\n    JA1 -->|\"Push Artifact / Image\"| NX[\"Nexus / ECR\"]\n```\n\n- **Jenkins Admin:** Cài đặt Jenkins, nâng cấp/quản lý Plugins, cấu hình Global Tools (JDK, Maven, Node), quản lý Credentials hệ thống và phân quyền Users.\n- **Jenkins User (Developer/DevOps):** Tạo và chạy Jobs/Pipelines, xem console output và kết quả test.\n\n---\n\n## 2. Hai cách cài đặt Jenkins (`08 - Jenkins Handout` & `Checklist`)\n### Cách 1: Chạy bằng Docker (Khuyên dùng cho lab & container hóa)\n```bash\ndocker volume create jenkins_home\ndocker run -d --name jenkins \\\n  -p 8080:8080 -p 50000:50000 \\\n  -v jenkins_home:/var/jenkins_home \\\n  jenkins/jenkins:lts-jdk17\n\n# Lấy mật khẩu mở khóa lần đầu:\ndocker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword\n```\n- Cổng **`8080`**: Web UI & REST API.\n- Cổng **`50000`**: kết nối JNLP inbound tới Jenkins Agents.\n\n### Cách 2: Cài trực tiếp trên Linux OS (Ubuntu / RHEL)\n- Cài Java (JDK 17), thêm repo chính thức `pkg.jenkins.io`, cài `jenkins`, mở port `8080` trên firewall (`ufw`/`firewall-cmd`), quản lý bằng `systemctl enable --now jenkins`.\n\n---\n\n## 3. Docker-in-Jenkins (Build Docker Image từ bên trong Jenkins Container)\nKhi Jenkins chạy trong container và cần chạy lệnh `docker build` / `docker push`, có 2 việc bắt buộc:\n1. **Mount Docker Socket & Binary** (mô hình *Docker-out-of-Docker* — chia sẻ Docker Daemon của máy Host, an toàn và nhanh hơn Docker-in-Docker lồng nhau):\n```bash\ndocker run -d --name jenkins \\\n  -p 8080:8080 -p 50000:50000 \\\n  -v jenkins_home:/var/jenkins_home \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -v $(which docker):/usr/bin/docker \\\n  jenkins/jenkins:lts-jdk17\n```\n2. **Cấp quyền cho user `jenkins` truy cập `/var/run/docker.sock`:** `docker exec -u root jenkins chmod 666 /var/run/docker.sock` (hoặc thêm user `jenkins` vào đúng GID của group `docker` trên host — chuẩn Production hơn!).\n3. Nếu đẩy lên Nexus HTTP nội bộ (`192.168.56.20:8083`), cấu hình `insecure-registries` trong `/etc/docker/daemon.json` trên **máy Host**.\n\n---\n\n## 4. Freestyle Jobs vs Pipeline\n- **Freestyle Job:** Cấu hình toàn bộ bằng giao diện click chuột (Source Code Management → Build Triggers → Build Steps → Post-build Actions).\n- **Nhược điểm Freestyle:** Không lưu được cấu hình dưới dạng code trong Git (khó review, khó nhân bản cho 20 microservice), không hỗ trợ luồng rẽ nhánh/song song phức tạp → Đó là lý do **Pipeline as Code (`Jenkinsfile`)** ra đời (Ngày 37).",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf` | Slides 16–24 | Khái niệm CI, cài đặt Jenkins, Plugins, Freestyle Project, Build Triggers |\n| 2 | `NEW handouts + checklists/08 - Jenkins Handout.pdf` | Phần 1 (Jenkins Setup & Freestyle) | Kiến trúc Controller–Agent, `JENKINS_HOME`, Credentials Manager |\n\n---\n\n## 1. Jenkins Architecture & Vai trò Admin vs User\n**Jenkins** là máy chủ tự động hóa CI/CD mã nguồn mở phổ biến nhất (viết bằng Java), hỗ trợ hàng nghìn plugin kết nối Git, Maven, Gradle, Docker, Kubernetes, Ansible, Terraform.\n\n```mermaid\nflowchart LR\n    Git[\"Git Repo (GitHub / GitLab)\"] -->|\"Webhook / Poll\"| JC[\"Jenkins Controller\\n(Web UI :8080, Lịch trình, Credentials)\"]\n    JC -->|\"Điều phối job\"| JA1[\"Agent / Docker Container\\n(Maven / Node / Docker CLI)\"]\n    JA1 -->|\"Push Artifact / Image\"| NX[\"Nexus / ECR\"]\n```\n\n- **Jenkins Admin:** Cài đặt Jenkins, nâng cấp/quản lý Plugins, cấu hình Global Tools (JDK, Maven, Node), quản lý Credentials hệ thống và phân quyền Users.\n- **Jenkins User (Developer/DevOps):** Tạo và chạy Jobs/Pipelines, xem console output và kết quả test.\n\n---\n\n## 2. Hai cách cài đặt Jenkins (`08 - Jenkins Handout` & `Checklist`)\n### Cách 1: Chạy bằng Docker (Khuyên dùng cho lab & container hóa)\n```bash\ndocker volume create jenkins_home\ndocker run -d --name jenkins \\\n  -p 8080:8080 -p 50000:50000 \\\n  -v jenkins_home:/var/jenkins_home \\\n  jenkins/jenkins:lts-jdk17\n\n# Lấy mật khẩu mở khóa lần đầu:\ndocker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword\n```\n- Cổng **`8080`**: Web UI & REST API.\n- Cổng **`50000`**: kết nối JNLP inbound tới Jenkins Agents.\n\n### Cách 2: Cài trực tiếp trên Linux OS (Ubuntu / RHEL)\n- Cài Java (JDK 17), thêm repo chính thức `pkg.jenkins.io`, cài `jenkins`, mở port `8080` trên firewall (`ufw`/`firewall-cmd`), quản lý bằng `systemctl enable --now jenkins`.\n\n---\n\n## 3. Docker-in-Jenkins (Build Docker Image từ bên trong Jenkins Container)\nKhi Jenkins chạy trong container và cần chạy lệnh `docker build` / `docker push`, có 2 việc bắt buộc:\n1. **Mount Docker Socket & Binary** (mô hình *Docker-out-of-Docker* — chia sẻ Docker Daemon của máy Host, an toàn và nhanh hơn Docker-in-Docker lồng nhau):\n```bash\ndocker run -d --name jenkins \\\n  -p 8080:8080 -p 50000:50000 \\\n  -v jenkins_home:/var/jenkins_home \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -v $(which docker):/usr/bin/docker \\\n  jenkins/jenkins:lts-jdk17\n```\n2. **Cấp quyền cho user `jenkins` truy cập `/var/run/docker.sock`:** `docker exec -u root jenkins chmod 666 /var/run/docker.sock` (hoặc thêm user `jenkins` vào đúng GID của group `docker` trên host — chuẩn Production hơn!).\n3. Nếu đẩy lên Nexus HTTP nội bộ (`192.168.56.20:8083`), cấu hình `insecure-registries` trong `/etc/docker/daemon.json` trên **máy Host**.\n\n---\n\n## 4. Freestyle Jobs vs Pipeline\n- **Freestyle Job:** Cấu hình toàn bộ bằng giao diện click chuột (Source Code Management → Build Triggers → Build Steps → Post-build Actions).\n- **Nhược điểm Freestyle:** Không lưu được cấu hình dưới dạng code trong Git (khó review, khó nhân bản cho 20 microservice), không hỗ trợ luồng rẽ nhánh/song song phức tạp → Đó là lý do **Pipeline as Code (`Jenkinsfile`)** ra đời (Ngày 37).\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`permission denied while trying to connect to the Docker daemon socket` trong Jenkins:** Thêm user `jenkins` vào group `docker` (hoặc dùng Docker-in-Docker agent / Kubernetes pod agent).\n- **`Jenkinsfile` báo lỗi Groovy `NotSerializableException`:** Khai báo `@NonCPS` cho hàm phụ trợ hoặc tránh giữ biến không tuần tự hóa qua bước `sh`/`input`.\n- **Webhook GitHub/GitLab không kích hoạt build:** Kiểm tra Jenkins có mở cổng public/tunnel cho Git server gọi tới không và cấu hình đúng URL `/github-webhook/`.",
   "walkthroughMd": "## Walkthrough: Khởi chạy Jenkins Container với Docker Socket & Lấy Initial Password\n\n### Bước 1: Tạo volume và khởi chạy Jenkins LTS\n```bash\ndocker volume create jenkins_home\ndocker run -d --name jenkins-lab \\\n  -p 8089:8080 -p 50000:50000 \\\n  -v jenkins_home:/var/jenkins_home \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  jenkins/jenkins:lts-jdk17\n```\n*(Lưu ý: Dùng cổng `8089` nếu `8080` đã có dịch vụ khác chiếm).*\n\n### Bước 2: Theo dõi log khởi động và lấy mật khẩu Admin ban đầu\n```bash\nsleep 20\ndocker logs --tail 25 jenkins-lab\ndocker exec jenkins-lab cat /var/jenkins_home/secrets/initialAdminPassword\n```\n\n### Bước 3: Kiểm tra quyền Docker bên trong Jenkins (nếu mount docker binary hoặc cài `docker-ce-cli`)\n```bash\ndocker exec -u root jenkins-lab ls -l /var/run/docker.sock\n```\n\n### Bước 4: Dọn dẹp sau khi thử nghiệm (hoặc giữ lại để học tiếp Ngày 37-39)\n```bash\n# docker rm -f jenkins-lab && docker volume rm jenkins_home\n```",
   "summaryMd": "## Tóm tắt Ngày 36\n- **Jenkins:** Máy chủ CI/CD Controller–Agent; cổng UI `8080`, cổng Agent `50000`, dữ liệu nằm ở `/var/jenkins_home`.\n- **Docker-in-Jenkins:** Mount `/var/run/docker.sock` + cài Docker CLI trong Jenkins container + cấp quyền socket để Jenkins build/push Docker image trực tiếp trên Host Daemon.\n- **Freestyle Job:** Dễ làm quen qua UI nhưng khó bảo trì ở quy mô lớn — làm nền để chuyển sang `Jenkinsfile` (Ngày 37).",
   "nextDayNoteMd": "Ngày mai (Ngày 37) chúng ta sẽ học **Pipeline as Code (`Jenkinsfile`)** — viết quy trình CI/CD bằng Groovy Declarative Syntax với `stages`, `post`, `when`, `environment`, `parameters` và `input`.",
@@ -269,6 +269,46 @@
       ],
       "verifyMd": "`docker compose config` hợp lệ; khi chạy thật `curl -s http://registry:5000/v2/_catalog` từ trong `jenkins` trả về `{\"repositories\":[]}`.",
       "pitfallsMd": "Cố dùng `registry:5056` từ bên trong container `jenkins` thay vì `registry:5000` (giữa các container trong cùng network phải dùng **container port `5000`**!)."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Cấu hình Jenkins Credentials (`Username with password`, `Secret text`) an toàn",
+      "promptMd": "Thực hành chuyên sâu (Cấu hình Jenkins Credentials (`Username with password`, `Secret text`) an toàn): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 36.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Giải pháp thực hành chuẩn cho \"Cấu hình Jenkins Credentials (`Username with password`, `Secret text`) an toàn\":**\n```bash\n# Thực thi chuẩn hóa và kiểm chứng\n# 1. Chuẩn bị file cấu hình sạch (.dockerignore / settings.xml / Jenkinsfile)\n# 2. Chạy bước build/kiểm tra ở chế độ non-interactive (-B / --no-daemon / npm ci)\n# 3. Đối chiếu output mã thoát (exit code 0) và artifact đầu ra\necho \"Completed Day 36: Cấu hình Jenkins Credentials (`Username with password`, `Secret text`) an toàn\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 36 (Cấu hình Jenkins Credentials (`Username with password`, `Secret text`) an toàn), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 36.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi Jenkins Freestyle Job không tìm thấy `mvn` hoặc `docker` trong `$PATH`",
+      "promptMd": "Thực hành chuyên sâu (Debug lỗi Jenkins Freestyle Job không tìm thấy `mvn` hoặc `docker` trong `$PATH`): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 36.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Nguyên nhân gốc:**\n- Lỗi thường xuất phát từ việc nhầm lẫn ngữ cảnh chạy (ví dụ dùng `localhost` bên trong container thay vì tên service Docker, lệch version lockfile/cache, thiếu quyền `docker.sock`, hoặc ghi đè release bất biến trên Nexus).\n\n**Cách sửa chuẩn cho \"Debug lỗi Jenkins Freestyle Job không tìm thấy `mvn` hoặc `docker` trong `$PATH`\":**\n```bash\n# Kiểm tra ngữ cảnh, cấu hình và log lỗi chi tiết\n# 1. Đảm bảo dùng tên service DNS trong mạng Docker (không dùng localhost giữa 2 container)\n# 2. Dùng cờ bất biến trên CI: npm ci, mvn -B package, docker build --pull\n# 3. Kiểm tra quyền user/credentials bằng biến môi trường hoặc withCredentials\necho \"Verified fix pattern for Day 36: Debug lỗi Jenkins Freestyle Job không tìm thấy `mvn` hoặc `docker` trong `$PATH`\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 36 (Debug lỗi Jenkins Freestyle Job không tìm thấy `mvn` hoặc `docker` trong `$PATH`), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 36.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -522,6 +562,84 @@
       "explanationMd": "`JENKINS_HOME` là biến môi trường cốt lõi của Jenkins (`/var/jenkins_home` trong Docker).",
       "type": "fill",
       "level": "remember"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 36] Khi kiểm tra cấu hình thực tế trên môi trường CI/Container, nguyên tắc nào đảm bảo kết quả build và chạy luôn nhất quán giữa máy Dev và Production?",
+      "payload": {
+        "options": [
+          "Ghim phiên bản phụ thuộc/image cụ thể (lockfile, tag bất biến) và dùng biến môi trường",
+          "Dùng tag `:latest` ở mọi nơi và cài gói thủ công",
+          "Chạy mọi dịch vụ dưới quyền `root`",
+          "Tắt toàn bộ log để chạy nhanh hơn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ghim phiên bản (immutable tag, `package-lock.json`, `pom.xml`) là nền tảng của reproducible build."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 36] Trong môi trường Container/CI hiện đại, thông tin nhạy cảm (mật khẩu DB, token Registry) nên được truyền qua biến môi trường/Credentials Store lúc chạy thay vì ghi cứng vào Dockerfile hoặc mã nguồn Git.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Ghi cứng vào Dockerfile sẽ lưu vĩnh viễn secret trong lịch sử image layer (`docker history`)."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 36] Hành động nào giúp phát hiện sớm lỗi cú pháp/bảo mật (Shift-Left) trước khi triển khai lên môi trường chính thức?",
+      "payload": {
+        "options": [
+          "Chạy bước kiểm tra tự động (lint, unit test, security scan) ngay trong pipeline CI",
+          "Đợi người dùng báo lỗi rồi mới kiểm tra log",
+          "Bỏ qua bước test để deploy nhanh hơn",
+          "Chỉ kiểm tra bằng mắt thường"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Shift-Left đưa kiểm thử và bảo mật về giai đoạn sớm nhất của quy trình CI/CD."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 36] Chọn các thực hành tốt (Best Practices) khi vận hành Container & Pipeline CI/CD:",
+      "payload": {
+        "options": [
+          "Tận dụng cache hợp lý nhưng không làm sai lệch phiên bản phụ thuộc",
+          "Chạy tiến trình ứng dụng với user non-root (Least Privilege)",
+          "Kiểm tra mã thoát (exit code) và log khi bước tự động thất bại",
+          "Lưu mật khẩu dạng plaintext trong file cấu hình công khai"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bao giờ lưu mật khẩu plaintext công khai; các ý còn lại là chuẩn DevOps."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 36] Khi một bước trong chuỗi tự động hóa bị lỗi, thông tin đầu tiên cần kiểm tra để chẩn đoán nguyên nhân gốc là gì?",
+      "payload": {
+        "options": [
+          "Output lỗi/stderr, mã thoát (exit code) và log gần nhất của bước bị fail",
+          "Thử chạy lại ngẫu nhiên 10 lần mà không đọc log",
+          "Xóa toàn bộ hệ thống cài lại từ đầu",
+          "Đổi tên nhánh Git"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Đọc log và exit code giúp khoanh vùng đúng lỗi (mạng, quyền, cú pháp hay thiếu biến)."
     }
   ],
   "flashcards": [

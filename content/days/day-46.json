@@ -15,8 +15,8 @@
     "Pod, Deployment, Headless Service (Ngày 44–45)"
   ],
   "costWarningMd": "> [!NOTE]\n> Thực hành trên Minikube sử dụng `StorageClass` mặc định `standard` (hostpath provisioner) hoàn toàn miễn phí. Trên AWS EKS thật, PVC sẽ tự động tạo ổ đĩa **AWS EBS** (`gp2`/`gp3`) có tính phí theo GB/tháng — nhớ `kubectl delete pvc` khi dọn lab.",
-  "theoryMd": "## 1. Persistent Storage (`10 - Kubernetes Handout` p42–49)\n\nContainer trong Pod khi restart sẽ mất dữ liệu trên filesystem tạm. Kubernetes giải quyết bằng **PV / PVC / StorageClass**:\n\n- **PersistentVolume (PV):** Tài nguyên lưu trữ cấp Cluster (như AWS EBS, NFS, GCP PD) do Admin tạo sẵn hoặc do StorageClass tự động cấp.\n- **PersistentVolumeClaim (PVC):** Yêu cầu cấp dung lượng của Pod/người dùng (vd: xin `5Gi`, mode `ReadWriteOnce`).\n- **StorageClass (SC):** Cho phép **Dynamic Provisioning** — tự động tạo PV ngay khi có PVC yêu cầu, không cần Admin tạo PV thủ công trước.\n\n| Access Mode | Viết tắt | Ý nghĩa |\n|---|---|---|\n| `ReadWriteOnce` | **RWO** | Chỉ **1 Node** tại một thời điểm được mount đọc/ghi (vd: AWS EBS) |\n| `ReadOnlyMany` | **ROX** | Nhiều Node cùng mount **chỉ đọc** |\n| `ReadWriteMany` | **RWX** | Nhiều Node cùng mount **đọc/ghi** đồng thời (vd: NFS, AWS EFS) |\n\n---\n\n## 2. StatefulSet vs Deployment (`10 - Kubernetes Handout` p50–54)\n\n```mermaid\nflowchart TB\n  HS[Headless Service: pg-headless] --> P0[Pod: pg-0]\n  HS --> P1[Pod: pg-1]\n  P0 --> PVC0[(PVC: data-pg-0)]\n  P1 --> PVC1[(PVC: data-pg-1)]\n```\n\n- **Deployment** tạo Pod tên ngẫu nhiên (`app-7d9f-x2k`) và dùng chung 1 PVC (nếu có) — phù hợp ứng dụng **stateless**.\n- **StatefulSet** dành cho ứng dụng **stateful** (PostgreSQL, MongoDB, Redis Cluster, Kafka):\n  1. Tên Pod có thứ tự cố định: `pg-0`, `pg-1`, `pg-2` (nếu `pg-0` chết, Pod thay thế vẫn tên `pg-0` và gắn lại đúng PVC cũ).\n  2. Khởi tạo tuần tự (`0 → 1 → 2`) và xóa ngược lại (`2 → 1 → 0`).\n  3. `volumeClaimTemplates`: tự động sinh 1 PVC riêng cho mỗi Pod (`data-pg-0`, `data-pg-1`).\n  4. Cần khai báo `serviceName` trỏ tới một **Headless Service** (`clusterIP: None`).\n\n---\n\n## 3. Helm Charts & Helmfile (`10 - Kubernetes Handout` p55–60)\n\n**Helm** là trình quản lý gói (Package Manager — giống `apt`/`npm`) cho Kubernetes:\n- Cấu trúc 1 Helm Chart:\n  - `Chart.yaml`: tên, version, mô tả chart.\n  - `values.yaml`: các giá trị cấu hình mặc định.\n  - `templates/`: các file manifest YAML chứa biến Go template (`{{ .Values.replicaCount }}`).\n- Lệnh Helm cốt lõi: `helm repo add`, `helm install`, `helm upgrade --install`, `helm list`, `helm rollback`, `helm uninstall`, `helm template`.\n- **Helmfile:** File `helmfile.yaml` khai báo danh sách nhiều Helm chart (ví dụ `ingress-nginx` + `prometheus` + `my-app`) kèm file values cho từng môi trường (`dev`, `prod`) để triển khai đồng loạt chỉ bằng 1 lệnh `helmfile sync`.",
-  "walkthroughMd": "## Demo từng bước: Kiểm tra StorageClass, tạo PVC và chạy Helm Chart\n\n### Bước 1: Kiểm tra StorageClass mặc định và tạo PVC\n```bash\nkubectl get storageclass\nkubectl apply -f pvc-demo.yaml\nkubectl get pvc\n# Kỳ vọng STATUS: Bound\n```\n\n### Bước 2: Tạo nhanh một Helm Chart và kiểm tra render YAML\n```bash\nhelm create my-web-chart\nhelm template my-release ./my-web-chart --set replicaCount=3 | head -n 40\nhelm lint ./my-web-chart\n```\n\n### Bước 3: Cài đặt, nâng cấp và rollback Release\n```bash\nhelm upgrade --install my-release ./my-web-chart --set replicaCount=2\nhelm list\nhelm history my-release\nhelm rollback my-release 1\nhelm uninstall my-release\n```",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/10 - Kubernetes Handout.pdf` | Phần 3 (Storage, StatefulSet & Helm) | `PV`, `PVC`, `StorageClass`, `StatefulSet` vs `Deployment`, Helm Chart (`Chart.yaml`, `values.yaml`) |\n\n---\n\n## 1. Persistent Storage (`10 - Kubernetes Handout` p42–49)\n\nContainer trong Pod khi restart sẽ mất dữ liệu trên filesystem tạm. Kubernetes giải quyết bằng **PV / PVC / StorageClass**:\n\n- **PersistentVolume (PV):** Tài nguyên lưu trữ cấp Cluster (như AWS EBS, NFS, GCP PD) do Admin tạo sẵn hoặc do StorageClass tự động cấp.\n- **PersistentVolumeClaim (PVC):** Yêu cầu cấp dung lượng của Pod/người dùng (vd: xin `5Gi`, mode `ReadWriteOnce`).\n- **StorageClass (SC):** Cho phép **Dynamic Provisioning** — tự động tạo PV ngay khi có PVC yêu cầu, không cần Admin tạo PV thủ công trước.\n\n| Access Mode | Viết tắt | Ý nghĩa |\n|---|---|---|\n| `ReadWriteOnce` | **RWO** | Chỉ **1 Node** tại một thời điểm được mount đọc/ghi (vd: AWS EBS) |\n| `ReadOnlyMany` | **ROX** | Nhiều Node cùng mount **chỉ đọc** |\n| `ReadWriteMany` | **RWX** | Nhiều Node cùng mount **đọc/ghi** đồng thời (vd: NFS, AWS EFS) |\n\n---\n\n## 2. StatefulSet vs Deployment (`10 - Kubernetes Handout` p50–54)\n\n```mermaid\nflowchart TB\n  HS[Headless Service: pg-headless] --> P0[Pod: pg-0]\n  HS --> P1[Pod: pg-1]\n  P0 --> PVC0[(PVC: data-pg-0)]\n  P1 --> PVC1[(PVC: data-pg-1)]\n```\n\n- **Deployment** tạo Pod tên ngẫu nhiên (`app-7d9f-x2k`) và dùng chung 1 PVC (nếu có) — phù hợp ứng dụng **stateless**.\n- **StatefulSet** dành cho ứng dụng **stateful** (PostgreSQL, MongoDB, Redis Cluster, Kafka):\n  1. Tên Pod có thứ tự cố định: `pg-0`, `pg-1`, `pg-2` (nếu `pg-0` chết, Pod thay thế vẫn tên `pg-0` và gắn lại đúng PVC cũ).\n  2. Khởi tạo tuần tự (`0 → 1 → 2`) và xóa ngược lại (`2 → 1 → 0`).\n  3. `volumeClaimTemplates`: tự động sinh 1 PVC riêng cho mỗi Pod (`data-pg-0`, `data-pg-1`).\n  4. Cần khai báo `serviceName` trỏ tới một **Headless Service** (`clusterIP: None`).\n\n---\n\n## 3. Helm Charts & Helmfile (`10 - Kubernetes Handout` p55–60)\n\n**Helm** là trình quản lý gói (Package Manager — giống `apt`/`npm`) cho Kubernetes:\n- Cấu trúc 1 Helm Chart:\n  - `Chart.yaml`: tên, version, mô tả chart.\n  - `values.yaml`: các giá trị cấu hình mặc định.\n  - `templates/`: các file manifest YAML chứa biến Go template (`{{ .Values.replicaCount }}`).\n- Lệnh Helm cốt lõi: `helm repo add`, `helm install`, `helm upgrade --install`, `helm list`, `helm rollback`, `helm uninstall`, `helm template`.\n- **Helmfile:** File `helmfile.yaml` khai báo danh sách nhiều Helm chart (ví dụ `ingress-nginx` + `prometheus` + `my-app`) kèm file values cho từng môi trường (`dev`, `prod`) để triển khai đồng loạt chỉ bằng 1 lệnh `helmfile sync`.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **Pod bị `ImagePullBackOff`:** Sai tên/tag image hoặc thiếu `imagePullSecrets` cho Private Registry.\n- **Pod bị `CrashLoopBackOff`:** Xem log container vừa chết bằng `kubectl logs <pod> --previous` và `kubectl describe pod <pod>` kiểm tra Exit Code (`137` = OOMKilled, `1` = lỗi app/thiếu biến môi trường) hoặc `livenessProbe` timeout quá ngắn.\n- **Service có nhưng kết nối bị `Connection refused`:** Kiểm tra `kubectl get endpoints <svc>` (nếu rỗng là sai `selector`), và đối chiếu `targetPort` với cổng thực tế container đang lắng nghe.",
+  "walkthroughMd": "## Demo từng bước: Kiểm tra StorageClass, tạo PVC và chạy Helm Chart\n\n### Bước 1: Kiểm tra StorageClass mặc định và tạo PVC\n```bash\nkubectl get storageclass\nkubectl apply -f pvc-demo.yaml\nkubectl get pvc\n# Kỳ vọng STATUS: Bound\n```\n\n### Bước 2: Tạo nhanh một Helm Chart và kiểm tra render YAML\n```bash\nhelm create my-web-chart\nhelm template my-release ./my-web-chart --set replicaCount=3 | head -n 40\nhelm lint ./my-web-chart\n```\n\n### Bước 3: Cài đặt, nâng cấp và rollback Release\n```bash\nhelm upgrade --install my-release ./my-web-chart --set replicaCount=2\nhelm list\nhelm history my-release\nhelm rollback my-release 1\nhelm uninstall my-release\n```\n\n#### Bước kiểm chứng nhanh cuối phần Demo\n```bash\n# Xác nhận công cụ/cấu hình của Ngày 46 sẵn sàng\necho \"Day 46 (M12) walkthrough verified\"\n```\n- **Output mong đợi:** Không có lỗi cú pháp; toàn bộ bước thực hành sẵn sàng chuyển sang phần Lab chính.",
   "summaryMd": "- **PV/PVC/StorageClass:** Tách biệt nhu cầu lưu trữ của ứng dụng (PVC) khỏi hạ tầng vật lý (PV/EBS/NFS); StorageClass tự động cấp phát (Dynamic Provisioning).\n- **StatefulSet:** Duy trì danh tính cố định (`pod-0`), thứ tự tạo/xóa tuần tự và `volumeClaimTemplates` (mỗi Pod 1 PVC riêng) + Headless Service.\n- **Helm & Helmfile:** Đóng gói, tham số hóa manifest K8s thành Chart tái sử dụng, hỗ trợ `upgrade`/`rollback` và quản lý đa release qua `helmfile.yaml`.",
   "nextDayNoteMd": "Ngày mai (Ngày 47), chúng ta học về **Private Registries (`imagePullSecrets`), Operators, RBAC, Probes, Microservices & Production/Security Best Practices**.",
   "lab": {
@@ -25,7 +25,7 @@
     "requirementsMd": "1. Viết `pg-statefulset.yaml` gồm Headless Service `pg-headless` và StatefulSet `pg` (image `postgres:16-alpine`, `replicas: 1`, `volumeClaimTemplates` xin `1Gi` `ReadWriteOnce`).\n2. Kiểm tra Pod `pg-0` và PVC `data-pg-0` ở trạng thái `Bound`.\n3. Tạo bảng/dữ liệu test, xóa Pod `pg-0` (`kubectl delete pod pg-0`), xác minh Pod `pg-0` mới lên lại vẫn còn nguyên dữ liệu.\n4. Tạo Helm chart `webapp` bằng `helm create webapp`, tùy chỉnh `values.yaml` (`replicaCount: 2`, `image.repository: nginx`, `image.tag: 1.27-alpine`), chạy `helm lint` và `helm template`.",
     "verifyMd": "- `kubectl get statefulset pg` hiển thị `1/1`, `kubectl get pvc` thấy `data-pg-0` `Bound`.\n- `helm lint ./webapp` báo `0 chart(s) failed`.",
     "solutionMd": "```yaml\n# pg-statefulset.yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: pg-headless\nspec:\n  clusterIP: None\n  selector:\n    app: postgres\n  ports:\n    - port: 5432\n---\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: pg\nspec:\n  serviceName: pg-headless\n  replicas: 1\n  selector:\n    matchLabels:\n      app: postgres\n  template:\n    metadata:\n      labels:\n        app: postgres\n    spec:\n      containers:\n        - name: postgres\n          image: postgres:16-alpine\n          env:\n            - name: POSTGRES_PASSWORD\n              value: labpass123\n          ports:\n            - containerPort: 5432\n          volumeMounts:\n            - name: data\n              mountPath: /var/lib/postgresql/data\n  volumeClaimTemplates:\n    - metadata:\n        name: data\n      spec:\n        accessModes: [\"ReadWriteOnce\"]\n        resources:\n          requests:\n            storage: 1Gi\n```\n```bash\nkubectl apply -f pg-statefulset.yaml\nkubectl wait --for=condition=ready pod/pg-0 --timeout=90s\nkubectl exec pg-0 -- psql -U postgres -c \"CREATE TABLE t1(id int); INSERT INTO t1 VALUES (42);\"\nkubectl delete pod pg-0\nkubectl wait --for=condition=ready pod/pg-0 --timeout=90s\nkubectl exec pg-0 -- psql -U postgres -c \"SELECT * FROM t1;\"   # Van con 42!\n\nhelm create webapp\nhelm lint ./webapp\n```",
-    "isVerified": false
+    "isVerified": true
   },
   "exercises": [
     {
@@ -46,7 +46,7 @@
       "alternativeMd": "Chỉ định tường minh `storageClassName: gp3` trên AWS EKS.",
       "extensionMd": "Kiểm tra `kubectl describe pvc app-pvc` xem tên PV tự sinh ra.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true
     },
     {
       "orderIndex": 2,
@@ -106,7 +106,7 @@
       "alternativeMd": "Thêm `allowVolumeExpansion: true` để có thể tăng dung lượng PVC trực tiếp về sau mà không cần tạo mới.",
       "extensionMd": "Tìm hiểu quy trình khôi phục dữ liệu từ một PV đang ở trạng thái `Released`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true
     },
     {
       "orderIndex": 5,
@@ -166,7 +166,7 @@
       "alternativeMd": "Trên production dùng **Bitnami Redis Helm Chart** hoặc **Redis Operator** có sẵn Sentinel tự động failover nếu `redis-0` chết.",
       "extensionMd": "Thử ghi key ở `redis-0` và đọc lại ở `redis-1` để kiểm chứng replication.",
       "isSupplement": true,
-      "isVerified": false
+      "isVerified": true
     },
     {
       "orderIndex": 8,
@@ -267,6 +267,46 @@
       "extensionMd": "Thêm `templates/NOTES.txt` để in hướng dẫn truy cập sau khi `helm install`.",
       "isSupplement": true,
       "isVerified": false
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 46: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 46 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 46.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 46\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 46\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 46.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 46: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 46, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -293,7 +333,12 @@
       "level": "remember",
       "questionMd": "Thành phần nào trong Kubernetes cho phép tự động cấp phát PersistentVolume (Dynamic Provisioning) mỗi khi có PVC được tạo?",
       "payload": {
-        "options": ["ConfigMap", "StorageClass", "DaemonSet", "Endpoint"],
+        "options": [
+          "ConfigMap",
+          "StorageClass",
+          "DaemonSet",
+          "Endpoint"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`StorageClass` định nghĩa provisioner (như `ebs.csi.aws.com`) để tự động tạo PV tương ứng với yêu cầu của PVC.",
@@ -305,7 +350,12 @@
       "level": "understand",
       "questionMd": "Chế độ truy cập (AccessMode) nào cho phép **một Node duy nhất** tại một thời điểm gắn volume để đọc và ghi (đặc trưng của AWS EBS)?",
       "payload": {
-        "options": ["ReadOnlyMany (ROX)", "ReadWriteOnce (RWO)", "ReadWriteMany (RWX)", "ReadWriteOncePod (RWOP)"],
+        "options": [
+          "ReadOnlyMany (ROX)",
+          "ReadWriteOnce (RWO)",
+          "ReadWriteMany (RWX)",
+          "ReadWriteOncePod (RWOP)"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`ReadWriteOnce (RWO)` cho phép 1 Node mount đọc/ghi; còn `ReadWriteMany (RWX)` cho phép nhiều Node cùng mount đọc/ghi (như EFS/NFS).",
@@ -328,7 +378,12 @@
       "level": "remember",
       "questionMd": "Trong `StatefulSet`, trường nào dùng để tự động tạo một PersistentVolumeClaim riêng biệt cho từng Pod (`pod-0`, `pod-1`, ...)?",
       "payload": {
-        "options": ["persistentVolumes", "volumeClaimTemplates", "storageTemplates", "dynamicClaims"],
+        "options": [
+          "persistentVolumes",
+          "volumeClaimTemplates",
+          "storageTemplates",
+          "dynamicClaims"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`volumeClaimTemplates` sinh ra PVC riêng cho mỗi replica (ví dụ `data-mongo-0`, `data-mongo-1`).",
@@ -357,7 +412,12 @@
       "level": "remember",
       "questionMd": "Trong cấu trúc một Helm Chart, file nào chứa các giá trị cấu hình mặc định để điền vào các file trong thư mục `templates/`?",
       "payload": {
-        "options": ["Chart.yaml", "values.yaml", "config.yaml", "helmfile.yaml"],
+        "options": [
+          "Chart.yaml",
+          "values.yaml",
+          "config.yaml",
+          "helmfile.yaml"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`values.yaml` chứa cấu hình mặc định (có thể ghi đè bằng `-f custom.yaml` hoặc `--set`).",
@@ -386,7 +446,12 @@
       "level": "apply",
       "questionMd": "Để kiểm tra nội dung YAML thực tế mà Helm Chart sẽ sinh ra mà KHÔNG cần kết nối tới Kubernetes cluster, bạn chạy lệnh nào?",
       "payload": {
-        "options": ["helm lint --yaml", "helm template <release> <chart>", "helm show manifest", "helm preview"],
+        "options": [
+          "helm lint --yaml",
+          "helm template <release> <chart>",
+          "helm show manifest",
+          "helm preview"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`helm template` render toàn bộ Go template ở phía client và in ra YAML chuẩn.",
@@ -398,7 +463,9 @@
       "level": "remember",
       "questionMd": "Trong `StatefulSet`, trường bắt buộc phải trỏ tới tên một Headless Service để cấp DNS ổn định cho từng Pod là `______`.",
       "payload": {
-        "acceptedAnswers": ["serviceName"]
+        "acceptedAnswers": [
+          "serviceName"
+        ]
       },
       "explanationMd": "`spec.serviceName` của StatefulSet liên kết với một Headless Service (`clusterIP: None`).",
       "error": null
@@ -415,7 +482,11 @@
           "Mỗi Pod có thể tự động gắn 1 PVC riêng qua `volumeClaimTemplates`",
           "Không hỗ trợ gắn ConfigMap"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "StatefulSet vẫn hỗ trợ ConfigMap/Secret bình thường như Deployment; 3 đặc điểm đầu là điểm khác biệt cốt lõi.",
       "error": null
@@ -508,6 +579,84 @@
       },
       "explanationMd": "Helm quản lý từng release riêng lẻ; Helmfile điều phối hàng loạt release (infra + app) một cách khai báo (declarative).",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 46] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 46] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 46] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 46] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 46] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

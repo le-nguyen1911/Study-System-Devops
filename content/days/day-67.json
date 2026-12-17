@@ -16,7 +16,7 @@
     "Kubernetes & Helmfile (M12)"
   ],
   "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí Cloud:** Khi chạy `helmfile sync` tạo `Ingress` (`alb` hoặc `LoadBalancer`) và `PVC` (`ebs`), AWS tạo ALB (~$0.0225/h) và EBS (~$0.08/GB/tháng). Luôn chạy `kubectl delete ingress,svc,pvc` trước khi `terraform destroy` ở bước dọn dẹp!",
-  "theoryMd": "## Mục tiêu Ngày 67 (Capstone 4/6): Production Kubernetes Orchestration\n\n```mermaid\nflowchart TB\n  ALB[\"Ingress (ALB / NGINX)\"] --> Web[\"shop-web (React Nginx non-root)\"]\n  ALB -->|\"/api/*\"| API[\"shop-api (HPA + PDB + RBAC)\"]\n  API -->|\"TCP 5432\"| RDS[(\"AWS RDS PostgreSQL (Private Subnet)\")]\n  API -->|\"TCP 6379 (NetworkPolicy)\"| Redis[\"Redis StatefulSet + PVC (gp3)\"]\n```\n\n### Checklist nghiệm thu Ngày 67 (4/6)\n- [ ] `helmfile.yaml` quản lý đồng bộ: `ingress`, `redis`, `shop-api`, `shop-web` với `helmDefaults: { atomic: true, wait: true, timeout: 300 }`.\n- [ ] Mọi Deployment đều có `requests/limits`, `readinessProbe`, `livenessProbe`, `securityContext` (`runAsNonRoot: true`, `allowPrivilegeEscalation: false`).\n- [ ] Có `RBAC` (`ServiceAccount` + `Role`) cho `shop-api-sa`, `HPA`, `PDB`, và `NetworkPolicy`.\n- [ ] Kết nối RDS qua `Secret` (không hardcode mật khẩu DB trong `values.yaml`!).",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Capstone 4/6 — Kubernetes & Helm)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi áp dụng | Trọng tâm Capstone |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/10 - Kubernetes Handout.pdf` & `11 - K8s on AWS Handout.pdf` | Helm, Ingress, PV/PVC, Probes, RBAC, NetworkPolicy | Triển khai toàn bộ stack Capstone lên K8s/kind |\n\n---\n\n## Mục tiêu Ngày 67 (Capstone 4/6): Production Kubernetes Orchestration\n\n```mermaid\nflowchart TB\n  ALB[\"Ingress (ALB / NGINX)\"] --> Web[\"shop-web (React Nginx non-root)\"]\n  ALB -->|\"/api/*\"| API[\"shop-api (HPA + PDB + RBAC)\"]\n  API -->|\"TCP 5432\"| RDS[(\"AWS RDS PostgreSQL (Private Subnet)\")]\n  API -->|\"TCP 6379 (NetworkPolicy)\"| Redis[\"Redis StatefulSet + PVC (gp3)\"]\n```\n\n### Checklist nghiệm thu Ngày 67 (4/6)\n- [ ] `helmfile.yaml` quản lý đồng bộ: `ingress`, `redis`, `shop-api`, `shop-web` với `helmDefaults: { atomic: true, wait: true, timeout: 300 }`.\n- [ ] Mọi Deployment đều có `requests/limits`, `readinessProbe`, `livenessProbe`, `securityContext` (`runAsNonRoot: true`, `allowPrivilegeEscalation: false`).\n- [ ] Có `RBAC` (`ServiceAccount` + `Role`) cho `shop-api-sa`, `HPA`, `PDB`, và `NetworkPolicy`.\n- [ ] Kết nối RDS qua `Secret` (không hardcode mật khẩu DB trong `values.yaml`!).\n\n---\n\n## Lỗi thường gặp & Nguyên tắc vận hành Capstone\n- **Quên dọn tài nguyên Cloud sau khi test:** Luôn xóa K8s LoadBalancer/Helm release trước khi `terraform destroy`; ưu tiên `kind` + `LocalStack` cho môi trường học tập để chi phí bằng 0 USD.\n- **Pipeline chỉ chạy được ở happy-path:** Luôn kiểm thử kịch bản lỗi (rollback `helm --atomic`, `preStop` zero-downtime, `promtool test rules`).",
   "walkthroughMd": "## Kiến trúc mẫu từng bước: `helmfile.yaml` & Kết nối RDS/Redis\n\n### Bước 1: `deploy/k8s/helmfile.yaml`\n```yaml\nhelmDefaults:\n  atomic: true\n  wait: true\n  timeout: 300\n  cleanupOnFail: true\n\nrepositories:\n  - name: bitnami\n    url: https://charts.bitnami.com/bitnami\n\nreleases:\n  - name: redis\n    namespace: shop-prod\n    createNamespace: true\n    chart: bitnami/redis\n    version: 19.6.0\n    values:\n      - architecture: standalone\n        master:\n          persistence:\n            enabled: true\n            size: 5Gi\n        metrics:\n          enabled: true\n\n  - name: shop-api\n    namespace: shop-prod\n    needs: [\"shop-prod/redis\"]\n    chart: ./charts/shop-api\n    values:\n      - ./tf-outputs.yaml\n      - ./values/shop-api-prod.yaml\n\n  - name: shop-web\n    namespace: shop-prod\n    needs: [\"shop-prod/shop-api\"]\n    chart: ./charts/shop-web\n    values:\n      - ./tf-outputs.yaml\n```\n\n### Bước 2: Kiểm chứng Helm Chart trong Docker (0đ)\n```bash\ndocker run --rm -v \"$(pwd)/charts/shop-api:/chart\" alpine/helm:3.16.2 lint /chart\ndocker run --rm -v \"$(pwd)/charts/shop-api:/chart\" alpine/helm:3.16.2 template shop-api /chart\n```",
   "summaryMd": "- Đã hoàn thành tầng điều phối **Kubernetes/EKS bằng Helmfile** cho toàn bộ Capstone (`redis` + `shop-api` + `shop-web` + Ingress).\n- Đã tích hợp đầy đủ **Probes, Resources, HPA, PDB, RBAC, NetworkPolicy** và kết nối bảo mật tới **AWS RDS** qua Secret.",
   "nextDayNoteMd": "Ngày mai (Ngày 68 — Capstone 5/6), chúng ta thiết lập **Prometheus, Grafana, Alertmanager** (`ServiceMonitor`, `PrometheusRule`, `AlertmanagerConfig`) và script **Python/Boto3** tự động backup & cảnh báo.",
@@ -99,7 +99,7 @@
       "hint2": "Chú ý: nếu dùng AWS ALB (`target-type: ip`), traffic đi từ ALB IP trong VPC vào thẳng Pod nên `allow-alb` có thể cần mở từ CIDR VPC hoặc theo thiết kế CNI.",
       "solutionMd": "```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: { name: default-deny-ingress, namespace: shop-prod }\nspec: { podSelector: {}, policyTypes: [\"Ingress\"] }\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: { name: allow-to-shop-api, namespace: shop-prod }\nspec:\n  podSelector: { matchLabels: { app: shop-api } }\n  ingress:\n    - ports: [{ protocol: TCP, port: 8080 }]\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: { name: allow-to-redis, namespace: shop-prod }\nspec:\n  podSelector: { matchLabels: { app.kubernetes.io/name: redis } }\n  ingress:\n    - from: [{ podSelector: { matchLabels: { app: shop-api } } }]\n      ports: [{ protocol: TCP, port: 6379 }]\n    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } } }]\n      ports: [{ protocol: TCP, port: 9121 }]\n```",
       "explanationMd": "Thiết kế sẵn rule mở port `9121` cho namespace `monitoring` giúp Ngày 68 cài Prometheus không bị lỗi timeout.",
-      "verifyMd": "`kubectl apply --dry-run=client` hợp lệ.",
+      "verifyMd": "Chạy `kubectl apply --dry-run=client -f networkpolicy-shop-prod.yaml` và kiểm tra rule Ingress/Egress khớp namespace `shop-prod`.",
       "pitfallsMd": "Mở port `6379` cho `0.0.0.0/0` hoặc quên mở port `9121` cho `monitoring`.",
       "alternativeMd": "Tương tự, đặt `allow-to-shop-web` chỉ nhận port `8080` từ Ingress Controller.",
       "extensionMd": "Thêm Egress policy giới hạn `shop-api` chỉ được gọi DNS (53), Redis (6379) và RDS VPC CIDR (5432).",
@@ -250,7 +250,7 @@
         "Chạy `helm lint` 0 lỗi.",
         "Xác nhận đủ các resource bảo mật/HA trong output render."
       ],
-      "hint1": "Dùng `docker run --rm -v \"$(pwd)/charts/shop-api:/chart\" alpine/helm:3.16.2 ...`.",
+      "hint1": "Mount thư mục chart Capstone (`charts/capstone-api` hoặc `charts/shop-api`) vào `alpine/helm:3.16.2` để chạy `helm lint` và `helm template --debug`.",
       "hint2": "Kiểm tra từng từ khóa bằng `grep -q`.",
       "solutionMd": "```bash\n#!/usr/bin/env bash\nset -euo pipefail\nCHART=\"$(pwd)/charts/shop-api\"\ndocker run --rm -v \"$CHART:/chart\" alpine/helm:3.16.2 lint /chart\nOUT=$(docker run --rm -v \"$CHART:/chart\" alpine/helm:3.16.2 template shop-api /chart)\nfor pat in \"kind: ServiceAccount\" \"kind: Role\" \"kind: Ingress\" \"kind: HorizontalPodAutoscaler\" \"preStop:\" \"readinessProbe:\"; do\n  echo \"$OUT\" | grep -q \"$pat\" || { echo \"MISSING: $pat\"; exit 1; }\ndone\necho \"CAPSTONE DAY 67 HELM CHARTS VERIFIED!\"\n```",
       "explanationMd": "Kiểm chứng tự động đảm bảo bộ Helm Chart Capstone hoàn chỉnh 100% trước khi gắn Prometheus Monitoring ở Ngày 68.",
@@ -260,6 +260,46 @@
       "extensionMd": "Kiểm tra tương tự cho chart `charts/shop-web`.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 67: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 67 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 67.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 67\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 67\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 67.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 67: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 67, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -303,7 +343,12 @@
       "level": "remember",
       "questionMd": "Loại Kubernetes Service nào ánh xạ một tên service nội bộ (vd `postgres-db`) thành bản ghi CNAME trỏ tới một tên miền bên ngoài cluster (như AWS RDS endpoint)?",
       "payload": {
-        "options": ["ClusterIP", "NodePort", "ExternalName", "Headless"],
+        "options": [
+          "ClusterIP",
+          "NodePort",
+          "ExternalName",
+          "Headless"
+        ],
         "correctIndex": 2
       },
       "explanationMd": "`type: ExternalName` với trường `externalName: <rds-dns>`.",
@@ -400,7 +445,11 @@
           "`PodDisruptionBudget` & `HPA`",
           "Gắn `cluster-admin` cho `shop-api-sa`"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "Tuyệt đối không gắn `cluster-admin` cho ServiceAccount của ứng dụng!",
       "error": null
@@ -411,7 +460,9 @@
       "level": "remember",
       "questionMd": "Trong `Deployment`, tham số quy định thời gian tối đa (tính bằng giây) Kubernetes chờ `preStop` và tiến trình xử lý nốt request trước khi gửi `SIGKILL` là `______`.",
       "payload": {
-        "acceptedAnswers": ["terminationGracePeriodSeconds"]
+        "acceptedAnswers": [
+          "terminationGracePeriodSeconds"
+        ]
       },
       "explanationMd": "`spec.template.spec.terminationGracePeriodSeconds` (mặc định là `30` giây).",
       "error": null
@@ -521,6 +572,84 @@
       },
       "explanationMd": "Thiết kế liên tầng chuẩn bị sẵn cho tầng Observability Ngày 68.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 67] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 67] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 67] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 67] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 67] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

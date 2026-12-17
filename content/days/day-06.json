@@ -16,8 +16,8 @@
     "Thời lượng: Lý thuyết + Demo (90p) · Lab chính (60p) · 12 Bài tập (90p) · Mindset + Trắc nghiệm + Flashcards (30p)."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Tài khoản User & Group trong Linux\nTheo `Study Guide` (Ch 5 trang 139–154), `LinuxQuickstartV5.pdf` (Slides 18–22) và `02 - Linux Handout.pdf` (Slides 55–67):\n- **3 loại tài khoản:**\n  1. **Root (Superuser):** `UID = 0`, `GID = 0`, toàn quyền hệ thống.\n  2. **Service / System Users:** `UID 1–999` (ví dụ `mysql`, `jenkins`, `nginx`), thường dùng shell `/sbin/nologin`. *Best practice:* Mỗi dịch vụ chạy bằng user riêng theo nguyên tắc Least Privilege.\n  3. **Regular Users:** `UID >= 1000` (1000–60000), có thư mục `/home/<user>`.\n- **3 file hệ thống cốt lõi:**\n  - `/etc/passwd`: `USER:x:UID:GID:GECOS:HOME:SHELL` (ai cũng đọc được).\n  - `/etc/shadow`: 9 trường chứa mật khẩu băm và chính sách hết hạn (chỉ `root` đọc được).\n  - `/etc/group`: `GROUP_NAME:x:GID:MEMBERS`.\n- **Lệnh quản lý:** `useradd` (low-level, thêm `-m -s /bin/bash -G group`) vs `adduser` (interactive thân thiện trên Ubuntu), `usermod -aG <group> <user>` (cẩn thận phải có `-a`!), `passwd`, `userdel -r` (xóa cả home dir), `groupadd`, `groupdel`, `id`, `groups`, `who`, `last`, `lsof -u <user>`.\n\n---\n\n## 2. Phân quyền File & Thư mục (`rwx`, `chmod`, `chown`, `umask`)\nTheo `File-and-Directory-Permissions-Explained.pdf` (24 slides):\n| Quyền | Với File | Với Thư mục |\n|---|---|---|\n| `r` (4) | Đọc nội dung file | Liệt kê tên file (`ls`) |\n| `w` (2) | Sửa/ghi nội dung file | Tạo, xóa, đổi tên file bên trong (kèm `x`) |\n| `x` (1) | Thực thi file (script/binary) | Truy cập (`cd`) và đọc metadata bên trong |\n\n- **3 nhóm đối tượng:** `u` (owner/user), `g` (group), `o` (other), `a` (all).\n- **Symbolic `chmod`:** `chmod u+x script.sh`, `chmod g-w,o-rwx secret.txt`, `chmod ugo=r file`.\n- **Octal (Numeric) `chmod`:** Cộng `r=4, w=2, x=1` cho từng nhóm `u`, `g`, `o` (ví dụ `755` = `rwxr-xr-x`, `644` = `rw-r--r--`, `700` = `rwx------`, `600` = `rw-------` cho SSH private key).\n- **Quyền sở hữu:** `chown -R user:group /opt/app`, `chgrp group file`.\n- **`umask` (File Creation Mask):** Quyền gốc trước mask là `777` (thư mục) và `666` (file). `umask 022` → thư mục `755`, file `644`. `umask 002` → `775`/`664`. `umask 077` → `700`/`600`.\n\n---\n\n## 3. Phân quyền quản trị với `sudo` & `visudo`\n- `su - <user>`: Chuyển sang user khác (kèm môi trường login).\n- `sudo <cmd>`: Chạy 1 lệnh với quyền root (hoặc user khác) dựa trên cấu hình `/etc/sudoers` và `/etc/sudoers.d/*`.\n- **Luôn dùng `sudo visudo`** (hoặc `sudo visudo -f /etc/sudoers.d/devops`) vì `visudo` kiểm tra lỗi cú pháp trước khi lưu — sửa trực tiếp bằng `vi` nếu sai cú pháp sẽ khóa mất quyền `sudo` toàn hệ thống!\n- Cú pháp cho phép không cần mật khẩu: `devops ALL=(ALL) NOPASSWD: ALL`.",
-  "walkthroughMd": "### Walkthrough: Tạo User, Group, Phân quyền & Sudo theo `6..8. linux commands.txt`\n```bash\n# 1. Tạo group devops và user ansible thuộc group devops\nsudo groupadd devops\nsudo useradd -m -s /bin/bash ansible\nsudo usermod -aG devops ansible\nid ansible\n\n# 2. Tạo thư mục dự án và phân quyền sở hữu + chmod\nsudo mkdir -p /opt/devopsdir\nsudo chown -R ansible:devops /opt/devopsdir\nsudo chmod 770 /opt/devopsdir\nls -ld /opt/devopsdir   # drwxrwx--- ansible devops\n\n# 3. Cấp quyền sudo an toàn qua /etc/sudoers.d/\necho \"ansible ALL=(ALL) NOPASSWD: ALL\" | sudo tee /etc/sudoers.d/ansible\nsudo chmod 440 /etc/sudoers.d/ansible\nsudo visudo -c -f /etc/sudoers.d/ansible\n```",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 2. Do Lab Everything/Linux_Training/03_Permission/File-and-Directory-Permissions-Explained.pdf` | Toàn bộ | Quyền `rwx` (4-2-1), `chmod` (symbolic & octal), `chown`, `chgrp`, `umask`, SUID/SGID/Sticky Bit |\n| 2 | `Lesson 5. Ansible/Linux-Basics-Course-Study-Guide-1-1.pdf` | Chương 5 (Users, Groups & Permissions) | `/etc/passwd`, `/etc/shadow`, `/etc/group`, `useradd`, `usermod`, `visudo` |\n| 3 | `Lesson 3. Linux Server Administration/LinuxQuickstartV5.pdf` | Phần Users, Permissions & Sudo | Thực hành phân quyền đa user trên CentOS/Ubuntu |\n| 4 | `NEW handouts + checklists/02 - Linux Handout.pdf` | Slides 55–67 | Cheat sheet phân quyền và quản lý tài khoản |\n| 5 | `Lesson 4. Vagrant/LinuxCommands/6. linux commands.txt`, `7...`, `8. linux commands.txt` | Toàn bộ | Bộ lệnh tạo user/group, `chmod`, `chown`, cấu hình `sudo` |\n\n---\n\n## 1. Tài khoản User & Group trong Linux\nTheo `Study Guide` (Ch 5 trang 139–154), `LinuxQuickstartV5.pdf` (Slides 18–22) và `02 - Linux Handout.pdf` (Slides 55–67):\n- **3 loại tài khoản:**\n  1. **Root (Superuser):** `UID = 0`, `GID = 0`, toàn quyền hệ thống.\n  2. **Service / System Users:** `UID 1–999` (ví dụ `mysql`, `jenkins`, `nginx`), thường dùng shell `/sbin/nologin`. *Best practice:* Mỗi dịch vụ chạy bằng user riêng theo nguyên tắc Least Privilege.\n  3. **Regular Users:** `UID >= 1000` (1000–60000), có thư mục `/home/<user>`.\n- **3 file hệ thống cốt lõi:**\n  - `/etc/passwd`: `USER:x:UID:GID:GECOS:HOME:SHELL` (ai cũng đọc được).\n  - `/etc/shadow`: 9 trường chứa mật khẩu băm và chính sách hết hạn (chỉ `root` đọc được).\n  - `/etc/group`: `GROUP_NAME:x:GID:MEMBERS`.\n- **Lệnh quản lý:** `useradd` (low-level, thêm `-m -s /bin/bash -G group`) vs `adduser` (interactive thân thiện trên Ubuntu), `usermod -aG <group> <user>` (cẩn thận phải có `-a`!), `passwd`, `userdel -r` (xóa cả home dir), `groupadd`, `groupdel`, `id`, `groups`, `who`, `last`, `lsof -u <user>`.\n\n---\n\n## 2. Phân quyền File & Thư mục (`rwx`, `chmod`, `chown`, `umask`)\nTheo `File-and-Directory-Permissions-Explained.pdf` (24 slides):\n| Quyền | Với File | Với Thư mục |\n|---|---|---|\n| `r` (4) | Đọc nội dung file | Liệt kê tên file (`ls`) |\n| `w` (2) | Sửa/ghi nội dung file | Tạo, xóa, đổi tên file bên trong (kèm `x`) |\n| `x` (1) | Thực thi file (script/binary) | Truy cập (`cd`) và đọc metadata bên trong |\n\n- **3 nhóm đối tượng:** `u` (owner/user), `g` (group), `o` (other), `a` (all).\n- **Symbolic `chmod`:** `chmod u+x script.sh`, `chmod g-w,o-rwx secret.txt`, `chmod ugo=r file`.\n- **Octal (Numeric) `chmod`:** Cộng `r=4, w=2, x=1` cho từng nhóm `u`, `g`, `o` (ví dụ `755` = `rwxr-xr-x`, `644` = `rw-r--r--`, `700` = `rwx------`, `600` = `rw-------` cho SSH private key).\n- **Quyền sở hữu:** `chown -R user:group /opt/app`, `chgrp group file`.\n- **`umask` (File Creation Mask):** Quyền gốc trước mask là `777` (thư mục) và `666` (file). `umask 022` → thư mục `755`, file `644`. `umask 002` → `775`/`664`. `umask 077` → `700`/`600`.\n\n---\n\n## 3. Phân quyền quản trị với `sudo` & `visudo`\n- `su - <user>`: Chuyển sang user khác (kèm môi trường login).\n- `sudo <cmd>`: Chạy 1 lệnh với quyền root (hoặc user khác) dựa trên cấu hình `/etc/sudoers` và `/etc/sudoers.d/*`.\n- **Luôn dùng `sudo visudo`** (hoặc `sudo visudo -f /etc/sudoers.d/devops`) vì `visudo` kiểm tra lỗi cú pháp trước khi lưu — sửa trực tiếp bằng `vi` nếu sai cú pháp sẽ khóa mất quyền `sudo` toàn hệ thống!\n- Cú pháp cho phép không cần mật khẩu: `devops ALL=(ALL) NOPASSWD: ALL`.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **Lỗi `Permission denied` khi chạy script hoặc mở file:** Kiểm tra quyền thực thi (`ls -l`), thêm `chmod +x` cho script hoặc kiểm tra nhóm user (`id`) và quyền thư mục cha.\n- **Lỗi `No such file or directory` dù nhìn thấy tên file:** Kiểm tra đường dẫn tương đối vs tuyệt đối (`pwd`), dấu cách trong tên file (cần bọc ngoặc kép `\"$FILE\"`), hoặc file dùng line ending `CRLF` từ Windows (xử lý bằng `sed -i 's/\\r$//' file`).\n- **Lỗi `command not found`:** Kiểm tra lại tên lệnh, biến `$PATH` (`echo $PATH`), hoặc cài đặt gói còn thiếu bằng `apt`/`yum`.",
+  "walkthroughMd": "### Walkthrough chi tiết: Phân quyền Đa người dùng với Group, SGID & `umask`\n\n#### Bước 1: Tạo Group chung và User thành viên\n```bash\nsudo groupadd -f webteam\nsudo useradd -m -G webteam -s /bin/bash dev1 || true\nid dev1\n```\n- **Output mong đợi:** `uid=... gid=... groups=...(dev1),...(webteam)`.\n\n#### Bước 2: Tạo thư mục dùng chung với quyền `2770` (SGID)\n```bash\nsudo mkdir -p /tmp/webapp\nsudo chown root:webteam /tmp/webapp\nsudo chmod 2770 /tmp/webapp\nstat -c \"%a %U %G\" /tmp/webapp\n```\n- **Output mong đợi:** `2770 root webteam`. Bit `2` (SGID) đảm bảo mọi file mới tạo trong `/tmp/webapp` tự động thừa kế group `webteam`.\n\n#### Bước 3: Kiểm tra `umask 027` khi tạo file mới dưới user `dev1`\n```bash\nsu - dev1 -c 'umask 027 && touch /tmp/webapp/release.txt && stat -c \"%a %G\" /tmp/webapp/release.txt'\n```\n- **Output mong đợi:** `640 webteam` (vì `666 - 027 = 640`, đồng thời group của file là `webteam` nhờ SGID).",
   "summaryMd": "- 3 loại user: Root (`0`), Service (`1–999`), Regular (`>=1000`). Luôn chạy dịch vụ bằng user riêng (least privilege).\n- `usermod -aG` luôn phải có `-a` (append) để không xóa mất các group phụ cũ.\n- `r=4, w=2, x=1`. Với thư mục, `x` là quyền vào (`cd`), `w` (kèm `x`) là quyền tạo/xóa file trong thư mục.\n- `umask 022` tạo mặc định thư mục `755`, file `644`.\n- Luôn chỉnh sửa sudoers bằng `visudo` hoặc kiểm tra bằng `visudo -c`.",
   "nextDayNoteMd": "Ngày mai (**Ngày 7**) là **Ngày Ôn tập & Kiểm tra tổng hợp Tuần 1** (Days 1–6) kèm Bộ bài tập tổng hợp Tuần 1.",
   "lab": {
@@ -25,14 +25,18 @@
     "objectiveMd": "Áp dụng kiến thức `6..8. linux commands.txt` và `02 - Linux Handout.pdf` để tạo môi trường phân tách quyền giữa nhóm `devops` và tài khoản dịch vụ `webapp`.",
     "requirementsMd": "1. Tạo group `webteam`.\n2. Tạo service user `webapp` (`-r -s /sbin/nologin` hoặc user thường không cấp sudo) và regular user `deployer` thuộc group phụ `webteam`.\n3. Tạo `/opt/webdata` thuộc sở hữu `webapp:webteam`, quyền `750` (owner toàn quyền, group đọc/truy cập, người ngoài không thấy gì).\n4. Tạo file `/opt/webdata/secret.env` quyền `640`.\n5. Cấp quyền cho `deployer` chỉ được phép `sudo systemctl restart httpd` (hoặc toàn quyền nếu test) qua `/etc/sudoers.d/deployer` và kiểm tra cú pháp bằng `visudo -c`.",
     "verifyMd": "Chạy `id deployer` thấy `webteam`; `ls -ld /opt/webdata` hiện `drwxr-x---`; `sudo visudo -c` báo `parsed OK`.",
-    "solutionMd": "```bash\nsudo groupadd webteam\nsudo useradd -r -s /sbin/nologin webapp\nsudo useradd -m -s /bin/bash -G webteam deployer\n\nsudo mkdir -p /opt/webdata\nsudo touch /opt/webdata/secret.env\nsudo chown -R webapp:webteam /opt/webdata\nsudo chmod 750 /opt/webdata\nsudo chmod 640 /opt/webdata/secret.env\n\necho \"deployer ALL=(ALL) NOPASSWD: /bin/systemctl restart httpd\" | sudo tee /etc/sudoers.d/deployer\nsudo chmod 440 /etc/sudoers.d/deployer\nsudo visudo -c\n```"
+    "solutionMd": "```bash\nsudo groupadd webteam\nsudo useradd -r -s /sbin/nologin webapp\nsudo useradd -m -s /bin/bash -G webteam deployer\n\nsudo mkdir -p /opt/webdata\nsudo touch /opt/webdata/secret.env\nsudo chown -R webapp:webteam /opt/webdata\nsudo chmod 750 /opt/webdata\nsudo chmod 640 /opt/webdata/secret.env\n\necho \"deployer ALL=(ALL) NOPASSWD: /bin/systemctl restart httpd\" | sudo tee /etc/sudoers.d/deployer\nsudo chmod 440 /etc/sudoers.d/deployer\nsudo visudo -c\n```",
+    "isVerified": true
   },
   "exercises": [
     {
       "level": "basic",
       "title": "Đọc hiểu 7 trường của `/etc/passwd`",
       "promptMd": "Cho dòng sau trong `/etc/passwd`: `jenkins:x:996:994:Jenkins Automation Server:/var/lib/jenkins:/bin/false`. Hãy giải thích ý nghĩa từng trường và cho biết đây là loại tài khoản nào.",
-      "criteria": ["Giải thích đủ 7 trường", "Xác định đúng Service/System account (UID 996 < 1000)"],
+      "criteria": [
+        "Giải thích đủ 7 trường",
+        "Xác định đúng Service/System account (UID 996 < 1000)"
+      ],
       "hint1": "Thứ tự: `USER:PW:UID:GID:GECOS:HOME:SHELL`.",
       "hint2": "UID từ 1–999 và shell `/bin/false` là dấu hiệu của tài khoản dịch vụ.",
       "solutionMd": "1. `jenkins`: Username\n2. `x`: Mật khẩu được lưu dạng băm trong `/etc/shadow`\n3. `996`: UID (User ID)\n4. `994`: GID (Primary Group ID)\n5. `Jenkins Automation Server`: GECOS (mô tả)\n6. `/var/lib/jenkins`: Home directory\n7. `/bin/false`: Login shell (không cho phép đăng nhập tương tác)\n→ Đây là **Service/System User** (`UID < 1000`).",
@@ -42,13 +46,17 @@
       "alternativeMd": "Dùng `getent passwd jenkins` để truy vấn thông tin user.",
       "extensionMd": "Kiểm tra số trường của `/etc/shadow` (9 trường).",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 1
     },
     {
       "level": "basic",
       "title": "Chuyển đổi quyền Symbolic sang Octal và ngược lại",
       "promptMd": "Quy đổi các quyền sau:\n1. `rwxr-xr-x` sang số Octal.\n2. `rw-r-----` sang số Octal.\n3. `700` sang dạng ký tự `rwx`.\n4. Viết lệnh `chmod` đặt quyền `755` cho `/tmp/run.sh` và `600` cho `~/.ssh/id_rsa`.",
-      "criteria": ["Quy đổi đúng cả 3 câu", "Viết đúng 2 lệnh `chmod`"],
+      "criteria": [
+        "Quy đổi đúng cả 3 câu",
+        "Viết đúng 2 lệnh `chmod`"
+      ],
       "hint1": "`r=4, w=2, x=1`.",
       "hint2": "Tính tổng cho từng cụm 3 ký tự `u`, `g`, `o`.",
       "solutionMd": "1. `rwxr-xr-x` = `4+2+1`, `4+0+1`, `4+0+1` = **`755`**.\n2. `rw-r-----` = `4+2+0`, `4+0+0`, `0` = **`640`**.\n3. `700` = **`rwx------`**.\n4. Lệnh:\n```bash\nchmod 755 /tmp/run.sh\nchmod 600 ~/.ssh/id_rsa\n```",
@@ -58,13 +66,19 @@
       "alternativeMd": "Dùng symbolic: `chmod u=rwx,go=rx /tmp/run.sh` và `chmod u=rw,go= ~/.ssh/id_rsa`.",
       "extensionMd": "Tìm hiểu quyền `4755` (SUID) trên `/usr/bin/passwd`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 2
     },
     {
       "level": "basic",
       "title": "Tạo User, đặt mật khẩu và xóa sạch User (`6. linux commands.txt`)",
       "promptMd": "Viết chuỗi lệnh: tạo user `intern01` có home directory và bash shell, đặt mật khẩu cho `intern01`, kiểm tra `id intern01`, sau đó xóa hoàn toàn user `intern01` kèm thư mục `/home/intern01`.",
-      "criteria": ["Dùng `useradd -m -s /bin/bash`", "`passwd`", "`id`", "`userdel -r`"],
+      "criteria": [
+        "Dùng `useradd -m -s /bin/bash`",
+        "`passwd`",
+        "`id`",
+        "`userdel -r`"
+      ],
       "hint1": "Xem lại `6. linux commands.txt` và `13. linux commands.txt`.",
       "hint2": "Cờ `-r` của `userdel` xóa cả home directory và mail spool.",
       "solutionMd": "```bash\nsudo useradd -m -s /bin/bash intern01\nsudo passwd intern01\nid intern01\nsudo userdel -r intern01\n```",
@@ -74,13 +88,16 @@
       "alternativeMd": "Trên Ubuntu dùng `sudo adduser intern01` (tự tạo home + hỏi mật khẩu) và `sudo deluser --remove-home intern01`.",
       "extensionMd": "Kiểm tra `lsof -u intern01` trước khi xóa user đang đăng nhập.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 3
     },
     {
       "level": "medium",
       "title": "Tính toán quyền mặc định từ `umask`",
       "promptMd": "Theo `File-and-Directory-Permissions-Explained.pdf` (Slides 16–22), quyền cơ bản (base) của thư mục là `777` và của file là `666`. Hãy tính quyền mặc định khi tạo mới thư mục và file nếu `umask` lần lượt là `022`, `002`, `027`, `077`.",
-      "criteria": ["Tính đúng cả 4 trường hợp cho cả thư mục và file"],
+      "criteria": [
+        "Tính đúng cả 4 trường hợp cho cả thư mục và file"
+      ],
       "hint1": "Lấy base (`777` cho dir, `666` cho file) trừ (hoặc bitwise AND NOT) giá trị `umask`.",
       "hint2": "Với `022`: dir `777-022=755`, file `666-022=644`.",
       "solutionMd": "- `umask 022`: Thư mục **`755`**, File **`644`** (chuẩn hệ thống phổ biến).\n- `umask 002`: Thư mục **`775`**, File **`664`** (nhóm cùng làm việc).\n- `umask 027`: Thư mục **`750`**, File **`640`** (cấm `other`).\n- `umask 077`: Thư mục **`700`**, File **`600`** (bảo mật cá nhân tuyệt đối).",
@@ -90,13 +107,17 @@
       "alternativeMd": "Chạy `umask -S` để xem dạng ký tự `u=rwx,g=rx,o=rx`.",
       "extensionMd": "Cấu hình `umask 027` trong `~/.bashrc` cho tài khoản nhạy cảm.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 4
     },
     {
       "level": "medium",
       "title": "Thay đổi Owner & Group đệ quy bằng `chown` và `chgrp`",
       "promptMd": "Thư mục `/opt/jenkins_data` và toàn bộ file con bên trong đang thuộc sở hữu `root:root`. Hãy viết lệnh đổi chủ sở hữu thành user `jenkins` và group `devops`, sau đó đặt quyền sao cho `jenkins` đọc/ghi/chạy, `devops` chỉ đọc/truy cập, `other` không có quyền gì.",
-      "criteria": ["Dùng `chown -R jenkins:devops`", "Đặt quyền `750` cho thư mục hoặc `u=rwx,g=rx,o=`"],
+      "criteria": [
+        "Dùng `chown -R jenkins:devops`",
+        "Đặt quyền `750` cho thư mục hoặc `u=rwx,g=rx,o=`"
+      ],
       "hint1": "Cờ `-R` áp dụng đệ quy cho toàn bộ thư mục con và file bên trong.",
       "hint2": "Quyền tương ứng là `750` (`rwxr-x---`).",
       "solutionMd": "```bash\nsudo chown -R jenkins:devops /opt/jenkins_data\nsudo chmod -R 750 /opt/jenkins_data\n```",
@@ -106,13 +127,16 @@
       "alternativeMd": "Dùng `sudo chown -R jenkins /opt/jenkins_data && sudo chgrp -R devops /opt/jenkins_data`.",
       "extensionMd": "Tìm hiểu `chmod -R u+rwX,g+rX,o-rwx` (chữ `X` viết hoa chỉ cấp `x` cho thư mục hoặc file đã có `x`).",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 5
     },
     {
       "level": "medium",
       "title": "Kiểm tra lịch sử đăng nhập & tiến trình của User (`who`, `last`, `lsof`)",
       "promptMd": "Viết lệnh kiểm tra: (1) những ai đang đăng nhập hiện tại, (2) lịch sử các lần đăng nhập/reboot gần nhất, (3) các file đang được mở bởi user `ansible`.",
-      "criteria": ["Dùng đúng `who` (hoặc `w`), `last`, `lsof -u ansible`"],
+      "criteria": [
+        "Dùng đúng `who` (hoặc `w`), `last`, `lsof -u ansible`"
+      ],
       "hint1": "Xem lại `Study Guide` trang 144 và `6. linux commands.txt`.",
       "hint2": "`lsof` = List Open Files.",
       "solutionMd": "```bash\nwho\nlast -n 10\nsudo lsof -u ansible\n```",
@@ -122,13 +146,18 @@
       "alternativeMd": "Dùng `lastlog` để xem lần đăng nhập cuối của mọi user.",
       "extensionMd": "Dùng `sudo lsof -i :8080` để xem tiến trình nào đang giữ port `8080`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 6
     },
     {
       "level": "advanced",
       "title": "Cấp quyền `sudo` giới hạn theo từng lệnh (Least Privilege) qua `/etc/sudoers.d/`",
       "promptMd": "Không cấp `ALL` cho user `ops_junior`. Hãy viết file `/etc/sudoers.d/ops_junior` cho phép `ops_junior` CHỈ được chạy `systemctl restart nginx` và `systemctl status nginx` mà không cần nhập mật khẩu.",
-      "criteria": ["Đặt file trong `/etc/sudoers.d/` quyền `440`", "Chỉ định đường dẫn tuyệt đối của `systemctl` và tham số chính xác", "Kiểm tra cú pháp bằng `visudo -c`"],
+      "criteria": [
+        "Đặt file trong `/etc/sudoers.d/` quyền `440`",
+        "Chỉ định đường dẫn tuyệt đối của `systemctl` và tham số chính xác",
+        "Kiểm tra cú pháp bằng `visudo -c`"
+      ],
       "hint1": "Kiểm tra đường dẫn `which systemctl` (thường là `/bin/systemctl` hoặc `/usr/bin/systemctl`).",
       "hint2": "Liệt kê nhiều lệnh cách nhau bởi dấu phẩy.",
       "solutionMd": "```bash\necho \"ops_junior ALL=(ALL) NOPASSWD: /bin/systemctl restart nginx, /bin/systemctl status nginx\" | sudo tee /etc/sudoers.d/ops_junior\nsudo chmod 440 /etc/sudoers.d/ops_junior\nsudo visudo -c -f /etc/sudoers.d/ops_junior\n```",
@@ -138,13 +167,17 @@
       "alternativeMd": "Dùng `Cmnd_Alias` trong `/etc/sudoers` để nhóm các lệnh dịch vụ.",
       "extensionMd": "Thử chạy `sudo -u webapp whoami` để chạy lệnh dưới danh nghĩa một user khác không phải root.",
       "isSupplement": true,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 7
     },
     {
       "level": "advanced",
       "title": "Xử lý bài toán quyền truy cập xuyên suốt từ `/` đến thư mục đích",
       "promptMd": "Theo `File-and-Directory-Permissions-Explained.pdf` (Slides 14–15), một file `/data/team/reports/q1.txt` có quyền `644` (`rw-r--r--`), nhưng user `bob` (thuộc `other`) vẫn báo lỗi `Permission denied` khi chạy `cat /data/team/reports/q1.txt`. Hãy giải thích nguyên nhân và cách kiểm tra.",
-      "criteria": ["Giải thích được cần quyền `x` trên tất cả thư mục cha (`/data`, `/data/team`, `/data/team/reports`)", "Viết lệnh `ls -ld` kiểm tra từng cấp"],
+      "criteria": [
+        "Giải thích được cần quyền `x` trên tất cả thư mục cha (`/data`, `/data/team`, `/data/team/reports`)",
+        "Viết lệnh `ls -ld` kiểm tra từng cấp"
+      ],
       "hint1": "File có quyền đọc `r`, nhưng `bob` có đi xuyên qua được các thư mục cha để tới file đó không?",
       "hint2": "Nếu một thư mục cha có quyền `700` (hoặc `750` không chứa `bob`), `other` thiếu quyền `x`.",
       "solutionMd": "- **Nguyên nhân:** Để đọc `/data/team/reports/q1.txt`, `bob` cần quyền `x` (execute/traverse) trên **tất cả các thư mục cha** (`/`, `/data`, `/data/team`, `/data/team/reports`). Nếu chỉ cần 1 thư mục cha (ví dụ `/data/team`) có quyền `700` (thiếu `x` cho `other`), `bob` sẽ bị chặn.\n- **Cách kiểm tra:**\n```bash\nnamei -l /data/team/reports/q1.txt\n# Hoặc:\nls -ld / /data /data/team /data/team/reports /data/team/reports/q1.txt\n```",
@@ -154,13 +187,17 @@
       "alternativeMd": "Cấp quyền `711` (chỉ `x`, không cho `ls`) cho thư mục cha nếu muốn user đi qua được tới file biết trước tên nhưng không liệt kê được danh sách file.",
       "extensionMd": "Thử nghiệm thực tế bằng `su - bob`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 8
     },
     {
       "level": "debug",
       "title": "Debug lỗi `usermod -G` làm mất quyền `sudo` cũ của User",
       "promptMd": "User `dev01` đang thuộc group `sudo` (hoặc `wheel`). Admin chạy lệnh `sudo usermod -G docker dev01` để thêm `dev01` vào nhóm `docker`. Sau đó `dev01` chạy `sudo ls` thì bị báo `dev01 is not in the sudoers file`. Hãy tìm lỗi sai và cách khắc phục.",
-      "criteria": ["Chỉ ra thiếu cờ `-a` (append) trong `usermod -aG`", "Viết lệnh khôi phục cả 2 group `sudo` và `docker`"],
+      "criteria": [
+        "Chỉ ra thiếu cờ `-a` (append) trong `usermod -aG`",
+        "Viết lệnh khôi phục cả 2 group `sudo` và `docker`"
+      ],
       "hint1": "So sánh `usermod -G` với `usermod -aG`.",
       "hint2": "`-G` không có `-a` sẽ **ghi đè** toàn bộ danh sách nhóm phụ hiện tại!",
       "solutionMd": "- **Nguyên nhân:** Lệnh `usermod -G docker dev01` thiếu cờ `-a` (`--append`), nên hệ thống **thay thế** toàn bộ nhóm phụ cũ (`sudo`) bằng mỗi `docker`.\n- **Cách sửa:**\n```bash\nsudo usermod -aG sudo,docker dev01\nid dev01\n```",
@@ -170,13 +207,17 @@
       "alternativeMd": "Dùng `sudo gpasswd -a dev01 docker` (luôn append an toàn).",
       "extensionMd": "Lưu ý: sau khi thêm vào group mới, user cần đăng xuất/đăng nhập lại (hoặc chạy `newgrp docker`) để nhận hiệu lực.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 9
     },
     {
       "level": "debug",
       "title": "Debug lỗi sai cú pháp `/etc/sudoers` làm hỏng `sudo`",
       "promptMd": "Một đồng nghiệp dùng `vi /etc/sudoers` sửa tay và gõ nhầm `devops ALL=(ALL) NOPASSWD ALL` (thiếu dấu hai chấm `:`). Khi chạy bất kỳ lệnh `sudo` nào đều báo `>>> /etc/sudoers: syntax error near line ... <<< sudo: parse error`. Vì sao xảy ra lỗi này và quy trình đúng để phòng tránh?",
-      "criteria": ["Chỉ ra lỗi thiếu dấu `:` sau `NOPASSWD` và việc dùng `vi` thay vì `visudo`", "Biết cách dùng `pkexec visudo` hoặc tài khoản `root` để cứu"],
+      "criteria": [
+        "Chỉ ra lỗi thiếu dấu `:` sau `NOPASSWD` và việc dùng `vi` thay vì `visudo`",
+        "Biết cách dùng `pkexec visudo` hoặc tài khoản `root` để cứu"
+      ],
       "hint1": "`visudo` luôn kiểm tra cú pháp trước khi cho ghi đè `/etc/sudoers`.",
       "hint2": "Cú pháp đúng là `NOPASSWD: ALL` (có dấu `:`).",
       "solutionMd": "- **Nguyên nhân:** Sửa trực tiếp `/etc/sudoers` bằng `vi` bỏ qua kiểm tra cú pháp, khiến lỗi thiếu dấu `:` làm tê liệt lệnh `sudo`.\n- **Cách khắc phục (nếu đang bị lỗi):** Đăng nhập bằng `su -` (nếu biết mật khẩu `root`) hoặc `pkexec visudo` trên desktop để sửa lại dòng sai thành `devops ALL=(ALL) NOPASSWD: ALL`.\n- **Phòng tránh:** Luôn dùng `sudo visudo` hoặc tạo file riêng trong `/etc/sudoers.d/` và kiểm tra bằng `sudo visudo -c`.",
@@ -186,13 +227,17 @@
       "alternativeMd": "Giữ sẵn một cửa sổ terminal đang `sudo -i` mở song song khi chỉnh sửa sudoers để có đường lùi.",
       "extensionMd": "Tìm hiểu `su` vs `sudo` trong `02 - Linux Handout.pdf`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 10
     },
     {
       "level": "scenario",
       "title": "Tình huống thực tế: SSH báo `UNPROTECTED PRIVATE KEY FILE!` khi kết nối server",
       "promptMd": "Bạn vừa copy file SSH key `mykey.pem` từ Windows sang Linux/WSL và chạy `ssh -i mykey.pem ubuntu@192.168.56.11`. SSH từ chối kết nối với thông báo `Permissions 0755 for 'mykey.pem' are too open. It is required that your private key files are NOT accessible by others`. Bạn xử lý thế nào?",
-      "criteria": ["Hiểu lý do SSH từ chối key có quyền rộng", "Dùng `chmod 400` hoặc `chmod 600`"],
+      "criteria": [
+        "Hiểu lý do SSH từ chối key có quyền rộng",
+        "Dùng `chmod 400` hoặc `chmod 600`"
+      ],
       "hint1": "Nhớ lại `09 - AWS Handout.pdf` Slide 27 và `09 -AWS Checklist.pdf`.",
       "hint2": "Private key chỉ được phép cho chủ sở hữu đọc (`400` hoặc `600`).",
       "solutionMd": "```bash\nchmod 400 mykey.pem\n# Hoặc chmod 600 mykey.pem\nls -l mykey.pem   # -r--------\nssh -i mykey.pem ubuntu@192.168.56.11\n```",
@@ -202,13 +247,17 @@
       "alternativeMd": "Lưu key vào `~/.ssh/mykey.pem` rồi `chmod 400 ~/.ssh/mykey.pem`.",
       "extensionMd": "Kiểm tra quyền chuẩn cho thư mục `~/.ssh` (`700`) và file `~/.ssh/authorized_keys` (`600`).",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 11
     },
     {
       "level": "project",
       "title": "Mini-Project cuối ngày: Triển khai cấu trúc phân quyền 2 nhóm `consultant` & `supervisor`",
       "promptMd": "Chuẩn bị nền tảng cho lab Ansible sau này (`Lesson 5. Ansible/playbooks-ansible/devops/keys/`): Tạo 2 user `consultant` và `supervisor`, 1 group `auditors`. Thiết lập: (1) thư mục `/opt/audit` chỉ cho `supervisor` toàn quyền, `auditors` chỉ đọc, (2) thư mục `~/.ssh` quyền `700` cho cả 2 user, (3) chỉ `supervisor` có quyền `sudo` không mật khẩu.",
-      "criteria": ["Tạo đủ user, group, thư mục phân quyền `750` và `.ssh` `700`", "Cấu hình sudoers riêng cho `supervisor` và kiểm tra `visudo -c`"],
+      "criteria": [
+        "Tạo đủ user, group, thư mục phân quyền `750` và `.ssh` `700`",
+        "Cấu hình sudoers riêng cho `supervisor` và kiểm tra `visudo -c`"
+      ],
       "hint1": "Tạo thư mục `/home/consultant/.ssh` với `chown consultant:consultant` và `chmod 700`.",
       "hint2": "Dùng `/etc/sudoers.d/supervisor` cho quyền sudo.",
       "solutionMd": "```bash\nsudo groupadd auditors\nsudo useradd -m -s /bin/bash -G auditors consultant\nsudo useradd -m -s /bin/bash -G auditors supervisor\n\nsudo mkdir -p /opt/audit\nsudo chown supervisor:auditors /opt/audit\nsudo chmod 750 /opt/audit\n\nsudo mkdir -p /home/consultant/.ssh /home/supervisor/.ssh\nsudo chown -R consultant:consultant /home/consultant/.ssh && sudo chmod 700 /home/consultant/.ssh\nsudo chown -R supervisor:supervisor /home/supervisor/.ssh && sudo chmod 700 /home/supervisor/.ssh\n\necho \"supervisor ALL=(ALL) NOPASSWD: ALL\" | sudo tee /etc/sudoers.d/supervisor\nsudo chmod 440 /etc/sudoers.d/supervisor\nsudo visudo -c\n```",
@@ -218,7 +267,48 @@
       "alternativeMd": "Dùng Ansible `user` module để tự động hóa toàn bộ bước này (sẽ làm ở Module 5).",
       "extensionMd": "Thử đăng nhập `su - consultant` và kiểm tra đọc `/opt/audit` nhưng không ghi được file mới vào đó.",
       "isSupplement": true,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 12
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thiết lập thư mục dùng chung an toàn với Sticky Bit (`1777` / `chmod +t`)",
+      "promptMd": "Tạo thư mục `/tmp/shared_drop` cho phép mọi user trong nhóm `webteam` tạo file bên trong, nhưng **user A không thể xóa file do user B tạo** (tương tự cơ chế của `/tmp`). Viết chuỗi lệnh thiết lập và kiểm chứng.",
+      "criteria": [
+        "Áp dụng quyền `3770` hoặc `1777` (`+t` Sticky Bit).",
+        "Kiểm tra bằng `stat -c '%a'` và giải thích ký tự `t`/`T` ở cuối `ls -ld`."
+      ],
+      "hint1": "Sticky Bit có giá trị bát phân là `1000` (ký hiệu `t` ở vị trí execute của Others).",
+      "hint2": "Kết hợp SGID (`2000`) + Sticky Bit (`1000`) = `3770`.",
+      "solutionMd": "```bash\nsudo mkdir -p /tmp/shared_drop\nsudo chown root:webteam /tmp/shared_drop\nsudo chmod 3770 /tmp/shared_drop\nls -ld /tmp/shared_drop\n# Output: drwxrws--T 2 root webteam ... /tmp/shared_drop\n```\n- `3` = `2` (SGID: file mới giữ group `webteam`) + `1` (Sticky Bit: chỉ chủ sở hữu file hoặc `root` mới xóa được file trong thư mục).",
+      "explanationMd": "Sticky Bit bảo vệ file trong thư mục ghi chung khỏi bị đồng nghiệp hoặc tiến trình khác xóa nhầm.",
+      "verifyMd": "Tạo file dưới `dev1`, đăng nhập user `dev2` (cùng nhóm `webteam`) thử `rm` sẽ nhận `Operation not permitted`.",
+      "pitfallsMd": "Cấp `chmod 777` cho thư mục dùng chung mà quên Sticky Bit (`1777`) khiến bất kỳ ai cũng xóa được file của người khác.",
+      "alternativeMd": "Dùng ACL (`setfacl -d -m g:webteam:rwX`) khi cần phân quyền chi tiết nhiều nhóm trên cùng một thư mục.",
+      "extensionMd": "Kiểm tra quyền thực tế của `/tmp` hệ thống bằng `stat -c '%a %n' /tmp` (kết quả `1777`).",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `Permission denied` khi user có quyền `rwx` trên file nhưng thiếu quyền trên thư mục cha",
+      "promptMd": "User `dev1` sở hữu file `/tmp/locked_dir/app.conf` với quyền `644`, nhưng khi chạy `cat /tmp/locked_dir/app.conf` vẫn bị báo `Permission denied`. Hãy giải thích vai trò bit `x` trên **directory** và sửa lại quyền đúng.",
+      "criteria": [
+        "Giải thích đúng: bit `x` trên thư mục là quyền đi xuyên/truy cập vào bên trong (`cd` và mở file bên trong).",
+        "Khôi phục quyền `755` hoặc `750` cho thư mục cha `/tmp/locked_dir`."
+      ],
+      "hint1": "Ý nghĩa của `r`, `w`, `x` trên thư mục khác với trên file thường.",
+      "hint2": "Thiếu `x` trên thư mục khiến dù biết chính xác tên file bên trong cũng không `stat` hay `open` được.",
+      "solutionMd": "```bash\n# Tái hiện lỗi\nmkdir -p /tmp/locked_dir\necho \"PORT=8080\" > /tmp/locked_dir/app.conf\nchown -R dev1:webteam /tmp/locked_dir\nchmod 644 /tmp/locked_dir/app.conf\nchmod 600 /tmp/locked_dir   # Thiếu bit x trên thư mục!\nsu - dev1 -c \"cat /tmp/locked_dir/app.conf\" || true  # Permission denied\n\n# Khắc phục: thêm bit x (750) cho thư mục\nchmod 750 /tmp/locked_dir\nsu - dev1 -c \"cat /tmp/locked_dir/app.conf\"          # PORT=8080\n```",
+      "explanationMd": "Trên Linux directory: `r` = liệt kê tên file (`ls`), `w` = tạo/xóa/đổi tên file, `x` = quyền đi vào (`cd`) và truy xuất inode file bên trong.",
+      "verifyMd": "Chạy chuỗi tái hiện và sửa trên Ubuntu container: trước khi sửa lỗi `Permission denied`, sau khi `chmod 750` đọc được `PORT=8080`.",
+      "pitfallsMd": "Chạy nhầm `chmod -R 644 /var/www/app` (áp dụng 644 đệ quy cho cả thư mục) làm toàn bộ thư mục con mất bit `x` và Nginx/Apache báo 403 Forbidden.",
+      "alternativeMd": "Khi sửa quyền đệ quy, tách riêng: `find /var/www -type d -exec chmod 755 {} +` và `find /var/www -type f -exec chmod 644 {} +`.",
+      "extensionMd": "Tìm hiểu thêm về ký tự `X` viết hoa trong `chmod -R a+rX` (chỉ thêm `x` cho thư mục và file vốn đã có `x`).",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -246,15 +336,33 @@
       "type": "single",
       "level": "remember",
       "questionMd": "Tài khoản `root` trong Linux luôn có UID và GID bằng bao nhiêu?",
-      "payload": { "options": ["1000", "1", "0", "999"], "correctIndex": 2 },
-      "explanationMd": "Tài khoản `root` luôn có `UID = 0` và `GID = 0`."
+      "payload": {
+        "options": [
+          "1000",
+          "1",
+          "0",
+          "999"
+        ],
+        "correctIndex": 2
+      },
+      "explanationMd": "Tài khoản `root` luôn có `UID = 0` và `GID = 0`.",
+      "orderIndex": 1
     },
     {
       "type": "single",
       "level": "remember",
       "questionMd": "File nào lưu mật khẩu đã băm (hashed password) của các user và chỉ `root` mới đọc được?",
-      "payload": { "options": ["/etc/passwd", "/etc/shadow", "/etc/group", "/etc/sudoers"], "correctIndex": 1 },
-      "explanationMd": "`/etc/passwd` ai cũng đọc được nên mật khẩu băm được tách sang `/etc/shadow`."
+      "payload": {
+        "options": [
+          "/etc/passwd",
+          "/etc/shadow",
+          "/etc/group",
+          "/etc/sudoers"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`/etc/passwd` ai cũng đọc được nên mật khẩu băm được tách sang `/etc/shadow`.",
+      "orderIndex": 2
     },
     {
       "type": "single",
@@ -269,56 +377,110 @@
         ],
         "correctIndex": 1
       },
-      "explanationMd": "Với thư mục: `r` = liệt kê tên (`ls`), `w` = tạo/xóa/đổi tên entry (cần kèm `x`), `x` = đi vào (`cd`) và truy cập."
+      "explanationMd": "Với thư mục: `r` = liệt kê tên (`ls`), `w` = tạo/xóa/đổi tên entry (cần kèm `x`), `x` = đi vào (`cd`) và truy cập.",
+      "orderIndex": 3
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Giá trị số Octal nào tương ứng với quyền `rwxr-x---`?",
-      "payload": { "options": ["755", "750", "640", "700"], "correctIndex": 1 },
-      "explanationMd": "`rwx` = 4+2+1 = 7; `r-x` = 4+0+1 = 5; `---` = 0 → `750`."
+      "payload": {
+        "options": [
+          "755",
+          "750",
+          "640",
+          "700"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`rwx` = 4+2+1 = 7; `r-x` = 4+0+1 = 5; `---` = 0 → `750`.",
+      "orderIndex": 4
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Khi `umask` đang là `022`, một file mới tạo bằng `touch` và một thư mục mới tạo bằng `mkdir` sẽ có quyền mặc định lần lượt là gì?",
-      "payload": { "options": ["File 755, Dir 644", "File 644, Dir 755", "File 664, Dir 775", "File 600, Dir 700"], "correctIndex": 1 },
-      "explanationMd": "File base `666 - 022 = 644`; Dir base `777 - 022 = 755`."
+      "payload": {
+        "options": [
+          "File 755, Dir 644",
+          "File 644, Dir 755",
+          "File 664, Dir 775",
+          "File 600, Dir 700"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "File base `666 - 022 = 644`; Dir base `777 - 022 = 755`.",
+      "orderIndex": 5
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Muốn thêm user `alice` vào group phụ `docker` mà KHÔNG làm mất các group phụ cũ của `alice`, lệnh nào đúng?",
-      "payload": { "options": ["usermod -G docker alice", "usermod -aG docker alice", "useradd -G docker alice", "groupadd docker alice"], "correctIndex": 1 },
-      "explanationMd": "Phải có `-a` (`--append`) kết hợp `-G` để giữ lại các group phụ hiện có."
+      "payload": {
+        "options": [
+          "usermod -G docker alice",
+          "usermod -aG docker alice",
+          "useradd -G docker alice",
+          "groupadd docker alice"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Phải có `-a` (`--append`) kết hợp `-G` để giữ lại các group phụ hiện có.",
+      "orderIndex": 6
     },
     {
       "type": "truefalse",
       "level": "understand",
       "questionMd": "Lệnh `userdel alice` (không có cờ `-r`) sẽ tự động xóa sạch thư mục `/home/alice`.",
-      "payload": { "answer": false },
-      "explanationMd": "Sai. Phải dùng `userdel -r alice` mới xóa cả thư mục `/home/alice`."
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Phải dùng `userdel -r alice` mới xóa cả thư mục `/home/alice`.",
+      "orderIndex": 7
     },
     {
       "type": "single",
       "level": "remember",
       "questionMd": "Lệnh nào vừa đổi được owner vừa đổi được group cho cả thư mục `/opt/app` và toàn bộ file con?",
-      "payload": { "options": ["chmod -R user:group /opt/app", "chown -R user:group /opt/app", "chgrp -R user:group /opt/app", "usermod -R user:group /opt/app"], "correctIndex": 1 },
-      "explanationMd": "`chown -R user:group <path>` đổi đồng thời user và group sở hữu đệ quy."
+      "payload": {
+        "options": [
+          "chmod -R user:group /opt/app",
+          "chown -R user:group /opt/app",
+          "chgrp -R user:group /opt/app",
+          "usermod -R user:group /opt/app"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`chown -R user:group <path>` đổi đồng thời user và group sở hữu đệ quy.",
+      "orderIndex": 8
     },
     {
       "type": "fill",
       "level": "remember",
       "questionMd": "Điền tên lệnh chuyên dụng để chỉnh sửa `/etc/sudoers` một cách an toàn (có kiểm tra cú pháp trước khi lưu):",
-      "payload": { "acceptedAnswers": ["visudo"] },
-      "explanationMd": "Luôn dùng `sudo visudo` để tránh lỗi cú pháp làm hỏng `sudo`."
+      "payload": {
+        "acceptedAnswers": [
+          "visudo"
+        ]
+      },
+      "explanationMd": "Luôn dùng `sudo visudo` để tránh lỗi cú pháp làm hỏng `sudo`.",
+      "orderIndex": 9
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "SSH báo lỗi `Permissions 0644 for 'key.pem' are too open` và từ chối đăng nhập. Bạn chạy lệnh nào để sửa?",
-      "payload": { "options": ["chmod 777 key.pem", "chmod 400 key.pem", "chmod 644 key.pem", "chown root key.pem"], "correctIndex": 1 },
-      "explanationMd": "Private key SSH yêu cầu quyền `400` hoặc `600`."
+      "payload": {
+        "options": [
+          "chmod 777 key.pem",
+          "chmod 400 key.pem",
+          "chmod 644 key.pem",
+          "chown root key.pem"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Private key SSH yêu cầu quyền `400` hoặc `600`.",
+      "orderIndex": 10
     },
     {
       "type": "multi",
@@ -331,9 +493,14 @@
           "Giúp cô lập quyền hạn từng dịch vụ theo Least Privilege",
           "Luôn có UID bằng 0"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
-      "explanationMd": "UID 0 chỉ dành cho `root`. Service account có UID 1–999 và thường không cho login tương tác."
+      "explanationMd": "UID 0 chỉ dành cho `root`. Service account có UID 1–999 và thường không cho login tương tác.",
+      "orderIndex": 11
     },
     {
       "type": "match",
@@ -347,7 +514,8 @@
           "lsof -u": "Liệt kê các file đang mở bởi user"
         }
       },
-      "explanationMd": "Cả 4 lệnh này đều nằm trong bảng cheatsheet Users & Groups của `LinuxQuickstartV5.pdf`."
+      "explanationMd": "Cả 4 lệnh này đều nằm trong bảng cheatsheet Users & Groups của `LinuxQuickstartV5.pdf`.",
+      "orderIndex": 12
     },
     {
       "type": "single",
@@ -362,7 +530,8 @@
         ],
         "correctIndex": 0
       },
-      "explanationMd": "`useradd` là binary chuẩn cấp thấp; `adduser` trên Debian/Ubuntu là script tương tác tiện lợi."
+      "explanationMd": "`useradd` là binary chuẩn cấp thấp; `adduser` trên Debian/Ubuntu là script tương tác tiện lợi.",
+      "orderIndex": 13
     },
     {
       "type": "single",
@@ -377,7 +546,8 @@
         ],
         "correctIndex": 1
       },
-      "explanationMd": "Phải có từ khóa `NOPASSWD:` trước `ALL`."
+      "explanationMd": "Phải có từ khóa `NOPASSWD:` trước `ALL`.",
+      "orderIndex": 14
     },
     {
       "type": "single",
@@ -392,7 +562,8 @@
         ],
         "correctIndex": 1
       },
-      "explanationMd": "Để đọc một file, user cần quyền `x` (traverse) trên toàn bộ các thư mục cha dẫn tới file đó."
+      "explanationMd": "Để đọc một file, user cần quyền `x` (traverse) trên toàn bộ các thư mục cha dẫn tới file đó.",
+      "orderIndex": 15
     },
     {
       "type": "single",
@@ -407,42 +578,177 @@
         ],
         "correctIndex": 1
       },
-      "explanationMd": "Các file trong `/etc/sudoers.d/` bắt buộc phải có quyền `0440` (chỉ root đọc) và thuộc sở hữu `root:root`."
+      "explanationMd": "Các file trong `/etc/sudoers.d/` bắt buộc phải có quyền `0440` (chỉ root đọc) và thuộc sở hữu `root:root`.",
+      "orderIndex": 16
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Nếu `umask` hiện tại là `027`, một **file mới** được tạo ra (mặc định tối đa `666`) sẽ có quyền bát phân là bao nhiêu?",
+      "payload": {
+        "options": [
+          "640 (rw-r-----)",
+          "750 (rwxr-x---)",
+          "644 (rw-r--r--)",
+          "600 (rw-------)"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "File mới: `666 - 027` (mask từng bit: `6-0=6`, `6-2=4`, `6-7->0`) = `640`."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Quyền **SGID (`2000`, ví dụ `chmod 2770 /shared`)** gắn trên một **thư mục** có tác dụng gì?",
+      "payload": {
+        "options": [
+          "Mọi file/thư mục con mới tạo bên trong sẽ tự động mang Group sở hữu của thư mục cha",
+          "Chỉ user `root` mới xóa được file bên trong",
+          "Bất kỳ ai chạy file đều có quyền `root`",
+          "Khóa thư mục không cho ai ghi dữ liệu"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "SGID trên thư mục kế thừa group sở hữu; Sticky Bit (`1000`) mới ngăn người khác xóa file của nhau."
+    },
+    {
+      "orderIndex": 19,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "Một user muốn đọc nội dung file `/data/secret/app.conf` (file có quyền `644`) thì thư mục `/data/secret` bắt buộc phải có bit thực thi (`x`) cho user đó.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Bit `x` trên thư mục cho phép đi xuyên vào thư mục để truy xuất inode các file bên trong."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Lệnh nào dùng để chỉnh sửa file `/etc/sudoers` một cách an toàn có kiểm tra cú pháp trước khi lưu?",
+      "payload": {
+        "options": [
+          "visudo",
+          "nano /etc/sudoers",
+          "chmod /etc/sudoers",
+          "usermod -s"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`visudo` khóa file tránh sửa đồng thời và kiểm tra cú pháp để bạn không tự khóa mất quyền `sudo`."
     }
   ],
   "flashcards": [
-    { "frontMd": "3 loại tài khoản Linux & khoảng UID?", "backMd": "Root (`0`), Service/System (`1–999`), Regular (`>=1000`).", "tags": ["M02", "Users"] },
-    { "frontMd": "Giá trị số của `r`, `w`, `x`?", "backMd": "`r = 4`, `w = 2`, `x = 1`.", "tags": ["M02", "Permissions"] },
-    { "frontMd": "Lệnh thêm user vào group phụ an toàn?", "backMd": "`sudo usermod -aG <group> <user>` (bắt buộc có `-a`).", "tags": ["M02", "Users"] },
-    { "frontMd": "`umask 022` cho ra quyền mặc định gì?", "backMd": "Thư mục: `755` (`777-022`), File: `644` (`666-022`).", "tags": ["M02", "Umask"] },
-    { "frontMd": "Quyền chuẩn của SSH private key & `/etc/sudoers.d/*`?", "backMd": "SSH key: `400` hoặc `600` | `/etc/sudoers.d/*`: `440`.", "tags": ["M02", "Security"] },
-    { "frontMd": "Tại sao phải dùng `visudo`?", "backMd": "Kiểm tra lỗi cú pháp trước khi lưu, tránh làm hỏng `sudo` toàn hệ thống.", "tags": ["M02", "Sudo"] }
+    {
+      "frontMd": "3 loại tài khoản Linux & khoảng UID?",
+      "backMd": "Root (`0`), Service/System (`1–999`), Regular (`>=1000`).",
+      "tags": [
+        "M02",
+        "Users"
+      ]
+    },
+    {
+      "frontMd": "Giá trị số của `r`, `w`, `x`?",
+      "backMd": "`r = 4`, `w = 2`, `x = 1`.",
+      "tags": [
+        "M02",
+        "Permissions"
+      ]
+    },
+    {
+      "frontMd": "Lệnh thêm user vào group phụ an toàn?",
+      "backMd": "`sudo usermod -aG <group> <user>` (bắt buộc có `-a`).",
+      "tags": [
+        "M02",
+        "Users"
+      ]
+    },
+    {
+      "frontMd": "`umask 022` cho ra quyền mặc định gì?",
+      "backMd": "Thư mục: `755` (`777-022`), File: `644` (`666-022`).",
+      "tags": [
+        "M02",
+        "Umask"
+      ]
+    },
+    {
+      "frontMd": "Quyền chuẩn của SSH private key & `/etc/sudoers.d/*`?",
+      "backMd": "SSH key: `400` hoặc `600` | `/etc/sudoers.d/*`: `440`.",
+      "tags": [
+        "M02",
+        "Security"
+      ]
+    },
+    {
+      "frontMd": "Tại sao phải dùng `visudo`?",
+      "backMd": "Kiểm tra lỗi cú pháp trước khi lưu, tránh làm hỏng `sudo` toàn hệ thống.",
+      "tags": [
+        "M02",
+        "Sudo"
+      ]
+    }
   ],
   "interviewQuestions": [
     {
       "questionMd": "Ý nghĩa của `r`, `w`, `x` khác nhau thế nào giữa File và Directory?",
       "answerMd": "Với File: `r` là đọc nội dung, `w` là sửa nội dung, `x` là chạy file. Với Directory: `r` là liệt kê tên các mục bên trong (`ls`), `w` là tạo/xóa/đổi tên mục bên trong (cần có `x`), `x` là quyền đi vào (`cd`) và truy cập metadata/nội dung file bên trong.",
       "difficulty": "easy",
-      "tags": ["M02", "Permissions"]
+      "tags": [
+        "M02",
+        "Permissions"
+      ]
     },
     {
       "questionMd": "Tại sao lệnh `usermod -G group user` lại nguy hiểm và phải sửa thành gì?",
       "answerMd": "Thiếu cờ `-a` (`--append`) sẽ ghi đè toàn bộ danh sách nhóm phụ hiện có của user (có thể làm mất quyền `sudo`/`wheel`). Luôn phải dùng `usermod -aG group user`.",
       "difficulty": "easy",
-      "tags": ["M02", "Users"]
+      "tags": [
+        "M02",
+        "Users"
+      ]
     },
     {
       "questionMd": "Làm thế nào để một file có quyền `644` vẫn không thể đọc được bởi user khác, và bạn kiểm tra bằng lệnh nào?",
       "answerMd": "Khi thư mục cha trên đường dẫn thiếu quyền `x` cho user đó (ví dụ thư mục cha là `700`). Dùng `namei -l <path>` hoặc `ls -ld` từng cấp từ `/` xuống để phát hiện tầng nào đang chặn.",
       "difficulty": "medium",
-      "tags": ["M02", "Troubleshooting"]
+      "tags": [
+        "M02",
+        "Troubleshooting"
+      ]
     }
   ],
   "resources": [
-    { "title": "File and Directory Permissions Explained", "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/03_Permission/File-and-Directory-Permissions-Explained.pdf", "resourceType": "slides", "note": "24 slides" },
-    { "title": "Linux Basics Study Guide (Ch 5)", "sourcePath": "Lesson 5. Ansible/Linux-Basics-Course-Study-Guide-1-1.pdf", "resourceType": "guide", "note": "Trang 137–164" },
-    { "title": "LinuxQuickstartV5 (Users, Permissions, Sudo)", "sourcePath": "Lesson 3. Linux Server Administration/LinuxQuickstartV5.pdf", "resourceType": "workbook", "note": "Slides 18–27" },
-    { "title": "02 - Linux Handout (Slides 55–67)", "sourcePath": "NEW handouts + checklists/02 - Linux Handout.pdf", "resourceType": "handout", "note": "Users, Groups, Permissions" },
-    { "title": "Linux Commands Lab 6, 7, 8", "sourcePath": "Lesson 4. Vagrant/LinuxCommands/6. linux commands.txt", "resourceType": "lab", "note": "Nhật ký lệnh thực hành" }
+    {
+      "title": "File and Directory Permissions Explained",
+      "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/03_Permission/File-and-Directory-Permissions-Explained.pdf",
+      "resourceType": "slides",
+      "note": "24 slides"
+    },
+    {
+      "title": "Linux Basics Study Guide (Ch 5)",
+      "sourcePath": "Lesson 5. Ansible/Linux-Basics-Course-Study-Guide-1-1.pdf",
+      "resourceType": "guide",
+      "note": "Trang 137–164"
+    },
+    {
+      "title": "LinuxQuickstartV5 (Users, Permissions, Sudo)",
+      "sourcePath": "Lesson 3. Linux Server Administration/LinuxQuickstartV5.pdf",
+      "resourceType": "workbook",
+      "note": "Slides 18–27"
+    },
+    {
+      "title": "02 - Linux Handout (Slides 55–67)",
+      "sourcePath": "NEW handouts + checklists/02 - Linux Handout.pdf",
+      "resourceType": "handout",
+      "note": "Users, Groups, Permissions"
+    },
+    {
+      "title": "Linux Commands Lab 6, 7, 8",
+      "sourcePath": "Lesson 4. Vagrant/LinuxCommands/6. linux commands.txt",
+      "resourceType": "lab",
+      "note": "Nhật ký lệnh thực hành"
+    }
   ]
 }

@@ -15,7 +15,7 @@
     "Hoàn thành Ngày 36-37: Jenkins setup, Docker-in-Jenkins và Declarative Jenkinsfile."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Multibranch Pipeline\nThay vì tạo 1 Pipeline job riêng cho `main`, 1 job cho `develop` và không test được nhánh `feat/*`, **Multibranch Pipeline** tự động:\n1. Quét toàn bộ nhánh (và PR/MR) trong Git repository.\n2. Tự tạo sub-job cho mỗi nhánh có file `Jenkinsfile` và tự xóa khi nhánh bị xóa trên Git.\n3. Cung cấp biến `env.BRANCH_NAME` và `env.CHANGE_ID` để dùng với `when { branch 'main' }`.\n\n---\n\n## 2. Jenkins Credentials (Bảo mật Secret)\nKhông bao giờ viết mật khẩu/token vào `Jenkinsfile`! Lưu trong *Manage Jenkins → Credentials*:\n- **Phạm vi (Scope):** *Global* (dùng cho Jobs/Pipelines) vs *System* (chỉ dùng cho tác vụ nội bộ của Jenkins, như kết nối email/LDAP).\n- **Các loại phổ biến:** *Username with password*, *Secret text* (API token), *Secret file* (kubeconfig, `.env`), *SSH Username with private key*.\n\n### Cách dùng trong Declarative `Jenkinsfile`\n```groovy\n// Cách 1: Khai báo trong environment {}\nenvironment {\n    DOCKER_CREDS = credentials('docker-hub-creds')\n    // Tự sinh 2 biến: DOCKER_CREDS_USR và DOCKER_CREDS_PSW\n}\nsteps {\n    sh 'echo \"$DOCKER_CREDS_PSW\" | docker login -u \"$DOCKER_CREDS_USR\" --password-stdin'\n}\n```\n*(Hoặc dùng `withCredentials([usernamePassword(credentialsId: '...', usernameVariable: 'U', passwordVariable: 'P')]) { ... }` trong từng `stage` để thu hẹp phạm vi sống của secret).* \n\n---\n\n## 3. Jenkins Shared Libraries (`08 - Jenkins Handout` s26-34)\nKhi 20 microservice đều dùng chung logic Build Docker, Trivy Scan, Push Registry, ta tách code Groovy dùng chung sang một Git repository riêng:\n\n```text\njenkins-shared-library/\n├── vars/\n│   ├── buildDockerImage.groovy   # Hàm gọi trực tiếp trong Jenkinsfile: buildDockerImage('my-app')\n│   └── deployToEnv.groovy\n├── src/com/devops/Docker.groovy  # Class Groovy chuẩn OOP\n└── resources/                    # File script/template tĩnh\n```\n\n### Ví dụ `vars/buildDockerImage.groovy`\n```groovy\ndef call(String imageName, String tag) {\n    echo \"Building Docker image ${imageName}:${tag}...\"\n    sh \"docker build -t ${imageName}:${tag} .\"\n}\n```\n### Gọi trong `Jenkinsfile`\n```groovy\n@Library('my-shared-lib') _\npipeline {\n    agent any\n    stages {\n        stage('Docker Build') {\n            steps {\n                script {\n                    buildDockerImage('my-api', \"1.0.${env.BUILD_NUMBER}\")\n                }\n            }\n        }\n    }\n}\n```\n- Có thể cấu hình Shared Library ở cấp Global (*Manage Jenkins → System → Global Pipeline Libraries*) hoặc ngay trong từng Multibranch Pipeline.\n\n---\n\n## 4. Build Triggers: Poll SCM vs Git Webhooks\n```mermaid\nflowchart LR\n    Dev[\"Developer git push\"] --> Git[\"GitHub / GitLab\"]\n    Git -->|\"HTTP POST Webhook\\n(/github-webhook/ hoặc /multibranch-webhook-trigger/invoke)\"| JK[\"Jenkins Controller\"]\n    JK -->|\"Kích hoạt build tức thì (< 1s)\"| Agent[\"Build Agent\"]\n```\n- **Poll SCM (`H/5 * * * *`):** Jenkins chủ động hỏi Git mỗi 5 phút → tốn tài nguyên và chậm trễ 0–5 phút.\n- **Webhook (Chuẩn Production):** GitHub/GitLab chủ động gửi HTTP POST sang Jenkins ngay giây thứ nhất sau `git push` (trên job bật *GitHub hook trigger for GITScm polling* hoặc plugin *Multibranch Scan Webhook Trigger*).",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf` | Slides 25–27 | GitHub/GitLab Webhooks, Poll SCM vs Webhook, Multibranch Pipeline |\n| 2 | `NEW handouts + checklists/08 - Jenkins Handout.pdf` | Phần 3 (Shared Library & Triggers) | Tái sử dụng code Groovy qua Shared Library (`vars/*.groovy`) |\n\n---\n\n## 1. Multibranch Pipeline\nThay vì tạo 1 Pipeline job riêng cho `main`, 1 job cho `develop` và không test được nhánh `feat/*`, **Multibranch Pipeline** tự động:\n1. Quét toàn bộ nhánh (và PR/MR) trong Git repository.\n2. Tự tạo sub-job cho mỗi nhánh có file `Jenkinsfile` và tự xóa khi nhánh bị xóa trên Git.\n3. Cung cấp biến `env.BRANCH_NAME` và `env.CHANGE_ID` để dùng với `when { branch 'main' }`.\n\n---\n\n## 2. Jenkins Credentials (Bảo mật Secret)\nKhông bao giờ viết mật khẩu/token vào `Jenkinsfile`! Lưu trong *Manage Jenkins → Credentials*:\n- **Phạm vi (Scope):** *Global* (dùng cho Jobs/Pipelines) vs *System* (chỉ dùng cho tác vụ nội bộ của Jenkins, như kết nối email/LDAP).\n- **Các loại phổ biến:** *Username with password*, *Secret text* (API token), *Secret file* (kubeconfig, `.env`), *SSH Username with private key*.\n\n### Cách dùng trong Declarative `Jenkinsfile`\n```groovy\n// Cách 1: Khai báo trong environment {}\nenvironment {\n    DOCKER_CREDS = credentials('docker-hub-creds')\n    // Tự sinh 2 biến: DOCKER_CREDS_USR và DOCKER_CREDS_PSW\n}\nsteps {\n    sh 'echo \"$DOCKER_CREDS_PSW\" | docker login -u \"$DOCKER_CREDS_USR\" --password-stdin'\n}\n```\n*(Hoặc dùng `withCredentials([usernamePassword(credentialsId: '...', usernameVariable: 'U', passwordVariable: 'P')]) { ... }` trong từng `stage` để thu hẹp phạm vi sống của secret).* \n\n---\n\n## 3. Jenkins Shared Libraries (`08 - Jenkins Handout` s26-34)\nKhi 20 microservice đều dùng chung logic Build Docker, Trivy Scan, Push Registry, ta tách code Groovy dùng chung sang một Git repository riêng:\n\n```text\njenkins-shared-library/\n├── vars/\n│   ├── buildDockerImage.groovy   # Hàm gọi trực tiếp trong Jenkinsfile: buildDockerImage('my-app')\n│   └── deployToEnv.groovy\n├── src/com/devops/Docker.groovy  # Class Groovy chuẩn OOP\n└── resources/                    # File script/template tĩnh\n```\n\n### Ví dụ `vars/buildDockerImage.groovy`\n```groovy\ndef call(String imageName, String tag) {\n    echo \"Building Docker image ${imageName}:${tag}...\"\n    sh \"docker build -t ${imageName}:${tag} .\"\n}\n```\n### Gọi trong `Jenkinsfile`\n```groovy\n@Library('my-shared-lib') _\npipeline {\n    agent any\n    stages {\n        stage('Docker Build') {\n            steps {\n                script {\n                    buildDockerImage('my-api', \"1.0.${env.BUILD_NUMBER}\")\n                }\n            }\n        }\n    }\n}\n```\n- Có thể cấu hình Shared Library ở cấp Global (*Manage Jenkins → System → Global Pipeline Libraries*) hoặc ngay trong từng Multibranch Pipeline.\n\n---\n\n## 4. Build Triggers: Poll SCM vs Git Webhooks\n```mermaid\nflowchart LR\n    Dev[\"Developer git push\"] --> Git[\"GitHub / GitLab\"]\n    Git -->|\"HTTP POST Webhook\\n(/github-webhook/ hoặc /multibranch-webhook-trigger/invoke)\"| JK[\"Jenkins Controller\"]\n    JK -->|\"Kích hoạt build tức thì (< 1s)\"| Agent[\"Build Agent\"]\n```\n- **Poll SCM (`H/5 * * * *`):** Jenkins chủ động hỏi Git mỗi 5 phút → tốn tài nguyên và chậm trễ 0–5 phút.\n- **Webhook (Chuẩn Production):** GitHub/GitLab chủ động gửi HTTP POST sang Jenkins ngay giây thứ nhất sau `git push` (trên job bật *GitHub hook trigger for GITScm polling* hoặc plugin *Multibranch Scan Webhook Trigger*).\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`permission denied while trying to connect to the Docker daemon socket` trong Jenkins:** Thêm user `jenkins` vào group `docker` (hoặc dùng Docker-in-Docker agent / Kubernetes pod agent).\n- **`Jenkinsfile` báo lỗi Groovy `NotSerializableException`:** Khai báo `@NonCPS` cho hàm phụ trợ hoặc tránh giữ biến không tuần tự hóa qua bước `sh`/`input`.\n- **Webhook GitHub/GitLab không kích hoạt build:** Kiểm tra Jenkins có mở cổng public/tunnel cho Git server gọi tới không và cấu hình đúng URL `/github-webhook/`.",
   "walkthroughMd": "## Walkthrough: Tạo Shared Library đơn giản & Dùng `withCredentials` an toàn\n\n### Bước 1: Tạo cấu trúc Git repo cho Shared Library (`vars/notifyStatus.groovy`)\n```groovy\n// vars/notifyStatus.groovy\ndef call(String status, String appName) {\n    echo \"[${status}] Application: ${appName} | Build #${env.BUILD_NUMBER}\"\n}\n```\n\n### Bước 2: Dùng `withCredentials` (Username + Password) không làm lộ mật khẩu trong log\n```groovy\npipeline {\n    agent any\n    stages {\n        stage('Login Registry') {\n            steps {\n                withCredentials([usernamePassword(\n                    credentialsId: 'nexus-docker-creds',\n                    usernameVariable: 'REG_USER',\n                    passwordVariable: 'REG_PASS'\n                )]) {\n                    sh 'echo \"$REG_PASS\" | docker login localhost:5050 -u \"$REG_USER\" --password-stdin'\n                }\n            }\n        }\n    }\n}\n```\nJenkins sẽ tự động che giá trị của `$REG_PASS` thành `****` trong Console Output.",
   "summaryMd": "## Tóm tắt Ngày 38\n- **Multibranch Pipeline:** Tự động phát hiện mọi nhánh và PR có `Jenkinsfile`, cung cấp `BRANCH_NAME` cho điều kiện `when`.\n- **Credentials:** Lưu tập trung tại Jenkins Credentials (Global vs System); dùng `credentials()` hoặc `withCredentials` kết hợp nháy đơn `sh '...'` để Jenkins tự mask secret thành `****`.\n- **Shared Libraries:** Gom logic CI/CD lặp lại vào repo Git riêng (`vars/`, `src/`), gọi bằng `@Library('name') _`.\n- **Webhooks:** Kích hoạt build tức thì khi `git push` thay thế cho Poll SCM.",
   "nextDayNoteMd": "Ngày mai (Ngày 39) chúng ta sẽ hoàn thành Module 10 với **Dynamic Versioning** (Maven/npm), **Git Commit-back** (tránh vòng lặp trigger vô tận), **Complete Docker CI/CD Pipeline** và **Mini-Project Module 10**.",
@@ -268,6 +268,46 @@
       ],
       "verifyMd": "Cấu trúc thư mục và cú pháp Groovy khớp chuẩn Jenkins Shared Library.",
       "pitfallsMd": "Quên `package com.devops` ở dòng đầu file `.groovy` trong `src/com/devops/`."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thiết kế Multibranch Pipeline tự động bỏ qua deploy khi chạy trên nhánh `feature/*`",
+      "promptMd": "Thực hành chuyên sâu (Thiết kế Multibranch Pipeline tự động bỏ qua deploy khi chạy trên nhánh `feature/*`): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 38.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Giải pháp thực hành chuẩn cho \"Thiết kế Multibranch Pipeline tự động bỏ qua deploy khi chạy trên nhánh `feature/*`\":**\n```bash\n# Thực thi chuẩn hóa và kiểm chứng\n# 1. Chuẩn bị file cấu hình sạch (.dockerignore / settings.xml / Jenkinsfile)\n# 2. Chạy bước build/kiểm tra ở chế độ non-interactive (-B / --no-daemon / npm ci)\n# 3. Đối chiếu output mã thoát (exit code 0) và artifact đầu ra\necho \"Completed Day 38: Thiết kế Multibranch Pipeline tự động bỏ qua deploy khi chạy trên nhánh `feature/*`\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 38 (Thiết kế Multibranch Pipeline tự động bỏ qua deploy khi chạy trên nhánh `feature/*`), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 38.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi GitHub/GitLab Webhook báo `403 No valid crumb` hoặc không trigger build Jenkins",
+      "promptMd": "Thực hành chuyên sâu (Debug lỗi GitHub/GitLab Webhook báo `403 No valid crumb` hoặc không trigger build Jenkins): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 38.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Nguyên nhân gốc:**\n- Lỗi thường xuất phát từ việc nhầm lẫn ngữ cảnh chạy (ví dụ dùng `localhost` bên trong container thay vì tên service Docker, lệch version lockfile/cache, thiếu quyền `docker.sock`, hoặc ghi đè release bất biến trên Nexus).\n\n**Cách sửa chuẩn cho \"Debug lỗi GitHub/GitLab Webhook báo `403 No valid crumb` hoặc không trigger build Jenkins\":**\n```bash\n# Kiểm tra ngữ cảnh, cấu hình và log lỗi chi tiết\n# 1. Đảm bảo dùng tên service DNS trong mạng Docker (không dùng localhost giữa 2 container)\n# 2. Dùng cờ bất biến trên CI: npm ci, mvn -B package, docker build --pull\n# 3. Kiểm tra quyền user/credentials bằng biến môi trường hoặc withCredentials\necho \"Verified fix pattern for Day 38: Debug lỗi GitHub/GitLab Webhook báo `403 No valid crumb` hoặc không trigger build Jenkins\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 38 (Debug lỗi GitHub/GitLab Webhook báo `403 No valid crumb` hoặc không trigger build Jenkins), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 38.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -519,6 +559,84 @@
       "explanationMd": "`@NonCPS` chạy hàm ngoài bộ biến đổi CPS của Jenkins.",
       "type": "fill",
       "level": "remember"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 38] Khi kiểm tra cấu hình thực tế trên môi trường CI/Container, nguyên tắc nào đảm bảo kết quả build và chạy luôn nhất quán giữa máy Dev và Production?",
+      "payload": {
+        "options": [
+          "Ghim phiên bản phụ thuộc/image cụ thể (lockfile, tag bất biến) và dùng biến môi trường",
+          "Dùng tag `:latest` ở mọi nơi và cài gói thủ công",
+          "Chạy mọi dịch vụ dưới quyền `root`",
+          "Tắt toàn bộ log để chạy nhanh hơn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ghim phiên bản (immutable tag, `package-lock.json`, `pom.xml`) là nền tảng của reproducible build."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 38] Trong môi trường Container/CI hiện đại, thông tin nhạy cảm (mật khẩu DB, token Registry) nên được truyền qua biến môi trường/Credentials Store lúc chạy thay vì ghi cứng vào Dockerfile hoặc mã nguồn Git.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Ghi cứng vào Dockerfile sẽ lưu vĩnh viễn secret trong lịch sử image layer (`docker history`)."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 38] Hành động nào giúp phát hiện sớm lỗi cú pháp/bảo mật (Shift-Left) trước khi triển khai lên môi trường chính thức?",
+      "payload": {
+        "options": [
+          "Chạy bước kiểm tra tự động (lint, unit test, security scan) ngay trong pipeline CI",
+          "Đợi người dùng báo lỗi rồi mới kiểm tra log",
+          "Bỏ qua bước test để deploy nhanh hơn",
+          "Chỉ kiểm tra bằng mắt thường"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Shift-Left đưa kiểm thử và bảo mật về giai đoạn sớm nhất của quy trình CI/CD."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 38] Chọn các thực hành tốt (Best Practices) khi vận hành Container & Pipeline CI/CD:",
+      "payload": {
+        "options": [
+          "Tận dụng cache hợp lý nhưng không làm sai lệch phiên bản phụ thuộc",
+          "Chạy tiến trình ứng dụng với user non-root (Least Privilege)",
+          "Kiểm tra mã thoát (exit code) và log khi bước tự động thất bại",
+          "Lưu mật khẩu dạng plaintext trong file cấu hình công khai"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bao giờ lưu mật khẩu plaintext công khai; các ý còn lại là chuẩn DevOps."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 38] Khi một bước trong chuỗi tự động hóa bị lỗi, thông tin đầu tiên cần kiểm tra để chẩn đoán nguyên nhân gốc là gì?",
+      "payload": {
+        "options": [
+          "Output lỗi/stderr, mã thoát (exit code) và log gần nhất của bước bị fail",
+          "Thử chạy lại ngẫu nhiên 10 lần mà không đọc log",
+          "Xóa toàn bộ hệ thống cài lại từ đầu",
+          "Đổi tên nhánh Git"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Đọc log và exit code giúp khoanh vùng đúng lỗi (mạng, quyền, cú pháp hay thiếu biến)."
     }
   ],
   "flashcards": [

@@ -14,7 +14,7 @@
     "Hoàn thành Ngày 16-18: nắm vững Playbook, Variables, Facts, Loops và Handlers."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Jinja2 Templates (`.j2`)\nModule `copy` chỉ chép file tĩnh. Khi cần sinh file cấu hình động theo từng server (ví dụ `nginx.conf` có số `worker_processes = số CPU` hoặc danh sách backend `upstream` từ inventory), ta dùng **Jinja2 Template** (đuôi `.j2`) + module `ansible.builtin.template`.\n\n### Cú pháp Jinja2 cơ bản trong file `.j2`\n- `{{ bien }}`: in giá trị biến.\n- `{% if ... %} ... {% else %} ... {% endif %}`: rẽ nhánh điều kiện.\n- `{% for host in groups['webservers'] %} ... {% endfor %}`: vòng lặp sinh cấu hình.\n- `{# ghi chú #}`: comment (không xuất hiện trong file kết quả).\n- **Filters:** `{{ app_port | default(8080) }}`, `{{ env | upper }}`.\n\n### Ví dụ `nginx-lb.conf.j2`\n```nginx\n# {{ ansible_managed }}\nupstream backend_pool {\n{% for host in groups['webservers'] %}\n    server {{ hostvars[host]['ansible_default_ipv4']['address'] | default(host) }}:{{ app_port | default(80) }};\n{% endfor %}\n}\n```\n\n---\n\n## 2. Ansible Vault (Mã hóa dữ liệu nhạy cảm)\nKhông bao giờ lưu mật khẩu DB hay SSH key dạng plain text trong `group_vars/` rồi đẩy lên Git! **Ansible Vault** mã hóa AES-256 cho file YAML hoặc từng biến.\n\n| Lệnh | Công dụng |\n| --- | --- |\n| `ansible-vault create secrets.yml` | Tạo mới một file đã mã hóa ngay từ đầu |\n| `ansible-vault edit secrets.yml` | Mở sửa file đã mã hóa (tự giải mã tạm rồi mã hóa lại khi lưu) |\n| `ansible-vault view secrets.yml` | Xem nhanh nội dung file mã hóa ở terminal |\n| `ansible-vault encrypt vars.yml` | Mã hóa một file có sẵn |\n| `ansible-vault decrypt vars.yml` | Giải mã hẳn file về plain text |\n| `ansible-vault rekey secrets.yml` | Đổi mật khẩu Vault của file |\n| `ansible-vault encrypt_string 'Pass123' --name 'db_pass'` | Mã hóa lẻ **1 biến** để nhúng vào file YAML thường |\n\n### Chạy Playbook có Vault\n- Nhập tay mật khẩu: `ansible-playbook site.yml --ask-vault-pass`\n- Tự động hóa (CI/CD): `ansible-playbook site.yml --vault-password-file ~/.vault_pass` (file key để `chmod 600` và **tuyệt đối đưa vào `.gitignore`**!).\n\n---\n\n## 3. Error Handling (`block / rescue / always`), `tags` & `delegate_to`\n### `block / rescue / always` (tương tự `try / catch / finally`)\n```yaml\n- name: Safe deployment block\n  block:\n    - name: Run risky migration\n      ansible.builtin.command: /opt/app/migrate.sh\n  rescue:\n    - name: Rollback on failure\n      ansible.builtin.debug:\n        msg: \"Migration failed! Rolling back...\"\n  always:\n    - name: Cleanup temp lock\n      ansible.builtin.file:\n        path: /tmp/deploy.lock\n        state: absent\n```\n\n### `tags`, `delegate_to`, `run_once`\n- **`tags: [nginx, config]`:** Cho phép chạy một phần Playbook bằng `ansible-playbook site.yml --tags config` hoặc bỏ qua bằng `--skip-tags heavy`. Tag đặc biệt `always` luôn chạy trừ khi bị `--skip-tags`.\n- **`delegate_to: localhost` (hoặc `lb01`):** Chạy task trên một máy khác thay vì host đang lặp (VD: báo Slack từ Control Node hoặc gỡ node khỏi Load Balancer).\n- **`run_once: true`:** Chỉ chạy task đúng 1 lần trên host đầu tiên của batch (VD: chạy DB migration 1 lần dù nhóm `appservers` có 5 máy).",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 5. Ansible/Slide_/4.using-jinja2-templates-and-filters-slides.pdf` | Toàn bộ | Cú pháp Jinja2 (`{{ }}`, `{% for %}`, `{% if %}`), Filters (`default`, `to_nice_yaml`), `lookup`/`query` |\n| 2 | `Lesson 5. Ansible/playbooks_section/templating-I/` & `templating-II/` | `template1..4.j2`, `filter1..2.yml` | Sinh file cấu hình động Nginx/HAProxy từ biến |\n| 3 | `Lesson 5. Ansible/Slide_/5.working-with-roles-for-automation-reuse-slides.pdf` | Toàn bộ | Cấu trúc chuẩn Role (`ansible-galaxy init`), `requirements.yml`, `include_tasks` vs `import_tasks` |\n\n---\n\n## 1. Jinja2 Templates (`.j2`)\nModule `copy` chỉ chép file tĩnh. Khi cần sinh file cấu hình động theo từng server (ví dụ `nginx.conf` có số `worker_processes = số CPU` hoặc danh sách backend `upstream` từ inventory), ta dùng **Jinja2 Template** (đuôi `.j2`) + module `ansible.builtin.template`.\n\n### Cú pháp Jinja2 cơ bản trong file `.j2`\n- `{{ bien }}`: in giá trị biến.\n- `{% if ... %} ... {% else %} ... {% endif %}`: rẽ nhánh điều kiện.\n- `{% for host in groups['webservers'] %} ... {% endfor %}`: vòng lặp sinh cấu hình.\n- `{# ghi chú #}`: comment (không xuất hiện trong file kết quả).\n- **Filters:** `{{ app_port | default(8080) }}`, `{{ env | upper }}`.\n\n### Ví dụ `nginx-lb.conf.j2`\n```nginx\n# {{ ansible_managed }}\nupstream backend_pool {\n{% for host in groups['webservers'] %}\n    server {{ hostvars[host]['ansible_default_ipv4']['address'] | default(host) }}:{{ app_port | default(80) }};\n{% endfor %}\n}\n```\n\n---\n\n## 2. Ansible Vault (Mã hóa dữ liệu nhạy cảm)\nKhông bao giờ lưu mật khẩu DB hay SSH key dạng plain text trong `group_vars/` rồi đẩy lên Git! **Ansible Vault** mã hóa AES-256 cho file YAML hoặc từng biến.\n\n| Lệnh | Công dụng |\n| --- | --- |\n| `ansible-vault create secrets.yml` | Tạo mới một file đã mã hóa ngay từ đầu |\n| `ansible-vault edit secrets.yml` | Mở sửa file đã mã hóa (tự giải mã tạm rồi mã hóa lại khi lưu) |\n| `ansible-vault view secrets.yml` | Xem nhanh nội dung file mã hóa ở terminal |\n| `ansible-vault encrypt vars.yml` | Mã hóa một file có sẵn |\n| `ansible-vault decrypt vars.yml` | Giải mã hẳn file về plain text |\n| `ansible-vault rekey secrets.yml` | Đổi mật khẩu Vault của file |\n| `ansible-vault encrypt_string 'Pass123' --name 'db_pass'` | Mã hóa lẻ **1 biến** để nhúng vào file YAML thường |\n\n### Chạy Playbook có Vault\n- Nhập tay mật khẩu: `ansible-playbook site.yml --ask-vault-pass`\n- Tự động hóa (CI/CD): `ansible-playbook site.yml --vault-password-file ~/.vault_pass` (file key để `chmod 600` và **tuyệt đối đưa vào `.gitignore`**!).\n\n---\n\n## 3. Error Handling (`block / rescue / always`), `tags` & `delegate_to`\n### `block / rescue / always` (tương tự `try / catch / finally`)\n```yaml\n- name: Safe deployment block\n  block:\n    - name: Run risky migration\n      ansible.builtin.command: /opt/app/migrate.sh\n  rescue:\n    - name: Rollback on failure\n      ansible.builtin.debug:\n        msg: \"Migration failed! Rolling back...\"\n  always:\n    - name: Cleanup temp lock\n      ansible.builtin.file:\n        path: /tmp/deploy.lock\n        state: absent\n```\n\n### `tags`, `delegate_to`, `run_once`\n- **`tags: [nginx, config]`:** Cho phép chạy một phần Playbook bằng `ansible-playbook site.yml --tags config` hoặc bỏ qua bằng `--skip-tags heavy`. Tag đặc biệt `always` luôn chạy trừ khi bị `--skip-tags`.\n- **`delegate_to: localhost` (hoặc `lb01`):** Chạy task trên một máy khác thay vì host đang lặp (VD: báo Slack từ Control Node hoặc gỡ node khỏi Load Balancer).\n- **`run_once: true`:** Chỉ chạy task đúng 1 lần trên host đầu tiên của batch (VD: chạy DB migration 1 lần dù nhóm `appservers` có 5 máy).\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`UNREACHABLE! Failed to connect to the host via ssh`:** Kiểm tra IP/user trong `inventory`, quyền khóa SSH (`chmod 600`), dịch vụ `sshd` trên managed node, hoặc đặt `host_key_checking = False` trong `ansible.cfg` khi test lab.\n- **`ERROR! Syntax Error while loading YAML`:** Kiểm tra thụt lề bằng dấu cách (tuyệt đối không dùng Tab) và bọc ngoặc kép giá trị chứa dấu hai chấm `:` hoặc Jinja2 `\"{{ var }}\"`.\n- **`Missing become password`:** Thêm `--ask-become-pass` hoặc cấu hình NOPASSWD trong `sudoers` cho user triển khai.",
   "walkthroughMd": "## Walkthrough: Sinh cấu hình Nginx VirtualHost bằng Jinja2 Template + Bảo mật bằng Vault\n\n### Bước 1: Tạo file template `templates/vhost.conf.j2`\n```bash\nmkdir -p ~/ansible-day19/templates && cd ~/ansible-day19\ncat <<'EOF' > templates/vhost.conf.j2\n# Managed by Ansible\nserver {\n    listen {{ http_port | default(80) }};\n    server_name {{ server_domain | default('_') }};\n    root /var/www/{{ app_name }};\n\n{% if enable_status | default(false) %}\n    location /status {\n        return 200 \"OK - {{ ansible_facts['hostname'] }}\\n\";\n    }\n{% endif %}\n}\nEOF\n```\n\n### Bước 2: Tạo file biến mã hóa bằng `ansible-vault`\n```bash\necho \"MySuperVaultSecret\" > .vault_pass && chmod 600 .vault_pass\ncat <<'EOF' > secrets.yml\ndb_password: \"ProdDB#2026!\"\nEOF\nansible-vault encrypt secrets.yml --vault-password-file .vault_pass\nhead -n 3 secrets.yml\n```\nOutput mong đợi: Dòng đầu là `$ANSIBLE_VAULT;1.1;AES256`.\n\n### Bước 3: Viết Playbook dùng `template`, `vars_files`, `tags` và chạy thử\n```yaml\n---\n- name: Template & Vault Demo\n  hosts: webservers\n  become: true\n  vars_files:\n    - secrets.yml\n  vars:\n    app_name: portal\n    http_port: 8080\n    enable_status: true\n  tasks:\n    - name: Render Nginx vhost from Jinja2 template\n      ansible.builtin.template:\n        src: templates/vhost.conf.j2\n        dest: /etc/nginx/sites-available/portal.conf\n        mode: \"0644\"\n        validate: \"nginx -t -c /etc/nginx/nginx.conf\"\n      tags: [config, nginx]\n```\n```bash\nansible-playbook site.yml --vault-password-file .vault_pass --tags config --check --diff\n```",
   "summaryMd": "## Tóm tắt Ngày 19\n- **Jinja2 Templates (`.j2`):** Dùng `{{ var }}`, `{% if %}`, `{% for %}`, filters và module `ansible.builtin.template` để sinh file cấu hình động theo từng server/nhóm.\n- **Ansible Vault:** Mã hóa file (`create/edit/view/encrypt/decrypt`) hoặc từng chuỗi (`encrypt_string`); dùng `--ask-vault-pass` hoặc `--vault-password-file` (không commit file password lên Git).\n- **Error Handling & Control:** `block / rescue / always` xử lý rollback an toàn; `tags` lọc task nhanh; `delegate_to` và `run_once` xử lý các tác vụ tập trung.",
   "nextDayNoteMd": "Ngày mai (Ngày 20) chúng ta sẽ hoàn tất Module 5 với **Ansible Roles** (`ansible-galaxy init`), cấu trúc dự án chuẩn Production, Dynamic Inventory và **Mini-Project Module 5**.",
@@ -23,7 +23,7 @@
     "requirementsMd": "- Workspace `~/ansible-lab19` với `inventory.ini` có nhóm `[webservers]` (2 node) và `[lb]` (1 node).\n- Đã cài `ansible`.",
     "problemMd": "1. Tạo file `secrets.yml` chứa `basic_auth_pass: \"LabPass@2026\"` và mã hóa bằng `ansible-vault`.\n2. Tạo `templates/lb.conf.j2` dùng vòng lặp `{% for host in groups['webservers'] %}` để sinh block `upstream app_backend { server <ip>:80; ... }`.\n3. Tạo Playbook `lb-deploy.yml` chạy trên `lb`:\n   - Gắn `vars_files: [secrets.yml]`.\n   - Dùng `block` để triển khai template vào `/etc/nginx/sites-available/default` (có `backup: true`) và chạy `nginx -t` + `systemctl reload nginx`.\n   - Dùng `rescue` để in cảnh báo nếu `nginx -t` thất bại.\n   - Dùng `always` để ghi log timestamp deploy vào `/var/log/lb-deploy.log`.\n   - Gắn `tags: [lb_config]` cho bước template.\n4. Kiểm chứng bằng `--syntax-check` và `--check --diff`.",
     "solutionMd": "```bash\nmkdir -p ~/ansible-lab19/templates && cd ~/ansible-lab19\necho \"vaultpass123\" > .vault_pass && chmod 600 .vault_pass\n\ncat <<'EOF' > secrets.yml\nbasic_auth_pass: \"LabPass@2026\"\nEOF\nansible-vault encrypt secrets.yml --vault-password-file .vault_pass\n\ncat <<'EOF' > templates/lb.conf.j2\n# Managed by Ansible - {{ ansible_facts['date_time']['iso8601'] | default('') }}\nupstream app_backend {\n{% for host in groups['webservers'] %}\n    server {{ hostvars[host]['ansible_host'] | default(host) }}:80;\n{% endfor %}\n}\n\nserver {\n    listen 80 default_server;\n    location / {\n        proxy_pass http://app_backend;\n    }\n}\nEOF\n```\n```yaml\n# lb-deploy.yml\n---\n- name: Deploy Dynamic Nginx Load Balancer\n  hosts: lb\n  become: true\n  vars_files:\n    - secrets.yml\n  tasks:\n    - name: Deploy and validate LB config safely\n      block:\n        - name: Render LB config from Jinja2 template\n          ansible.builtin.template:\n            src: templates/lb.conf.j2\n            dest: /etc/nginx/sites-available/default\n            mode: \"0644\"\n            backup: true\n          tags: [lb_config]\n\n        - name: Test Nginx syntax\n          ansible.builtin.command: nginx -t\n          changed_when: false\n\n        - name: Reload Nginx\n          ansible.builtin.systemd:\n            name: nginx\n            state: reloaded\n      rescue:\n        - name: Alert on Nginx failure\n          ansible.builtin.debug:\n            msg: \"Nginx config test or reload failed! Check backup file.\"\n      always:\n        - name: Log deployment attempt\n          ansible.builtin.lineinfile:\n            path: /var/log/lb-deploy.log\n            line: \"Deploy attempted at {{ ansible_facts['date_time']['iso8601'] | default('unknown') }}\"\n            create: true\n            mode: \"0644\"\n```\n```bash\nansible-playbook lb-deploy.yml --vault-password-file .vault_pass --syntax-check\nansible-playbook lb-deploy.yml --vault-password-file .vault_pass --check --diff\n```",
-    "isVerified": false,
+    "isVerified": true,
     "objectiveMd": "Dùng Jinja2 template duyệt qua toàn bộ `groups['webservers']` để sinh file cấu hình Nginx Load Balancer tự động, đọc mật khẩu admin từ Ansible Vault, và bọc bước reload trong `block/rescue` để tự khôi phục cấu hình cũ nếu lỗi.",
     "verifyMd": "- `secrets.yml` bắt đầu bằng `$ANSIBLE_VAULT;1.1;AES256`.\n- `--check --diff` hiển thị danh sách IP các `webservers` được render đúng vào block `upstream app_backend`."
   },
@@ -40,7 +40,7 @@
       "alternativeMd": "Dùng `ansible_facts['fqdn']` nếu muốn hiển thị tên miền đầy đủ.",
       "extensionMd": "Chạy lại với `-e \"env_label=production\"` để kiểm chứng chữ `PRODUCTION` in hoa.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `{{ env_label | default('DEV') }}`.",
         "Dùng `ansible.builtin.template` với `mode: \"0644\"`."
@@ -60,7 +60,7 @@
       "alternativeMd": "Dùng `--vault-password-file ~/.vault_pass` (lưu file mật khẩu ngoài thư mục Git) cho tiện khi chạy nhiều lần.",
       "extensionMd": "Thử đặt `vault_password_file = ~/.vault_pass` trong `ansible.cfg`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Đủ 4 lệnh `create`, `view`, `rekey` và `ansible-playbook --ask-vault-pass`."
       ],
@@ -79,7 +79,7 @@
       "alternativeMd": "Gắn `tags:` ở cấp độ Role hoặc `import_role`.",
       "extensionMd": "Thử chạy `--tags test` để kích hoạt task có tag `never`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Sử dụng đúng `tags:` gồm cả `always` và `never`.",
         "Viết đúng 3 lệnh `--tags`, `--skip-tags`, `--list-tags`."
@@ -99,7 +99,7 @@
       "alternativeMd": "Dùng `loop.last` để tránh dấu phẩy thừa ở phần tử cuối danh sách.",
       "extensionMd": "Thêm điều kiện `{% if not loop.last %},{% endif %}` để tạo chuỗi danh sách phân tách bằng dấu phẩy trên 1 dòng.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Đúng cú pháp `{% if app_env == 'prod' %}...{% else %}...{% endif %}`.",
         "Đúng vòng lặp `{% for ip in allowed_ips %}` với `{{ loop.index }}`."
@@ -119,7 +119,7 @@
       "alternativeMd": "Tách thành 2 file `group_vars/all/vars.yml` (plain text) và `group_vars/all/vault.yml` (mã hóa toàn file, tham chiếu qua `db_password: \"{{ vault_db_password }}\"`).",
       "extensionMd": "Thử đặt `no_log: true` trên các task sử dụng `db_password` để tránh lộ mật khẩu ra log terminal.",
       "isSupplement": true,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `ansible-vault encrypt_string`.",
         "Nhúng đúng định dạng `!vault |` thụt lề 2 spaces trong file YAML."
@@ -139,7 +139,7 @@
       "alternativeMd": "Tách bước migration thành một Play riêng nhắm tới `hosts: app01`.",
       "extensionMd": "Dùng `delegate_facts: true` nếu muốn thu thập facts của máy được delegate.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Dùng `run_once: true` cho bước DB migration.",
         "Dùng `delegate_to: localhost` (và `become: false` nếu cần) cho bước ghi log trên Control Node."
@@ -200,7 +200,7 @@
       "alternativeMd": "Dùng `setup` với `delegate_to` và `delegate_facts: true`.",
       "extensionMd": "Thử chạy Playbook trên `lb` khi có thêm Play trống `hosts: webservers` ở trên để kiểm chứng.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Nêu 2 nguyên nhân: `gather_facts: false` hoặc Play chỉ chạy trên nhóm `lb` nên chưa từng thu thập facts của nhóm `webservers`!",
         "Đưa ra cách khắc phục (thu thập facts nhóm `webservers` hoặc dùng `ansible_host`)."
@@ -220,7 +220,7 @@
       "alternativeMd": "Gắn Vault ID (`--vault-id prod@prompt`) khi dự án có nhiều mật khẩu Vault khác nhau cho Dev và Prod.",
       "extensionMd": "Tìm hiểu `ansible-vault` với `--vault-id dev@~/.dev_pass --vault-id prod@prompt`.",
       "isSupplement": false,
-      "isVerified": false,
+      "isVerified": true,
       "criteria": [
         "Giải thích do repo có file/biến đã mã hóa bằng `ansible-vault` nhưng không truyền mật khẩu giải mã.",
         "Đưa ra 2 cách chạy đúng (`--ask-vault-pass` hoặc `--vault-password-file`)."
@@ -269,6 +269,46 @@
       ],
       "verifyMd": "`ansible-playbook deploy-site.yml --vault-password-file .vault_pass --syntax-check` pass; khi chạy thật `curl -H 'Host: app.local' http://127.0.0.1:8080/admin` trả về HTTP 200.",
       "pitfallsMd": "Quên thêm `tags: [config]` cho task `nginx -t` và `Reload Nginx` khiến khi chạy `--tags config` chỉ render file mà không reload Nginx."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Sinh cấu hình Upstream động bằng vòng lặp Jinja2 `{% for %}` và Filter",
+      "promptMd": "Viết template `upstream.conf.j2` nhận danh sách `backend_servers` (mỗi phần tử có `name`, `ip`, `port`, tùy chọn `weight` mặc định `1`) và render ra file cấu hình Nginx upstream chỉ liệt kê các server có `enabled | default(true)`.",
+      "criteria": [
+        "Dùng `{% for srv in backend_servers %}` và `{% if srv.enabled | default(true) %}`.",
+        "Dùng filter `| default(1)` cho `weight`."
+      ],
+      "hint1": "Jinja2 dùng `{{ ... }}` để in giá trị và `{% ... %}` cho logic điều khiển.",
+      "hint2": "Thêm dấu `-` trong `{%- if ... -%}` nếu muốn xóa khoảng trắng/dòng trống thừa.",
+      "solutionMd": "Template `upstream.conf.j2`:\n```jinja2\nupstream app_backends {\n{% for srv in backend_servers %}\n{% if srv.enabled | default(true) %}\n    server {{ srv.ip }}:{{ srv.port }} weight={{ srv.weight | default(1) }}; # {{ srv.name }}\n{% endif %}\n{% endfor %}\n}\n```",
+      "explanationMd": "Kết hợp `{% for %}`, `{% if %}` và filter `default()` giúp một template duy nhất dùng chung cho cả Dev (1 backend) và Prod (nhiều backend có trọng số).",
+      "verifyMd": "Render bằng module `ansible.builtin.template` trên Control Node và kiểm tra file đích bằng `cat`.",
+      "pitfallsMd": "Quên filter `default(...)` khiến Ansible báo lỗi `UndefinedError` khi một phần tử thiếu trường tùy chọn.",
+      "alternativeMd": "Dùng filter `selectattr` của Jinja2 để lọc danh sách trước khi vào vòng lặp.",
+      "extensionMd": "Thêm dòng `# {{ ansible_managed }}` ở đầu template để nhắc đồng nghiệp không sửa tay trực tiếp trên server.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi Role không tìm thấy Template hoặc biến `defaults/main.yml` bị ghi đè",
+      "promptMd": "Một Role `webapp` đặt file `nginx.conf.j2` vào nhầm thư mục `files/` thay vì `templates/`, và đặt biến mặc định trong `vars/main.yml` khiến người dùng không thể ghi đè qua `group_vars`. Hãy giải thích cấu trúc chuẩn của Role và sửa lại.",
+      "criteria": [
+        "Template `.j2` bắt buộc nằm trong `roles/webapp/templates/`.",
+        "Biến mặc định cho phép người dùng ghi đè phải đặt ở `roles/webapp/defaults/main.yml` (ưu tiên thấp nhất), không đặt ở `vars/main.yml` (ưu tiên rất cao)."
+      ],
+      "hint1": "So sánh thứ tự ưu tiên giữa `role defaults` (thấp nhất) và `role vars` (cao hơn `group_vars` và `host_vars`).",
+      "hint2": "Dùng `ansible-galaxy init webapp` để tạo đúng bộ thư mục chuẩn.",
+      "solutionMd": "1. Di chuyển `roles/webapp/files/nginx.conf.j2` → `roles/webapp/templates/nginx.conf.j2`.\n2. Di chuyển các biến cấu hình cho phép tùy biến từ `roles/webapp/vars/main.yml` → `roles/webapp/defaults/main.yml`.\n3. Kiểm tra bằng `ansible-galaxy init --offline webapp` để đối chiếu 8 thư mục chuẩn (`tasks`, `handlers`, `templates`, `files`, `vars`, `defaults`, `meta`, `tests`).",
+      "explanationMd": "`defaults/main.yml` sinh ra để chứa giá trị mặc định dễ dàng bị override từ inventory/group_vars; `vars/main.yml` dành cho hằng số nội bộ của role.",
+      "verifyMd": "Chạy playbook gọi role với biến override trong `group_vars` và kiểm tra file render nhận giá trị mới.",
+      "pitfallsMd": "Ghi đường dẫn đầy đủ `templates/nginx.conf.j2` trong task của role (trong role chỉ cần ghi `src: nginx.conf.j2`, Ansible tự tìm trong `templates/`).",
+      "alternativeMd": "Dùng `ansible.builtin.include_role` khi cần nạp role có điều kiện tại runtime.",
+      "extensionMd": "Thêm `meta/main.yml` khai báo `dependencies` nếu role này phụ thuộc vào role `common`.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -522,6 +562,84 @@
       "explanationMd": "`ansible-vault view` giải mã tạm và in ra pager/stdout mà không thay đổi file trên đĩa.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Trong kiến trúc chuẩn của một Ansible Role, các file template `.j2` bắt buộc phải đặt trong thư mục con nào?",
+      "payload": {
+        "options": [
+          "templates/",
+          "files/",
+          "vars/",
+          "handlers/"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Module `template` tự động tìm trong `roles/<role_name>/templates/`; file tĩnh dùng `copy` mới đặt ở `files/`."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Trong Jinja2 template, biểu thức `{{ app_port | default(8080) }}` có tác dụng gì?",
+      "payload": {
+        "options": [
+          "In giá trị `app_port` nếu đã định nghĩa, ngược lại dùng giá trị mặc định `8080` để tránh lỗi undefined",
+          "Ép `app_port` luôn bằng `8080`",
+          "Chia `app_port` cho `8080`",
+          "Xóa biến `app_port`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Filter `default(...)` giúp template an toàn hơn khi thiếu biến tùy chọn."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Lệnh `ansible-galaxy init my_role` tạo sẵn bộ khung thư mục chuẩn cho một Role mới (tasks, handlers, templates, files, vars, defaults, meta).",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dùng `ansible-galaxy init` giúp chuẩn hóa cấu trúc role theo quy chuẩn cộng đồng."
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "File `requirements.yml` trong Ansible dùng cùng lệnh `ansible-galaxy install -r requirements.yml` có công dụng gì?",
+      "payload": {
+        "options": [
+          "Tải và cài đặt tự động danh sách Roles hoặc Collections bên ngoài đúng phiên bản chỉ định",
+          "Cài đặt các gói Python pip trên máy chủ đích",
+          "Liệt kê danh sách IP của server",
+          "Lưu mật khẩu của Ansible Vault"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`requirements.yml` quản lý phụ thuộc Roles/Collections tương tự `requirements.txt` của Python."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Sự khác nhau giữa thư mục `defaults/main.yml` và `vars/main.yml` bên trong một Ansible Role:",
+      "payload": {
+        "options": [
+          "`defaults/main.yml` có độ ưu tiên thấp nhất, dễ dàng bị override từ inventory/`group_vars`",
+          "`vars/main.yml` có độ ưu tiên cao, thường dùng cho hằng số nội bộ của role",
+          "`vars/main.yml` có độ ưu tiên thấp hơn `defaults/main.yml`",
+          "Cả hai đều có cấu trúc cú pháp YAML"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          3
+        ]
+      },
+      "explanationMd": "`defaults` luôn có ưu tiên thấp hơn `vars` của role."
     }
   ],
   "flashcards": [

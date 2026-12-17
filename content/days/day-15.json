@@ -15,8 +15,8 @@
     "Hoàn thành Ngày 13-14: nắm vững 3 vùng Git, branch, merge và giải quyết conflict."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Git Rebase vs Merge\nCả `merge` và `rebase` đều dùng để tích hợp thay đổi từ nhánh này sang nhánh khác, nhưng khác nhau ở lịch sử:\n- **`git merge`:** giữ nguyên lịch sử phân nhánh thực tế và tạo thêm Merge Commit.\n- **`git rebase <base>`:** nhấc toàn bộ commit của nhánh hiện tại đặt lên đỉnh mới nhất của `<base>`, tạo lịch sử **thẳng hàng (linear)**, sạch sẽ.\n\n```mermaid\ngitGraph\n    commit id: \"C0\"\n    commit id: \"C1\"\n    branch feat\n    checkout feat\n    commit id: \"F1\"\n    commit id: \"F2\"\n    checkout main\n    commit id: \"M1\"\n```\n*(Khi đứng ở `feat` chạy `git rebase main`, `F1` và `F2` sẽ được phát lại thành `F1'`, `F2'` nằm ngay sau `M1`).*\n\n> **Quy tắc vàng của Rebase:** **KHÔNG BAO GIỜ rebase một nhánh công khai** (như `main` hay `develop`) mà người khác đang cùng kéo về, vì rebase viết lại commit hash!\n\n---\n\n## 2. Hoàn tác thay đổi: `git reset` vs `git revert`\n| Lệnh | Cơ chế | An toàn với nhánh đã push? | Dùng khi nào |\n| --- | --- | --- | --- |\n| `git reset --soft HEAD~1` | Lùi `HEAD` về 1 commit; giữ nguyên code ở **Staging** | Không (viết lại lịch sử) | Muốn gộp/sửa lại commit vừa tạo ở local |\n| `git reset --mixed HEAD~1` | Mặc định: lùi `HEAD`; giữ code ở **Working Directory** (bỏ stage) | Không | Muốn chia nhỏ lại các file trước khi commit lại |\n| `git reset --hard HEAD~1` | Lùi `HEAD` và **XÓA SẠCH** code chưa commit/của commit đó | Không (mất dữ liệu nếu chưa push) | Muốn vứt bỏ hoàn toàn thử nghiệm lỗi ở local |\n| `git revert <hash>` | Tạo một **commit MỚI** đảo ngược thay đổi của `<hash>` | **CÓ (An toàn 100%)** | Rollback một commit lỗi đã push lên `main` |\n\n---\n\n## 3. Stash, Cherry-Pick & Tag\n- **`git stash`:** `git stash push -u -m \"...\"`, `git stash list`, `git stash apply` (giữ lại trong stash) vs `git stash pop` (lấy ra và xóa khỏi stash).\n- **`git cherry-pick <commit-hash>`:** bốc riêng **1 commit cụ thể** từ nhánh khác đưa vào nhánh hiện tại (rất hay dùng khi đưa 1 bản hotfix từ `main` sang nhánh `release`).\n- **`git tag`:** đánh dấu phiên bản phát hành (`v1.0.0`):\n  - Lightweight tag: `git tag v1.0.0` (chỉ là con trỏ tên).\n  - **Annotated tag (khuyên dùng cho Release):** `git tag -a v1.0.0 -m \"Release v1.0.0\"` (lưu tác giả, ngày giờ, message) và đẩy lên remote bằng `git push origin --tags`.\n\n---\n\n## 4. Remote Workflow, GitLab CE & Chiến lược Branching\n| Lệnh Remote | Ý nghĩa |\n| --- | --- |\n| `git remote -v` | Xem danh sách URL remote (`origin`, `upstream`) |\n| `git fetch origin` | Tải lịch sử mới nhất từ remote về `origin/main` nhưng **chưa** gộp vào nhánh local |\n| `git pull` | Tương đương `git fetch` + `git merge` (hoặc `--rebase`) |\n| `git push -u origin feat/x` | Đẩy nhánh lên remote và gắn upstream tracking |\n\n### Chiến lược Branching trong thực tế\n- **GitFlow:** Có `main` (production), `develop` (tích hợp), `feature/*`, `release/*`, `hotfix/*` — phù hợp phần mềm phát hành theo phiên bản định kỳ.\n- **Trunk-Based Development (TBD):** Mọi người tách nhánh ngắn ngày từ `main` rồi mở **Pull Request / Merge Request (PR/MR)** để code review + chạy CI test tự động trước khi merge về `main` — chuẩn mực cho CI/CD hiện đại (GitHub/GitLab).\n- **GitLab CE (theo `Lesson 7/Git`):** Cho phép tự host Git server nội bộ, cấu hình Protected Branches (chặn push thẳng vào `main`), SSH Key và Merge Request approval.",
-  "walkthroughMd": "## Walkthrough: Thực hành Rebase, Cherry-Pick, Revert và Tag trên Git\n\n### Bước 1: Tạo nhánh tính năng và Rebase lên đỉnh `main` mới\n```bash\nmkdir git-day15 && cd git-day15\ngit init -b main\ngit config user.name \"DevOps\" && git config user.email \"devops@example.com\"\necho \"v1\" > app.txt && git add . && git commit -m \"init\"\n\ngit switch -c feat/api\necho \"api\" > api.txt && git add . && git commit -m \"feat: api\"\n\ngit switch main\necho \"docs\" > README.md && git add . && git commit -m \"docs: add README\"\n\ngit switch feat/api\ngit rebase main\ngit log --oneline --graph --all\n```\nKết quả: `feat/api` nằm thẳng hàng phía trên commit `docs: add README`.\n\n### Bước 2: Thử `git revert` an toàn và gắn Annotated Tag\n```bash\ngit switch main\ngit merge feat/api\necho \"buggy line\" >> app.txt && git commit -am \"feat: buggy change\"\ngit revert --no-edit HEAD\ngit tag -a v1.0.0 -m \"Release v1.0.0\"\ngit log --oneline -n 5\n```",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 7.Git/Git.pdf` | Slides 14–24 | Branching, Merge (Fast-forward vs 3-way), Xử lý Merge Conflict, Rebase, Cherry-pick, `git gc`, Remote |\n| 2 | `Lesson 7.Git/Introduction_Source_Version_Control.pdf` | Slides 16–30 | Git Flow, Pull/Merge Request, `stash`, `reset` vs `revert` |\n| 3 | `Lesson 7.Git/8. GitLab-InstallationManual.md` | Toàn bộ | Quy trình cài đặt GitLab CE + SSL trên CentOS 7 và quản lý repo nội bộ |\n| 4 | `NEW handouts + checklists/03 - Git Handout.pdf` & `03 - Git Checklist.pdf` | Phần Branching & MR | Thực hành Git Flow và bảo vệ nhánh `main` |\n\n---\n\n## 1. Git Rebase vs Merge\nCả `merge` và `rebase` đều dùng để tích hợp thay đổi từ nhánh này sang nhánh khác, nhưng khác nhau ở lịch sử:\n- **`git merge`:** giữ nguyên lịch sử phân nhánh thực tế và tạo thêm Merge Commit.\n- **`git rebase <base>`:** nhấc toàn bộ commit của nhánh hiện tại đặt lên đỉnh mới nhất của `<base>`, tạo lịch sử **thẳng hàng (linear)**, sạch sẽ.\n\n```mermaid\ngitGraph\n    commit id: \"C0\"\n    commit id: \"C1\"\n    branch feat\n    checkout feat\n    commit id: \"F1\"\n    commit id: \"F2\"\n    checkout main\n    commit id: \"M1\"\n```\n*(Khi đứng ở `feat` chạy `git rebase main`, `F1` và `F2` sẽ được phát lại thành `F1'`, `F2'` nằm ngay sau `M1`).*\n\n> **Quy tắc vàng của Rebase:** **KHÔNG BAO GIỜ rebase một nhánh công khai** (như `main` hay `develop`) mà người khác đang cùng kéo về, vì rebase viết lại commit hash!\n\n---\n\n## 2. Hoàn tác thay đổi: `git reset` vs `git revert`\n| Lệnh | Cơ chế | An toàn với nhánh đã push? | Dùng khi nào |\n| --- | --- | --- | --- |\n| `git reset --soft HEAD~1` | Lùi `HEAD` về 1 commit; giữ nguyên code ở **Staging** | Không (viết lại lịch sử) | Muốn gộp/sửa lại commit vừa tạo ở local |\n| `git reset --mixed HEAD~1` | Mặc định: lùi `HEAD`; giữ code ở **Working Directory** (bỏ stage) | Không | Muốn chia nhỏ lại các file trước khi commit lại |\n| `git reset --hard HEAD~1` | Lùi `HEAD` và **XÓA SẠCH** code chưa commit/của commit đó | Không (mất dữ liệu nếu chưa push) | Muốn vứt bỏ hoàn toàn thử nghiệm lỗi ở local |\n| `git revert <hash>` | Tạo một **commit MỚI** đảo ngược thay đổi của `<hash>` | **CÓ (An toàn 100%)** | Rollback một commit lỗi đã push lên `main` |\n\n---\n\n## 3. Stash, Cherry-Pick & Tag\n- **`git stash`:** `git stash push -u -m \"...\"`, `git stash list`, `git stash apply` (giữ lại trong stash) vs `git stash pop` (lấy ra và xóa khỏi stash).\n- **`git cherry-pick <commit-hash>`:** bốc riêng **1 commit cụ thể** từ nhánh khác đưa vào nhánh hiện tại (rất hay dùng khi đưa 1 bản hotfix từ `main` sang nhánh `release`).\n- **`git tag`:** đánh dấu phiên bản phát hành (`v1.0.0`):\n  - Lightweight tag: `git tag v1.0.0` (chỉ là con trỏ tên).\n  - **Annotated tag (khuyên dùng cho Release):** `git tag -a v1.0.0 -m \"Release v1.0.0\"` (lưu tác giả, ngày giờ, message) và đẩy lên remote bằng `git push origin --tags`.\n\n---\n\n## 4. Remote Workflow, GitLab CE & Chiến lược Branching\n| Lệnh Remote | Ý nghĩa |\n| --- | --- |\n| `git remote -v` | Xem danh sách URL remote (`origin`, `upstream`) |\n| `git fetch origin` | Tải lịch sử mới nhất từ remote về `origin/main` nhưng **chưa** gộp vào nhánh local |\n| `git pull` | Tương đương `git fetch` + `git merge` (hoặc `--rebase`) |\n| `git push -u origin feat/x` | Đẩy nhánh lên remote và gắn upstream tracking |\n\n### Chiến lược Branching trong thực tế\n- **GitFlow:** Có `main` (production), `develop` (tích hợp), `feature/*`, `release/*`, `hotfix/*` — phù hợp phần mềm phát hành theo phiên bản định kỳ.\n- **Trunk-Based Development (TBD):** Mọi người tách nhánh ngắn ngày từ `main` rồi mở **Pull Request / Merge Request (PR/MR)** để code review + chạy CI test tự động trước khi merge về `main` — chuẩn mực cho CI/CD hiện đại (GitHub/GitLab).\n- **GitLab CE (theo `Lesson 7/Git`):** Cho phép tự host Git server nội bộ, cấu hình Protected Branches (chặn push thẳng vào `main`), SSH Key và Merge Request approval.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`fatal: refusing to merge unrelated histories`:** Hai nhánh không có chung commit gốc (thường khi `git init` mới rồi pull remote đã có README); thêm `--allow-unrelated-histories` nếu cố ý gộp.\n- **`detached HEAD` sau khi checkout commit hash:** Tạo ngay nhánh mới `git checkout -b fix-branch` trước khi commit để không mất commit.\n- **Commit nhầm file `.env` chứa secret lên Git:** Xóa khỏi tracking bằng `git rm --cached .env`, thêm vào `.gitignore`, và **xoay (rotate) secret ngay lập tức** vì lịch sử Git vẫn lưu bản cũ.",
+  "walkthroughMd": "### Walkthrough chi tiết: Branching, 3-Way Merge, Conflict & Revert an toàn\n\n#### Bước 1: Tạo nhánh tính năng và tạo tình huống xung đột (Conflict)\n```bash\nrm -rf /tmp/git-branch-demo && mkdir -p /tmp/git-branch-demo && cd /tmp/git-branch-demo\ngit init -b main\ngit config user.name \"DevOps\" && git config user.email \"devops@example.com\"\necho \"PORT=8080\" > config.env\ngit add config.env && git commit -m \"init config\"\n\ngit checkout -b feature/port\necho \"PORT=9090\" > config.env\ngit commit -am \"feat: change port to 9090\"\n\ngit checkout main\necho \"PORT=8088\" > config.env\ngit commit -am \"hotfix: change port to 8088\"\n```\n\n#### Bước 2: Merge và xử lý Merge Conflict\n```bash\ngit merge feature/port || true\n# Output: CONFLICT (content): Merge conflict in config.env\necho \"PORT=8088\" > config.env\ngit add config.env\ngit commit -m \"merge: keep hotfix port 8088\"\ngit log --graph --oneline --all\n```\n\n#### Bước 3: Hoàn tác an toàn trên nhánh chung bằng `git revert`\n```bash\ngit revert --no-edit HEAD\ngit log --oneline -n 3\n```",
   "summaryMd": "## Tóm tắt Ngày 15\n- **Rebase:** Làm lịch sử thẳng hàng (`linear history`); chỉ rebase nhánh cá nhân chưa chia sẻ công khai.\n- **Reset vs Revert:** `reset` (`--soft`, `--mixed`, `--hard`) sửa lịch sử local; `revert` tạo commit đảo ngược, an toàn tuyệt đối cho nhánh `main` chung.\n- **Stash & Cherry-pick & Tag:** `stash` cất việc dở; `cherry-pick` bốc lẻ 1 commit; `tag -a` đánh dấu bản release.\n- **Remote & GitLab/GitHub:** `fetch` kiểm tra trước khi `merge`; bảo vệ `main` bằng Protected Branch và Merge Request / Pull Request.\n- **Kết thúc Module 4 (Git):** Bạn đã sẵn sàng cho Module 5 (**Ansible**) — nơi mọi playbook và role đều được quản lý phiên bản bằng Git!",
   "nextDayNoteMd": "Ngày mai (Ngày 16) chúng ta bắt đầu **Module 5: Configuration Management with Ansible** — tự động hóa cấu hình nhiều server Linux cùng lúc qua SSH không cần cài agent.",
   "lab": {
@@ -275,6 +275,46 @@
       ],
       "verifyMd": "Trong `dev1`, `git log --oneline --graph --decorate` hiển thị đầy đủ lịch sử `v1.0.0` → `hotfix/typo` → `feat/health` → `v1.1.0`, và `git tag -l` hiện `v1.0.0`, `v1.1.0`.",
       "pitfallsMd": "Quên `git push origin --tags` khiến `dev1` không thấy tag `v1.1.0`."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Sử dụng `git cherry-pick` đưa 1 bản vá lỗi cụ thể từ `develop` sang `main`",
+      "promptMd": "Nhánh `develop` có 5 commit mới, trong đó chỉ có commit thứ 3 (giả sử hash `c3_hash`) là bản vá lỗi bảo mật khẩn cấp cần đưa ngay lên `main` mà KHÔNG merge 4 commit tính năng dở dang còn lại. Hãy mô phỏng tình huống này và thực hiện `git cherry-pick`.",
+      "criteria": [
+        "Tạo nhánh `develop` với nhiều commit, lấy đúng hash của commit vá lỗi.",
+        "Chuyển về `main` và chạy `git cherry-pick <hash>`."
+      ],
+      "hint1": "Lấy hash bằng `git log --oneline develop`.",
+      "hint2": "Nếu xảy ra conflict khi cherry-pick, sửa file → `git add` → `git cherry-pick --continue`.",
+      "solutionMd": "```bash\nmkdir -p /tmp/git-cp && cd /tmp/git-cp\ngit init -b main && git config user.name \"DevOps\" && git config user.email \"a@b.c\"\necho \"v1\" > app.txt && git add . && git commit -m \"init\"\ngit checkout -b develop\necho \"feat1\" > f1.txt && git add . && git commit -m \"feat: incomplete 1\"\necho \"SEC_PATCH\" > sec.txt && git add . && git commit -m \"fix: critical security patch\"\nFIX_HASH=$(git rev-parse HEAD)\necho \"feat2\" > f2.txt && git add . && git commit -m \"feat: incomplete 2\"\n\ngit checkout main\ngit cherry-pick \"$FIX_HASH\"\nls -la   # Chỉ có app.txt và sec.txt, không có f1.txt/f2.txt\n```",
+      "explanationMd": "`git cherry-pick` sao chép đúng thay đổi của một commit cụ thể sang nhánh hiện tại dưới dạng một commit mới.",
+      "verifyMd": "`ls -la` trên `main` chỉ có `sec.txt` chứ không có `f1.txt` hay `f2.txt`.",
+      "pitfallsMd": "Lạm dụng `cherry-pick` quá nhiều gây trùng lặp commit khó theo dõi khi merge lại sau này.",
+      "alternativeMd": "Tách nhánh `hotfix/*` trực tiếp từ `main`, sửa rồi merge vào cả `main` và `develop` theo Git Flow.",
+      "extensionMd": "Thử `git cherry-pick -x <hash>` để tự động ghi chú `(cherry picked from commit ...)` vào commit message.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `git push` bị từ chối: `Updates were rejected because the remote contains work that you do not have`",
+      "promptMd": "Khi bạn push nhánh `main` hoặc `feature/api` lên remote, Git báo lỗi `rejected - non-fast-forward`. Giải thích nguyên nhân và viết lệnh giải quyết an toàn (không dùng `--force` đè mất code đồng nghiệp).",
+      "criteria": [
+        "Giải thích đúng: remote có commit mới mà máy local chưa có.",
+        "Dùng `git pull --rebase` (hoặc `git fetch` + `git merge`) để đồng bộ trước rồi mới `git push`."
+      ],
+      "hint1": "Tránh dùng `git push --force` vì sẽ xóa commit của đồng nghiệp trên remote.",
+      "hint2": "`git push --force-with-lease` là lựa chọn an toàn hơn nhiều nếu buộc phải force push trên nhánh feature cá nhân.",
+      "solutionMd": "```bash\n# Cách 1: Kéo commit mới về và xếp commit của mình lên trên (khuyến nghị trên nhánh làm việc)\ngit pull --rebase origin feature/api\n# Nếu có conflict: sửa file -> git add . -> git rebase --continue\ngit push origin feature/api\n\n# Cách 2: Nếu buộc phải push sau khi rebase nhánh cá nhân đã đẩy trước đó\ngit push --force-with-lease origin feature/api\n```",
+      "explanationMd": "`git pull --rebase` giúp lịch sử nhánh sạch, không tạo merge commit thừa kiểu `Merge branch 'x' of remote...`. `--force-with-lease` chỉ cho push nếu không có ai khác vừa đẩy commit mới lên sau lần fetch cuối của bạn.",
+      "verifyMd": "Mô phỏng với 1 bare repo local (`/tmp/remote.git`) và 2 thư mục clone cùng push lên `main`.",
+      "pitfallsMd": "Dùng `git push -f` lên nhánh dùng chung làm mất công sức của thành viên khác.",
+      "alternativeMd": "Chạy `git fetch origin` trước để xem diff `git log HEAD..origin/main` trước khi quyết định merge hay rebase.",
+      "extensionMd": "Cấu hình `git config --global pull.rebase true` để mặc định rebase khi pull.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -527,6 +567,84 @@
       "explanationMd": "`git push origin --tags` đẩy tất cả tag cục bộ lên `origin`.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Sự khác biệt giữa **Fast-forward merge** và **3-way merge** trong Git là gì?",
+      "payload": {
+        "options": [
+          "Fast-forward chỉ di chuyển con trỏ nhánh khi nhánh gốc chưa có commit mới; 3-way merge tạo một Merge Commit mới kết hợp 2 nhánh đã rẽ nhánh",
+          "Fast-forward luôn gây Merge Conflict",
+          "3-way merge xóa bỏ toàn bộ lịch sử của nhánh feature",
+          "Không có sự khác biệt"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Khi nhánh đích không tiến thêm commit nào từ lúc tách nhánh, Git chỉ cần kéo con trỏ (Fast-forward)."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi muốn lấy duy nhất 1 commit vá lỗi (`abc1234`) từ nhánh `develop` sang `main` mà không merge cả nhánh `develop`, ta dùng lệnh nào?",
+      "payload": {
+        "options": [
+          "git cherry-pick abc1234",
+          "git merge develop",
+          "git rebase develop",
+          "git reset --hard abc1234"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`git cherry-pick` áp dụng riêng thay đổi của một commit cụ thể."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "Chạy `git rebase` trên một nhánh chung (`main` hoặc `develop`) đã push lên remote và có nhiều người đang cùng làm việc là thực hành được khuyến khích.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. Rebase viết lại lịch sử commit (tạo hash mới), gây xung đột lịch sử nặng nề cho các thành viên khác."
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Sau khi xử lý xong Merge Conflict trong file `app.yml`, bước tiếp theo bắt buộc để hoàn tất merge là gì?",
+      "payload": {
+        "options": [
+          "`git add app.yml` rồi `git commit`",
+          "Chạy lại `git clone`",
+          "Xóa thư mục `.git/`",
+          "Chạy `git init`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`git add` đánh dấu conflict đã được giải quyết, sau đó `git commit` tạo merge commit."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "understand",
+      "questionMd": "Trong mô hình **Git Flow / GitLab Flow** chuẩn cho dự án có môi trường Production, những quy tắc nào giúp bảo vệ nhánh `main`?",
+      "payload": {
+        "options": [
+          "Bật Branch Protection cấm Force Push và cấm push trực tiếp lên `main`",
+          "Yêu cầu Pull/Merge Request được review bởi ít nhất 1 thành viên",
+          "Bắt buộc CI pipeline (test/lint) pass trước khi cho phép Merge",
+          "Cho phép mọi người dùng `git reset --hard` trực tiếp trên `main`"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Bảo vệ nhánh `main` bằng MR + CI check + cấm force push là tiêu chuẩn bắt buộc trong DevOps."
     }
   ],
   "flashcards": [

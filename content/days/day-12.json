@@ -15,7 +15,7 @@
     "Hoàn thành Ngày 11: Vagrantfile cơ bản, Box, Network (private_network, forwarded_port) và Synced Folder."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Vagrant Provisioning là gì?\n**Provisioning** cho phép Vagrant tự động cài đặt gói phần mềm, chỉnh sửa cấu hình và khởi chạy dịch vụ ngay sau khi VM boot lên lần đầu, thay vì bạn phải `vagrant ssh` vào gõ tay từng lệnh.\n\n### Các loại Provisioner phổ biến\n1. **Shell Provisioner (inline hoặc file script):**\n```ruby\n# Inline shell\nconfig.vm.provision \"shell\", inline: <<-SHELL\n  apt-get update -y\n  apt-get install -y nginx\nSHELL\n\n# External script (tốt hơn cho dự án lớn)\nconfig.vm.provision \"shell\", path: \"scripts/setup-web.sh\", args: \"prod\"\n```\n2. **File Provisioner:** copy file/thư mục từ host vào VM (không cần synced folder):\n```ruby\nconfig.vm.provision \"file\", source: \"./nginx.conf\", destination: \"/tmp/nginx.conf\"\n```\n3. **Ansible Provisioner (liên kết với Module 5):**\n```ruby\nconfig.vm.provision \"ansible\" do |ansible|\n  ansible.playbook = \"playbook.yml\"\nend\n```\n\n### Quy tắc chạy Provisioner\n- Mặc định Vagrant **chỉ chạy provisioner ở lần `vagrant up` đầu tiên** (khi VM chưa được tạo).\n- Các lần sau khi VM đã chạy hoặc restart, muốn chạy lại provisioner phải thêm cờ `--provision`:\n  - `vagrant up --provision`\n  - `vagrant reload --provision`\n  - `vagrant provision` (chạy trực tiếp khi VM đang bật mà không reboot).\n- Có thể gắn `run: \"always\"` cho các tác vụ nhẹ cần chạy mỗi lần `up`.\n\n---\n\n## 2. Multi-VM Architecture trong một Vagrantfile\nTrong thực tế (và trong tài liệu `Lesson 5/code`), một hệ thống luôn gồm nhiều máy (Web, App, Database, Cache...). Vagrant hỗ trợ định nghĩa tất cả trong **cùng một `Vagrantfile`** bằng `config.vm.define`:\n\n```mermaid\nflowchart LR\n    Host[\"Máy Host (Browser / CLI)\"] -->|\"localhost:8080 -> 80\"| Web[\"web01 (192.168.56.11)\"]\n    Web -->|\"Port 3306 / 5432\"| DB[\"db01 (192.168.56.12)\"]\n```\n\n```ruby\nVagrant.configure(\"2\") do |config|\n  config.vm.box = \"ubuntu/jammy64\"\n\n  config.vm.define \"web01\" do |web|\n    web.vm.hostname = \"web01\"\n    web.vm.network \"private_network\", ip: \"192.168.56.11\"\n    web.vm.network \"forwarded_port\", guest: 80, host: 8080\n    web.vm.provision \"shell\", path: \"provision/web.sh\"\n  end\n\n  config.vm.define \"db01\" do |db|\n    db.vm.hostname = \"db01\"\n    db.vm.network \"private_network\", ip: \"192.168.56.12\"\n    db.vm.provision \"shell\", path: \"provision/db.sh\"\n  end\nend\n```\n\n### Thao tác từng máy trong Multi-VM\n- `vagrant status`: xem trạng thái cả `web01` và `db01`.\n- `vagrant up db01`: chỉ bật riêng `db01`.\n- `vagrant ssh web01`: bắt buộc chỉ định tên máy khi có từ 2 VM trở lên!\n- `vagrant provision web01`: chỉ chạy lại provisioner của `web01`.\n- `vagrant destroy -f web01`: xóa riêng `web01`.\n\n---\n\n## 3. Vagrant Snapshot (Lưu & Khôi phục điểm thời gian)\nKhi test nâng cấp hoặc phá hỏng cấu hình VM, **Snapshot** giúp quay lại trạng thái sạch trong vài giây mà không cần `destroy` và `up` lại từ đầu:\n- `vagrant snapshot save <vm-name> <ten-snapshot>`\n- `vagrant snapshot list`\n- `vagrant snapshot restore <vm-name> <ten-snapshot>`\n- `vagrant snapshot delete <vm-name> <ten-snapshot>`",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 4. Vagrant/Vagrant.pdf` | Slides 25–47 | Networking (Forwarded Port, Private/Public Network), Multi-VM (`config.vm.define`), Provisioning (Shell/Ansible), `vagrant package` |\n| 2 | `Lesson 5. Ansible/code/3.Provisioning.zip` & `4.WebsiteSetupManual.zip` | Xem `Vagrantfile` & script | Tự động cài Nginx/Apache khi `vagrant up` |\n| 3 | `Lesson 5. Ansible/code/8.MultiVM.zip` | Xem `Vagrantfile` | Dựng cụm nhiều VM (`control`, `web`, `db`) kết nối qua Private Network |\n\n---\n\n## 1. Vagrant Provisioning là gì?\n**Provisioning** cho phép Vagrant tự động cài đặt gói phần mềm, chỉnh sửa cấu hình và khởi chạy dịch vụ ngay sau khi VM boot lên lần đầu, thay vì bạn phải `vagrant ssh` vào gõ tay từng lệnh.\n\n### Các loại Provisioner phổ biến\n1. **Shell Provisioner (inline hoặc file script):**\n```ruby\n# Inline shell\nconfig.vm.provision \"shell\", inline: <<-SHELL\n  apt-get update -y\n  apt-get install -y nginx\nSHELL\n\n# External script (tốt hơn cho dự án lớn)\nconfig.vm.provision \"shell\", path: \"scripts/setup-web.sh\", args: \"prod\"\n```\n2. **File Provisioner:** copy file/thư mục từ host vào VM (không cần synced folder):\n```ruby\nconfig.vm.provision \"file\", source: \"./nginx.conf\", destination: \"/tmp/nginx.conf\"\n```\n3. **Ansible Provisioner (liên kết với Module 5):**\n```ruby\nconfig.vm.provision \"ansible\" do |ansible|\n  ansible.playbook = \"playbook.yml\"\nend\n```\n\n### Quy tắc chạy Provisioner\n- Mặc định Vagrant **chỉ chạy provisioner ở lần `vagrant up` đầu tiên** (khi VM chưa được tạo).\n- Các lần sau khi VM đã chạy hoặc restart, muốn chạy lại provisioner phải thêm cờ `--provision`:\n  - `vagrant up --provision`\n  - `vagrant reload --provision`\n  - `vagrant provision` (chạy trực tiếp khi VM đang bật mà không reboot).\n- Có thể gắn `run: \"always\"` cho các tác vụ nhẹ cần chạy mỗi lần `up`.\n\n---\n\n## 2. Multi-VM Architecture trong một Vagrantfile\nTrong thực tế (và trong tài liệu `Lesson 5/code`), một hệ thống luôn gồm nhiều máy (Web, App, Database, Cache...). Vagrant hỗ trợ định nghĩa tất cả trong **cùng một `Vagrantfile`** bằng `config.vm.define`:\n\n```mermaid\nflowchart LR\n    Host[\"Máy Host (Browser / CLI)\"] -->|\"localhost:8080 -> 80\"| Web[\"web01 (192.168.56.11)\"]\n    Web -->|\"Port 3306 / 5432\"| DB[\"db01 (192.168.56.12)\"]\n```\n\n```ruby\nVagrant.configure(\"2\") do |config|\n  config.vm.box = \"ubuntu/jammy64\"\n\n  config.vm.define \"web01\" do |web|\n    web.vm.hostname = \"web01\"\n    web.vm.network \"private_network\", ip: \"192.168.56.11\"\n    web.vm.network \"forwarded_port\", guest: 80, host: 8080\n    web.vm.provision \"shell\", path: \"provision/web.sh\"\n  end\n\n  config.vm.define \"db01\" do |db|\n    db.vm.hostname = \"db01\"\n    db.vm.network \"private_network\", ip: \"192.168.56.12\"\n    db.vm.provision \"shell\", path: \"provision/db.sh\"\n  end\nend\n```\n\n### Thao tác từng máy trong Multi-VM\n- `vagrant status`: xem trạng thái cả `web01` và `db01`.\n- `vagrant up db01`: chỉ bật riêng `db01`.\n- `vagrant ssh web01`: bắt buộc chỉ định tên máy khi có từ 2 VM trở lên!\n- `vagrant provision web01`: chỉ chạy lại provisioner của `web01`.\n- `vagrant destroy -f web01`: xóa riêng `web01`.\n\n---\n\n## 3. Vagrant Snapshot (Lưu & Khôi phục điểm thời gian)\nKhi test nâng cấp hoặc phá hỏng cấu hình VM, **Snapshot** giúp quay lại trạng thái sạch trong vài giây mà không cần `destroy` và `up` lại từ đầu:\n- `vagrant snapshot save <vm-name> <ten-snapshot>`\n- `vagrant snapshot list`\n- `vagrant snapshot restore <vm-name> <ten-snapshot>`\n- `vagrant snapshot delete <vm-name> <ten-snapshot>`\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`VT-x is not available` hoặc VM kẹt khi boot:** Bật ảo hóa trong BIOS; trên Windows nếu bật WSL2/Docker Desktop thì Hyper-V xung đột với VirtualBox (chọn dùng Hyper-V provider hoặc WSL2/Docker cho lab Linux).\n- **`Address already in use` khi forward port:** Đổi `host:` port trong `forwarded_port` (ví dụ `8080` → `8089`).\n- **Synced folder không đồng bộ hoặc báo lỗi Guest Additions:** Chạy `vagrant plugin install vagrant-vbguest` hoặc dùng `type: \"rsync\"`.",
   "walkthroughMd": "## Walkthrough: Dựng nhanh cụm 2 VM (Web + DB) từ một Vagrantfile\n\n### Bước 1: Tạo thư mục và script provision riêng cho từng node\n```bash\nmkdir -p ~/vagrant-lab/day12/scripts && cd ~/vagrant-lab/day12\n\ncat <<'EOF' > scripts/db.sh\n#!/bin/bash\nset -euo pipefail\napt-get update -y\napt-get install -y mariadb-server\nsed -i 's/^bind-address.*/bind-address = 0.0.0.0/' /etc/mysql/mariadb.conf.d/50-server.cnf\nsystemctl enable --now mariadb\nsystemctl restart mariadb\nEOF\n\ncat <<'EOF' > scripts/web.sh\n#!/bin/bash\nset -euo pipefail\napt-get update -y\napt-get install -y nginx mariadb-client\necho \"<h1>Web01 connected to Multi-VM Lab</h1>\" > /var/www/html/index.html\nsystemctl enable --now nginx\nEOF\n```\n\n### Bước 2: Viết Multi-VM Vagrantfile\n```ruby\nVagrant.configure(\"2\") do |config|\n  config.vm.box = \"ubuntu/jammy64\"\n\n  config.vm.define \"db01\" do |db|\n    db.vm.hostname = \"db01\"\n    db.vm.network \"private_network\", ip: \"192.168.56.21\"\n    db.vm.provider \"virtualbox\" { |v| v.memory = \"1024\" }\n    db.vm.provision \"shell\", path: \"scripts/db.sh\"\n  end\n\n  config.vm.define \"web01\" do |web|\n    web.vm.hostname = \"web01\"\n    web.vm.network \"private_network\", ip: \"192.168.56.22\"\n    web.vm.network \"forwarded_port\", guest: 80, host: 8088\n    web.vm.provider \"virtualbox\" { |v| v.memory = \"512\" }\n    web.vm.provision \"shell\", path: \"scripts/web.sh\"\n  end\nend\n```\n\n### Bước 3: Kiểm tra cú pháp, khởi chạy và xác minh kết nối giữa 2 VM\n```bash\nvagrant validate\nvagrant up\nvagrant ssh web01 -c \"ping -c 2 192.168.56.21 && nc -zv 192.168.56.21 3306\"\ncurl -s http://localhost:8088\n```\nOutput mong đợi:\n- `web01` ping thông tới `192.168.56.21` và port `3306` báo `succeeded!`.\n- `curl http://localhost:8088` trả về `<h1>Web01 connected to Multi-VM Lab</h1>`.",
   "summaryMd": "## Tóm tắt Ngày 12\n- **Provisioning:** Dùng `shell` (inline hoặc `path`), `file`, hoặc `ansible` để cài đặt phần mềm tự động; chạy lại bằng `vagrant provision` hoặc `vagrant reload --provision`.\n- **Multi-VM:** Định nghĩa nhiều máy trong một `Vagrantfile` với `config.vm.define \"<ten>\"`, thao tác riêng từng máy qua `vagrant ssh <ten>` / `vagrant up <ten>`.\n- **Snapshots:** `vagrant snapshot save/restore` giúp thử nghiệm an toàn và quay lui tức thì.\n- **Kết thúc Module 3:** Bạn đã nắm cách dựng cụm Multi-VM cục bộ — nền tảng trực tiếp để thực hành Ansible (Module 5) và CI/CD Multi-Server ở các tuần sau.",
   "nextDayNoteMd": "Ngày mai (Ngày 13) chúng ta bước sang **Module 4: Git & Source Version Control** — làm chủ Git workflow, branching, merging, rebasing, stash và giải quyết conflict thực tế.",
@@ -271,6 +271,46 @@
       ],
       "verifyMd": "`curl -s http://localhost:8085` hiển thị `Database Check: CONNECTED_TO_DB01_APPDB`; chạy lại `vagrant provision` vẫn thoát mã `0`.",
       "pitfallsMd": "Để `bind-address = 127.0.0.1` mặc định trong MariaDB hoặc cấp quyền `'appuser'@'localhost'` khiến `web01` bị `Connection refused` / `Access denied`."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Provisioning Idempotent trong `Vagrantfile` bằng Shell Inline",
+      "promptMd": "Viết khối `config.vm.provision \"shell\"` trong `Vagrantfile` cài `nginx` và tạo file `/var/www/html/index.html` sao cho khi chạy `vagrant up --provision` nhiều lần không bị lỗi hay ghi đè thừa.",
+      "criteria": [
+        "Kiểm tra `command -v nginx` hoặc `dpkg -s nginx` trước khi `apt-get install`.",
+        "Đảm bảo script chạy với `set -euo pipefail`."
+      ],
+      "hint1": "Trong `Vagrantfile`, dùng heredoc `<<-SHELL ... SHELL` cho `inline:`.",
+      "hint2": "Chạy `vagrant provision` chỉ kích hoạt lại phần provisioner mà không cần dựng lại VM.",
+      "solutionMd": "```ruby\nconfig.vm.provision \"shell\", inline: <<-SHELL\n  set -euo pipefail\n  if ! dpkg -s nginx >/dev/null 2>&1; then\n    apt-get update -qq\n    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx\n  fi\n  echo \"<h1>Vagrant Provisioned</h1>\" > /var/www/html/index.html\n  systemctl enable --now nginx\nSHELL\n```",
+      "explanationMd": "Viết shell provisioner có kiểm tra điều kiện giúp `vagrant provision` chạy lại an toàn nhiều lần mà không tốn thời gian `apt-get update` thừa.",
+      "verifyMd": "Chạy `vagrant provision` 2 lần liên tiếp không lỗi và `curl http://localhost:8080` trả về `<h1>Vagrant Provisioned</h1>`.",
+      "pitfallsMd": "Quên `DEBIAN_FRONTEND=noninteractive` làm script bị treo chờ nhập bàn phím.",
+      "alternativeMd": "Dùng `config.vm.provision \"ansible\"` để Ansible đảm bảo tính idempotent tự động.",
+      "extensionMd": "Thêm `run: \"always\"` nếu muốn một script kiểm tra health luôn chạy mỗi lần `vagrant up`.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi Multi-VM không ping được nhau qua `private_network`",
+      "promptMd": "Trong `Vagrantfile` Multi-VM (`web` IP `192.168.56.10` và `db` IP `192.168.56.11`), hai máy không ping được nhau. Kiểm tra thấy `db` khai báo `ip: \"192.168.57.11\"` (khác subnet) và firewall `ufw` đang chặn. Hãy sửa `Vagrantfile` và lệnh mở firewall.",
+      "criteria": [
+        "Đưa `web` và `db` về cùng subnet `192.168.56.0/24`.",
+        "Cho phép traffic nội bộ từ `192.168.56.0/24` qua UFW."
+      ],
+      "hint1": "VirtualBox Host-Only Network mặc định dùng dải `192.168.56.0/24` (netmask `255.255.255.0`).",
+      "hint2": "Chạy `ip a` trong từng VM để kiểm tra interface `eth1`/`enp0s8`.",
+      "solutionMd": "```ruby\nVagrant.configure(\"2\") do |config|\n  config.vm.box = \"ubuntu/jammy64\"\n  config.vm.define \"web\" do |web|\n    web.vm.network \"private_network\", ip: \"192.168.56.10\"\n  end\n  config.vm.define \"db\" do |db|\n    db.vm.network \"private_network\", ip: \"192.168.56.11\"\n  end\nend\n```\nMở firewall cho subnet nội bộ (nếu bật UFW): `sudo ufw allow from 192.168.56.0/24`.",
+      "explanationMd": "Hai VM không cùng subnet `/24` trên Host-Only network sẽ không thể giao tiếp Layer 2 trực tiếp với nhau.",
+      "verifyMd": "`vagrant ssh web -c 'ping -c 2 192.168.56.11'` trả về 0% packet loss.",
+      "pitfallsMd": "Đặt IP `192.168.56.1` (đây là IP gateway của VirtualBox Host-Only trên máy Host).",
+      "alternativeMd": "Dùng `virtualbox__intnet: true` nếu muốn tạo mạng nội bộ cô lập hoàn toàn giữa các VM.",
+      "extensionMd": "Thêm cấu hình `/etc/hosts` trong provisioner để `web` gọi `db` bằng hostname thay vì IP.",
+      "isSupplement": false,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -524,6 +564,84 @@
       "explanationMd": "Cú pháp: `config.vm.provision \"shell\", path: \"scripts/setup.sh\"`.",
       "type": "fill",
       "level": "remember"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Khi cấu hình `config.vm.network \"forwarded_port\", guest: 80, host: 8080`, người dùng trên máy tính cá nhân truy cập vào đâu để thấy trang web chạy ở cổng 80 trong VM?",
+      "payload": {
+        "options": [
+          "http://localhost:8080",
+          "http://localhost:80",
+          "http://192.168.56.1:8080",
+          "ftp://localhost:80"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Forwarded port ánh xạ cổng `host: 8080` trên localhost máy thật vào cổng `guest: 80` bên trong VM."
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Để chạy lại phần provisioner (Shell/Ansible) trên một VM đang bật mà không cần `destroy` hay `reload`, ta dùng lệnh nào?",
+      "payload": {
+        "options": [
+          "vagrant provision",
+          "vagrant box update",
+          "vagrant snapshot save",
+          "vagrant ssh-config"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`vagrant provision` chỉ thực thi lại các khối `config.vm.provision`."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "Trong cấu hình Multi-VM với `private_network`, hai VM có thể giao tiếp trực tiếp với nhau miễn là được gán IP cùng dải subnet (ví dụ `192.168.56.10` và `192.168.56.11`).",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Cùng subnet `/24` trên Host-Only network cho phép các VM kết nối trực tiếp."
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Lệnh nào đóng gói một Vagrant VM đã cài đặt sẵn phần mềm thành file `.box` để chia sẻ cho cả team?",
+      "payload": {
+        "options": [
+          "vagrant package --output mybox.box",
+          "vagrant export mybox.box",
+          "vagrant box tar",
+          "vagrant zip"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`vagrant package` tạo file `.box` chuẩn để import bằng `vagrant box add`."
+    },
+    {
+      "orderIndex": 20,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "Những thực hành nào giúp `config.vm.provision \"shell\"` đạt tính idempotent khi chạy lại nhiều lần?",
+      "payload": {
+        "options": [
+          "Kiểm tra gói đã cài (`dpkg -s`) trước khi chạy `apt-get install`",
+          "Kiểm tra dòng cấu hình đã tồn tại (`grep -q`) trước khi nối thêm vào file",
+          "Dùng `DEBIAN_FRONTEND=noninteractive` để không kẹt prompt",
+          "Luôn xóa toàn bộ `/etc` trước khi cấu hình"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Kiểm tra trạng thái hiện tại trước khi thay đổi giúp provisioner an toàn khi chạy lại."
     }
   ],
   "flashcards": [

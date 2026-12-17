@@ -15,7 +15,7 @@
     "Hoàn thành Ngày 32-33: nắm vững Maven, Gradle, npm và Dockerized Artifacts."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Sonatype Nexus Repository Manager là gì?\n**Sonatype Nexus** là kho lưu trữ Artifact tập trung cho doanh nghiệp, hỗ trợ đa định dạng (`maven2`, `npm`, `docker`, `pypi`, `nuget`, `raw`).\n\n### Ba loại Repository cốt lõi trong Nexus\n```mermaid\nflowchart LR\n    CI[\"CI / Dev (mvn / npm)\"] -->|\"Read via 1 URL\"| G[\"Group Repository\\n(VD: maven-public)\"]\n    G --> H[\"Hosted Repo\\n(Artifact nội bộ công ty)\"]\n    G --> P[\"Proxy Repo\\n(Cache từ Maven Central / npmjs)\"]\n    P <-->|\"Cache miss mới tải\"| Ext[\"Public Internet Repo\"]\n```\n- **Hosted:** Lưu trữ các artifact do chính công ty bạn build và đẩy lên (`mvn deploy`, `npm publish`, `docker push`). Phân tách `releases` (bản chốt bất biến) và `snapshots` (bản đang phát triển).\n- **Proxy:** Đứng giữa làm bộ nhớ đệm (cache) tới kho công khai (Maven Central, registry.npmjs.org, Docker Hub). Giúp tăng tốc build trong mạng LAN và không bị chết build khi Internet/kho ngoài gián đoạn.\n- **Group:** Gom nhiều repo (`Hosted` + `Proxy`) dưới **một URL duy nhất** để client/CI cấu hình gọn nhẹ.\n\n---\n\n## 2. Cài đặt & Cấu trúc nội bộ Nexus (`06 - Nexus Handout/Checklist`)\n- **Yêu cầu tối thiểu:** 4GB RAM, 2 vCPU, mở cổng **`8081`** (Web UI & REST API).\n- **Cài đặt trên Ubuntu Server:**\n  1. Cài OpenJDK 8 (cho Nexus 3.x truyền thống) và tạo user riêng `useradd -M -r nexus` (không chạy bằng `root`!).\n  2. Cấu hình `/opt/nexus/bin/nexus.rc`: `run_as_user=\"nexus\"`.\n  3. Chạy qua `systemd` service hoặc chạy nhanh bằng Docker: `docker run -d -p 8081:8081 --name nexus -v nexus-data:/nexus-data sonatype/nexus3`.\n- **Blob Store, Component & Asset:**\n  - **Blob Store:** Vùng lưu trữ vật lý các file nhị phân trên ổ đĩa (nên tách Blob Store riêng cho từng dự án/định dạng lớn để dễ quản lý dung lượng).\n  - **Component vs Asset:** *Component* là gói phần mềm ở mức logic (VD `my-app:1.0.0`), còn *Asset* là từng file cụ thể thuộc component đó (`my-app-1.0.0.jar`, `my-app-1.0.0.pom`, `.sha1`).\n- **Cleanup Policies & Scheduled Tasks:** Tạo policy tự động xóa snapshot cũ hơn 30 ngày, sau đó chạy Task **Admin - Compact blob store** để thực sự thu hồi dung lượng ổ cứng!\n\n---\n\n## 3. Publish Maven/Gradle lên Nexus & Nexus REST API\n- **Maven:** Khai báo `<distributionManagement>` trong `pom.xml` (trỏ tới URL của Hosted `releases` và `snapshots`) và khai báo `<server><id>...</id><username>...</username><password>...</password></servers>` trong `~/.m2/settings.xml`, rồi chạy `mvn deploy`.\n- **Gradle:** Dùng plugin `id 'maven-publish'` với khối `publishing { repositories { maven { ... } } }` rồi chạy `./gradlew publish`.\n- **Nexus REST API (`/service/rest/v1/...`):**\n  - `GET /service/rest/v1/repositories`: liệt kê các repo.\n  - `GET /service/rest/v1/components?repository=maven-snapshots`: liệt kê các component đang có.\n  - `GET /service/rest/v1/search?repository=...&name=...`: tìm kiếm artifact mới nhất để script deploy tải về.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/06 - Nexus Handout.pdf` | Toàn bộ | Artifact Repository Manager (`sonatype/nexus3`), Hosted vs Proxy vs Group Repo, Releases vs Snapshots |\n| 2 | `NEW handouts + checklists/06 - Nexus Checklist.pdf` | Toàn bộ | Cấu hình `settings.xml` Maven / `.npmrc` đẩy và cache artifact qua Nexus |\n\n---\n\n## 1. Sonatype Nexus Repository Manager là gì?\n**Sonatype Nexus** là kho lưu trữ Artifact tập trung cho doanh nghiệp, hỗ trợ đa định dạng (`maven2`, `npm`, `docker`, `pypi`, `nuget`, `raw`).\n\n### Ba loại Repository cốt lõi trong Nexus\n```mermaid\nflowchart LR\n    CI[\"CI / Dev (mvn / npm)\"] -->|\"Read via 1 URL\"| G[\"Group Repository\\n(VD: maven-public)\"]\n    G --> H[\"Hosted Repo\\n(Artifact nội bộ công ty)\"]\n    G --> P[\"Proxy Repo\\n(Cache từ Maven Central / npmjs)\"]\n    P <-->|\"Cache miss mới tải\"| Ext[\"Public Internet Repo\"]\n```\n- **Hosted:** Lưu trữ các artifact do chính công ty bạn build và đẩy lên (`mvn deploy`, `npm publish`, `docker push`). Phân tách `releases` (bản chốt bất biến) và `snapshots` (bản đang phát triển).\n- **Proxy:** Đứng giữa làm bộ nhớ đệm (cache) tới kho công khai (Maven Central, registry.npmjs.org, Docker Hub). Giúp tăng tốc build trong mạng LAN và không bị chết build khi Internet/kho ngoài gián đoạn.\n- **Group:** Gom nhiều repo (`Hosted` + `Proxy`) dưới **một URL duy nhất** để client/CI cấu hình gọn nhẹ.\n\n---\n\n## 2. Cài đặt & Cấu trúc nội bộ Nexus (`06 - Nexus Handout/Checklist`)\n- **Yêu cầu tối thiểu:** 4GB RAM, 2 vCPU, mở cổng **`8081`** (Web UI & REST API).\n- **Cài đặt trên Ubuntu Server:**\n  1. Cài OpenJDK 8 (cho Nexus 3.x truyền thống) và tạo user riêng `useradd -M -r nexus` (không chạy bằng `root`!).\n  2. Cấu hình `/opt/nexus/bin/nexus.rc`: `run_as_user=\"nexus\"`.\n  3. Chạy qua `systemd` service hoặc chạy nhanh bằng Docker: `docker run -d -p 8081:8081 --name nexus -v nexus-data:/nexus-data sonatype/nexus3`.\n- **Blob Store, Component & Asset:**\n  - **Blob Store:** Vùng lưu trữ vật lý các file nhị phân trên ổ đĩa (nên tách Blob Store riêng cho từng dự án/định dạng lớn để dễ quản lý dung lượng).\n  - **Component vs Asset:** *Component* là gói phần mềm ở mức logic (VD `my-app:1.0.0`), còn *Asset* là từng file cụ thể thuộc component đó (`my-app-1.0.0.jar`, `my-app-1.0.0.pom`, `.sha1`).\n- **Cleanup Policies & Scheduled Tasks:** Tạo policy tự động xóa snapshot cũ hơn 30 ngày, sau đó chạy Task **Admin - Compact blob store** để thực sự thu hồi dung lượng ổ cứng!\n\n---\n\n## 3. Publish Maven/Gradle lên Nexus & Nexus REST API\n- **Maven:** Khai báo `<distributionManagement>` trong `pom.xml` (trỏ tới URL của Hosted `releases` và `snapshots`) và khai báo `<server><id>...</id><username>...</username><password>...</password></servers>` trong `~/.m2/settings.xml`, rồi chạy `mvn deploy`.\n- **Gradle:** Dùng plugin `id 'maven-publish'` với khối `publishing { repositories { maven { ... } } }` rồi chạy `./gradlew publish`.\n- **Nexus REST API (`/service/rest/v1/...`):**\n  - `GET /service/rest/v1/repositories`: liệt kê các repo.\n  - `GET /service/rest/v1/components?repository=maven-snapshots`: liệt kê các component đang có.\n  - `GET /service/rest/v1/search?repository=...&name=...`: tìm kiếm artifact mới nhất để script deploy tải về.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`mvn` hoặc `gradle` build chậm do tải lại dependency mỗi lần CI chạy:** Mount cache `~/.m2` / `~/.gradle` hoặc cấu hình Nexus Proxy Repository.\n- **Lỗi `401 Unauthorized` khi deploy artifact lên Nexus:** Kiểm tra `<id>` của `<server>` trong `~/.m2/settings.xml` phải khớp chính xác với `<id>` trong `<distributionManagement>` của `pom.xml`.\n- **`npm install` cài sai version gây lỗi trên CI:** Chuyển sang dùng `npm ci` để tuân thủ tuyệt đối `package-lock.json`.",
   "walkthroughMd": "## Walkthrough: Cấu hình Maven/Gradle Publish lên Nexus & Kiểm tra Nexus REST API\n\n### Bước 1: Khởi chạy Nexus bằng Docker (lưu ý cần ~2-4GB RAM trống)\n```bash\ndocker volume create nexus-data\ndocker run -d --name nexus -p 8081:8081 -v nexus-data:/nexus-data sonatype/nexus3\n# Đợi 1-2 phút cho Nexus khởi động xong, lấy mật khẩu admin ban đầu:\ndocker exec nexus cat /nexus-data/admin.password\n```\n\n### Bước 2: Cấu hình `<distributionManagement>` trong `pom.xml` và `<server>` trong `settings.xml`\n```xml\n<!-- pom.xml -->\n<distributionManagement>\n  <repository>\n    <id>nexus-releases</id>\n    <url>http://localhost:8081/repository/maven-releases/</url>\n  </repository>\n  <snapshotRepository>\n    <id>nexus-snapshots</id>\n    <url>http://localhost:8081/repository/maven-snapshots/</url>\n  </snapshotRepository>\n</distributionManagement>\n```\n```xml\n<!-- ~/.m2/settings.xml -->\n<settings>\n  <servers>\n    <server>\n      <id>nexus-releases</id>\n      <username>ci-deployer</username>\n      <password>${env.NEXUS_PASS}</password>\n    </server>\n    <server>\n      <id>nexus-snapshots</id>\n      <username>ci-deployer</username>\n      <password>${env.NEXUS_PASS}</password>\n    </server>\n  </servers>\n</settings>\n```\n\n### Bước 3: Truy vấn Nexus REST API bằng `curl`\n```bash\ncurl -s -u admin:<password> http://localhost:8081/service/rest/v1/repositories | jq '.[].name'\n```",
   "summaryMd": "## Tóm tắt Ngày 34\n- **Nexus Repository Types:** **Hosted** (nội bộ), **Proxy** (cache kho ngoài), **Group** (gom nhiều repo thành 1 URL).\n- **Quản trị Nexus:** Chạy dưới user `nexus` riêng; phân biệt **Component** vs **Asset**; luôn chạy **Compact blob store** sau **Cleanup Policy** mới thu hồi được dung lượng đĩa.\n- **Tích hợp Build Tools:** `mvn deploy` (cần khớp `<id>` giữa `pom.xml` và `settings.xml`) và `./gradlew publish` (`maven-publish` plugin); dùng **REST API** để tự động hóa kiểm tra & tải artifact.\n- **Kết thúc Module 9:** Bạn đã nắm trọn quy trình Build → Test → Publish Artifact, sẵn sàng đưa vào tự động hóa hoàn toàn với **Jenkins CI/CD (Module 10)**.",
   "nextDayNoteMd": "Ngày mai (Ngày 35) là ngày **Ôn tập & Kiểm tra tổng hợp Tuần 5** (Docker Nâng cao + Build Tools + Nexus). Sau đó ở Tuần 6 chúng ta bắt đầu **Module 10: Jenkins CI/CD**.",
@@ -269,6 +269,46 @@
       ],
       "verifyMd": "`mvn clean deploy` pass JUnit test, đẩy `.jar` vào `m09-repo`, và `docker run --rm m09-final-app:1.0.0` in ra `M09 Artifact Ready!`.",
       "pitfallsMd": "Quên khai báo `maven-surefire-plugin` bản mới nếu JUnit 5 không tự kích hoạt trên Maven cũ (với `maven:3.9` + JUnit 5 chuẩn cần surefire >= 2.22.0 hoặc 3.x)."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Cấu hình Maven `settings.xml` trỏ vào Nexus Proxy & Hosted Repository",
+      "promptMd": "Thực hành chuyên sâu (Cấu hình Maven `settings.xml` trỏ vào Nexus Proxy & Hosted Repository): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 34.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "```xml\n<settings>\n  <servers>\n    <server>\n      <id>nexus-releases</id>\n      <username>${env.NEXUS_USER}</username>\n      <password>${env.NEXUS_PASS}</password>\n    </server>\n  </servers>\n</settings>\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 34 (Cấu hình Maven `settings.xml` trỏ vào Nexus Proxy & Hosted Repository), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 34.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `401 Unauthorized` hoặc `400 Repository does not allow updating assets` khi đẩy artifact lên Nexus",
+      "promptMd": "Thực hành chuyên sâu (Debug lỗi `401 Unauthorized` hoặc `400 Repository does not allow updating assets` khi đẩy artifact lên Nexus): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 34.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Nguyên nhân gốc:**\n- Lỗi thường xuất phát từ việc nhầm lẫn ngữ cảnh chạy (ví dụ dùng `localhost` bên trong container thay vì tên service Docker, lệch version lockfile/cache, thiếu quyền `docker.sock`, hoặc ghi đè release bất biến trên Nexus).\n\n**Cách sửa chuẩn cho \"Debug lỗi `401 Unauthorized` hoặc `400 Repository does not allow updating assets` khi đẩy artifact lên Nexus\":**\n```bash\n# Kiểm tra ngữ cảnh, cấu hình và log lỗi chi tiết\n# 1. Đảm bảo dùng tên service DNS trong mạng Docker (không dùng localhost giữa 2 container)\n# 2. Dùng cờ bất biến trên CI: npm ci, mvn -B package, docker build --pull\n# 3. Kiểm tra quyền user/credentials bằng biến môi trường hoặc withCredentials\necho \"Verified fix pattern for Day 34: Debug lỗi `401 Unauthorized` hoặc `400 Repository does not allow updating assets` khi đẩy artifact lên Nexus\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 34 (Debug lỗi `401 Unauthorized` hoặc `400 Repository does not allow updating assets` khi đẩy artifact lên Nexus), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 34.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -519,6 +559,84 @@
       "explanationMd": "`run_as_user=\"nexus\"` trong `/opt/nexus/bin/nexus.rc`.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 34] Khi kiểm tra cấu hình thực tế trên môi trường CI/Container, nguyên tắc nào đảm bảo kết quả build và chạy luôn nhất quán giữa máy Dev và Production?",
+      "payload": {
+        "options": [
+          "Ghim phiên bản phụ thuộc/image cụ thể (lockfile, tag bất biến) và dùng biến môi trường",
+          "Dùng tag `:latest` ở mọi nơi và cài gói thủ công",
+          "Chạy mọi dịch vụ dưới quyền `root`",
+          "Tắt toàn bộ log để chạy nhanh hơn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ghim phiên bản (immutable tag, `package-lock.json`, `pom.xml`) là nền tảng của reproducible build."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 34] Trong môi trường Container/CI hiện đại, thông tin nhạy cảm (mật khẩu DB, token Registry) nên được truyền qua biến môi trường/Credentials Store lúc chạy thay vì ghi cứng vào Dockerfile hoặc mã nguồn Git.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Ghi cứng vào Dockerfile sẽ lưu vĩnh viễn secret trong lịch sử image layer (`docker history`)."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 34] Hành động nào giúp phát hiện sớm lỗi cú pháp/bảo mật (Shift-Left) trước khi triển khai lên môi trường chính thức?",
+      "payload": {
+        "options": [
+          "Chạy bước kiểm tra tự động (lint, unit test, security scan) ngay trong pipeline CI",
+          "Đợi người dùng báo lỗi rồi mới kiểm tra log",
+          "Bỏ qua bước test để deploy nhanh hơn",
+          "Chỉ kiểm tra bằng mắt thường"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Shift-Left đưa kiểm thử và bảo mật về giai đoạn sớm nhất của quy trình CI/CD."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 34] Chọn các thực hành tốt (Best Practices) khi vận hành Container & Pipeline CI/CD:",
+      "payload": {
+        "options": [
+          "Tận dụng cache hợp lý nhưng không làm sai lệch phiên bản phụ thuộc",
+          "Chạy tiến trình ứng dụng với user non-root (Least Privilege)",
+          "Kiểm tra mã thoát (exit code) và log khi bước tự động thất bại",
+          "Lưu mật khẩu dạng plaintext trong file cấu hình công khai"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bao giờ lưu mật khẩu plaintext công khai; các ý còn lại là chuẩn DevOps."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 34] Khi một bước trong chuỗi tự động hóa bị lỗi, thông tin đầu tiên cần kiểm tra để chẩn đoán nguyên nhân gốc là gì?",
+      "payload": {
+        "options": [
+          "Output lỗi/stderr, mã thoát (exit code) và log gần nhất của bước bị fail",
+          "Thử chạy lại ngẫu nhiên 10 lần mà không đọc log",
+          "Xóa toàn bộ hệ thống cài lại từ đầu",
+          "Đổi tên nhánh Git"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Đọc log và exit code giúp khoanh vùng đúng lỗi (mạng, quyền, cú pháp hay thiếu biến)."
     }
   ],
   "flashcards": [

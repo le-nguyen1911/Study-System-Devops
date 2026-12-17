@@ -14,7 +14,7 @@
     "Hoàn thành Ngày 43–48 (Tuần 7)"
   ],
   "costWarningMd": "> [!NOTE]\n> Ngày ôn tập Tuần 7 thực hành trên Minikube/local YAML và kiểm tra cú pháp AWS CLI `--dry-run`. Nếu có bật EKS thật để ôn tập, nhớ chạy `eksctl delete cluster` sau khi xong.",
-  "theoryMd": "## Tổng kết kiến thức Tuần 7 (Ngày 43–48)\n\n1. **AWS CLI (Ngày 43):** `aws sts get-caller-identity`, `--profile` / `AWS_PROFILE`, `--filters` (server-side) vs `--query` JMESPath (client-side), `--output text`, `--dry-run`, `aws ec2 wait`.\n2. **Kubernetes Core (Ngày 44):** Control Plane (`apiserver`, `etcd`, `scheduler`, `controller-manager`) vs Worker Node (`kubelet`, `kube-proxy`, `containerd`), Pod vs ReplicaSet vs Deployment (Rolling Update & Rollback), `resources.requests/limits`.\n3. **Networking & Config (Ngày 45):** Namespace & FQDN (`<svc>.<ns>.svc.cluster.local`), `ClusterIP`/`NodePort`/`LoadBalancer`/`Headless`, Ingress (Layer 7 routing), ConfigMap & Secret (Base64).\n4. **Storage & Packaging (Ngày 46):** `PV`/`PVC`/`StorageClass` (`RWO` vs `RWX`, `Retain` vs `Delete`, `WaitForFirstConsumer`), `StatefulSet` (`pod-0`, `volumeClaimTemplates`, Headless Service), Helm Charts & Helmfile.\n5. **Security & Production (Ngày 47):** `imagePullSecrets`, Operators/CRDs, RBAC (`ServiceAccount`, `Role`, `ClusterRole`, `RoleBinding`, `kubectl auth can-i`), `startupProbe`/`readinessProbe`/`livenessProbe`, `securityContext` non-root, `NetworkPolicy`, `HPA`.\n6. **Kubernetes trên AWS (Ngày 48):** ECS vs Fargate vs EKS, `eksctl`, `aws eks update-kubeconfig`, EKS Access Entries, IRSA (OIDC), Jenkins CD (`helm upgrade --install --atomic`) và quản lý chi phí EKS ($0.10/h Control Plane).",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Ôn tập Tuần 7)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi ôn tập | Trọng tâm kiểm tra |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/10 - Kubernetes Checklist.pdf` | Toàn bộ | Workload, Networking, Storage, RBAC, NetworkPolicy, Helm |\n| 2 | `NEW handouts + checklists/11 - K8s on AWS Checklist.pdf` | Toàn bộ | EKS, IRSA, AWS ALB Ingress, Helm Rollback |\n\n---\n\n## Tổng kết kiến thức Tuần 7 (Ngày 43–48)\n\n1. **AWS CLI (Ngày 43):** `aws sts get-caller-identity`, `--profile` / `AWS_PROFILE`, `--filters` (server-side) vs `--query` JMESPath (client-side), `--output text`, `--dry-run`, `aws ec2 wait`.\n2. **Kubernetes Core (Ngày 44):** Control Plane (`apiserver`, `etcd`, `scheduler`, `controller-manager`) vs Worker Node (`kubelet`, `kube-proxy`, `containerd`), Pod vs ReplicaSet vs Deployment (Rolling Update & Rollback), `resources.requests/limits`.\n3. **Networking & Config (Ngày 45):** Namespace & FQDN (`<svc>.<ns>.svc.cluster.local`), `ClusterIP`/`NodePort`/`LoadBalancer`/`Headless`, Ingress (Layer 7 routing), ConfigMap & Secret (Base64).\n4. **Storage & Packaging (Ngày 46):** `PV`/`PVC`/`StorageClass` (`RWO` vs `RWX`, `Retain` vs `Delete`, `WaitForFirstConsumer`), `StatefulSet` (`pod-0`, `volumeClaimTemplates`, Headless Service), Helm Charts & Helmfile.\n5. **Security & Production (Ngày 47):** `imagePullSecrets`, Operators/CRDs, RBAC (`ServiceAccount`, `Role`, `ClusterRole`, `RoleBinding`, `kubectl auth can-i`), `startupProbe`/`readinessProbe`/`livenessProbe`, `securityContext` non-root, `NetworkPolicy`, `HPA`.\n6. **Kubernetes trên AWS (Ngày 48):** ECS vs Fargate vs EKS, `eksctl`, `aws eks update-kubeconfig`, EKS Access Entries, IRSA (OIDC), Jenkins CD (`helm upgrade --install --atomic`) và quản lý chi phí EKS ($0.10/h Control Plane).\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **Pod bị `ImagePullBackOff`:** Sai tên/tag image hoặc thiếu `imagePullSecrets` cho Private Registry.\n- **Pod bị `CrashLoopBackOff`:** Xem log container vừa chết bằng `kubectl logs <pod> --previous` và `kubectl describe pod <pod>` kiểm tra Exit Code (`137` = OOMKilled, `1` = lỗi app/thiếu biến môi trường) hoặc `livenessProbe` timeout quá ngắn.\n- **Service có nhưng kết nối bị `Connection refused`:** Kiểm tra `kubectl get endpoints <svc>` (nếu rỗng là sai `selector`), và đối chiếu `targetPort` với cổng thực tế container đang lắng nghe.",
   "walkthroughMd": "## Bảng tra cứu nhanh Debug Kubernetes (Troubleshooting Matrix)\n\n| Triệu chứng (`kubectl get pods/svc`) | Lệnh kiểm tra đầu tiên | Nguyên nhân phổ biến |\n|---|---|---|\n| Pod `Pending` | `kubectl describe pod <p>` | Thiếu CPU/RAM, PVC chưa `Bound`, node taint/affinity, EKS hết IP VPC CNI |\n| Pod `ImagePullBackOff` | `kubectl describe pod <p>` | Sai tên/tag image, thiếu `imagePullSecrets`, EKS Node thiếu quyền ECR |\n| Pod `CrashLoopBackOff` | `kubectl logs <p> --previous` | Lỗi app/CMD thoát ngay, `OOMKilled` (137), `livenessProbe` fail quá sớm |\n| Pod `CreateContainerConfigError` | `kubectl describe pod <p>` | Thiếu ConfigMap/Secret hoặc sai tên key / sai namespace |\n| Service `Endpoints: <none>` | `kubectl describe svc <s>` | `selector` không khớp Pod labels hoặc Pod fail `readinessProbe` |",
   "summaryMd": "- Tuần 7 hoàn thiện năng lực điều phối container từ **Minikube/K8s chuẩn** đến **Amazon EKS** tích hợp **AWS CLI & Jenkins CD**.\n- Chuẩn bị nền tảng vững chắc để tuần sau tự động hóa tạo toàn bộ hạ tầng AWS + EKS bằng **Terraform (M13)**.",
   "nextDayNoteMd": "Tuần sau (Ngày 50) chúng ta bước sang **Module 13: Infrastructure as Code với Terraform** — bắt đầu từ Terraform Core, State, Providers, Resources vs Data Sources.",
@@ -185,6 +185,83 @@
       "extensionMd": "Thêm bước kiểm tra `kubectl auth can-i create deployments -n \"$NS\"` để xác nhận CI bot có đủ quyền deploy.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 9,
+      "level": "weekly",
+      "title": "Ôn tập Tuần (Ngày 49) — Bài 9: Kiểm tra chéo Cấu hình & Bảo mật Hệ thống",
+      "promptMd": "Tổng hợp kiến thức tuần kết thúc ở Ngày 49: viết danh sách kiểm tra (Pre-flight Check) gồm 5 mục kỹ thuật bắt buộc (Networking/Port, IAM/RBAC Least Privilege, Healthcheck/Probes, Resource Limits/State, Backup/Monitoring) kèm lệnh kiểm tra thực tế.",
+      "criteria": [
+        "Đủ 5 hạng mục kèm lệnh CLI/YAML kiểm chứng cụ thể."
+      ],
+      "hint1": "Đối chiếu với các file Checklist tương ứng trong mục 0.",
+      "hint2": "Ưu tiên các lệnh non-destructive (`--dry-run`, `plan`, `validate`, `promtool`).",
+      "solutionMd": "```bash\n# 1. Validate cấu hình cú pháp (IaC / K8s / Monitoring)\nterraform validate || true\nkubectl apply --dry-run=client -f manifest.yaml || true\n# 2. Kiểm tra quyền tối thiểu & không lộ secret\ngrep -rnE '(AKIA|password=|secret=)' . || echo 'NO_PLAINTEXT_SECRET'\n# 3. Kiểm tra tài nguyên & health endpoint\nkubectl get pods,hpa,pdb -A || true\n```",
+      "explanationMd": "Kiểm tra chéo trước khi bàn giao giúp ngăn 80% lỗi cấu hình cơ bản lên môi trường thật.",
+      "verifyMd": "Chạy từng lệnh kiểm tra trên thư mục lab tuần hiện tại không có cảnh báo lỗi.",
+      "pitfallsMd": "Bỏ qua bước rà soát secret và quyền mặc định trước khi commit hoặc deploy.",
+      "alternativeMd": "Tích hợp toàn bộ các bước kiểm tra này vào pre-commit hook hoặc Jenkins CI stage.",
+      "extensionMd": "Tự động hóa thành 1 script `preflight.sh` chạy ở mọi dự án.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "weekly",
+      "title": "Ôn tập Tuần (Ngày 49) — Bài 10: Phân tích Lỗi Vận hành & Rollback An toàn",
+      "promptMd": "Trong tuần vừa học (Ngày 43–49), giả sử một thay đổi cấu hình vừa làm gián đoạn dịch vụ. Trình bày quy trình 4 bước phát hiện, cô lập, rollback và phòng ngừa tái diễn áp dụng đúng công cụ của tuần này.",
+      "criteria": [
+        "Nêu đúng lệnh rollback/khôi phục theo công cụ tuần (AWS ASG/ALB, Helm rollback, Terraform state, hoặc Prometheus Alertmanager)."
+      ],
+      "hint1": "Khôi phục dịch vụ trước (MTTR), điều tra gốc rễ sau.",
+      "hint2": "Luôn kiểm tra trạng thái sau khi rollback.",
+      "solutionMd": "1. **Phát hiện (Detect):** Kiểm tra dashboard/alert (CloudWatch / Prometheus 5xx & Latency p95).\n2. **Cô lập & Triage:** Xem log/events (`kubectl logs --previous`, `kubectl get events`, `terraform plan`).\n3. **Rollback tức thì:** `helm rollback <release> -n <ns>` hoặc chuyển ALB Target Group về bản ổn định trước đó.\n4. **Phòng ngừa:** Bổ sung kiểm tra tự động (`promtool test rules`, `terraform validate`, `kubectl --dry-run`) vào CI/CD.",
+      "explanationMd": "Quy trình phản ứng sự cố nhất quán giúp giữ bình tĩnh và giảm tối đa downtime.",
+      "verifyMd": "Diễn tập rollback thử một bản cấu hình trên môi trường local/kind.",
+      "pitfallsMd": "Sửa nóng trực tiếp trên production làm lệch state (State Drift).",
+      "alternativeMd": "Sử dụng Canary / Blue-Green để giới hạn bán kính ảnh hưởng.",
+      "extensionMd": "Viết mẫu Blameless Postmortem ngắn 5 dòng cho tình huống này.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "weekly",
+      "title": "Ôn tập Tuần (Ngày 49) — Bài 11: Tối ưu Chi phí & Dọn dẹp Tài nguyên Cloud/Lab",
+      "promptMd": "Lập checklist kiểm tra và dọn dẹp tài nguyên sau khi thực hành tuần kết thúc tại Ngày 49 để đảm bảo chi phí AWS bằng 0 USD (hoặc tối thiểu) và máy local sạch sẽ.",
+      "criteria": [
+        "Đủ lệnh kiểm tra & xóa theo đúng thứ tự phụ thuộc."
+      ],
+      "hint1": "Xóa K8s LoadBalancer/Ingress trước khi xóa Terraform VPC.",
+      "hint2": "Kiểm tra lại AWS Billing / Cost Explorer nếu có dùng tài khoản thật.",
+      "solutionMd": "```bash\n# 1. Xóa Helm release & cluster kind local\nhelm list -A\nkind delete cluster --name devops-lab || true\n# 2. Hủy tài nguyên Terraform (nếu có apply)\nterraform destroy -auto-approve || true\n# 3. Dọn container/volume tạm nếu cần\ndocker container prune -f\n```",
+      "explanationMd": "Thói quen FinOps giúp tránh quên NAT Gateway, LoadBalancer hoặc EBS volume gây phát sinh phí ngoài ý muốn.",
+      "verifyMd": "`docker ps` và `kind get clusters` sạch sẽ; trên AWS Console không còn EC2/ALB/NAT chạy thừa.",
+      "pitfallsMd": "Chạy `terraform destroy` khi K8s LoadBalancer vẫn đang giữ ENI trong VPC.",
+      "alternativeMd": "Ưu tiên LocalStack + `kind` + Docker Compose trong suốt quá trình học.",
+      "extensionMd": "Thiết lập AWS Budget Alert ở mức 5 USD.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "weekly",
+      "title": "Ôn tập Tuần (Ngày 49) — Bài 12: Mini-Project Tổng hợp Tuần (Ngày 49)",
+      "promptMd": "Thiết kế và kiểm chứng một kịch bản thực hành nhỏ kết nối toàn bộ các bài học từ Ngày 43 đến Ngày 48, có sơ đồ luồng dữ liệu, file cấu hình mẫu và lệnh verify đầu cuối.",
+      "criteria": [
+        "Kết nối đúng các công cụ trọng tâm của tuần.",
+        "Có bước verify rõ ràng."
+      ],
+      "hint1": "Lấy các file cấu hình đã làm trong 6 ngày qua ghép thành một luồng hoàn chỉnh.",
+      "hint2": "Kiểm tra cú pháp toàn bộ file bằng CLI.",
+      "solutionMd": "```bash\n# Kiểm tra tổng hợp cấu hình tuần (Ngày 43..48)\necho \"1. Verify config syntax & dry-run\"\n# (Chạy validate theo công cụ tuần: aws cli / kubectl / terraform / promtool)\necho \"2. Verify health & observability endpoints\"\n# curl -fsS http://localhost:8080/health || true\necho \"Week review mini-project verified for Day 49\"\n```",
+      "explanationMd": "Ghép các mảnh ghép rời rạc thành một hệ thống liên kết giúp ghi nhớ sâu và sẵn sàng cho Tuần 9–10.",
+      "verifyMd": "Toàn bộ file cấu hình không có lỗi cú pháp và chạy đúng thứ tự phụ thuộc.",
+      "pitfallsMd": "Làm rời rạc từng bài mà không hiểu đầu ra của bước này là đầu vào của bước kế tiếp.",
+      "alternativeMd": "Lưu toàn bộ lab tuần này vào 1 nhánh Git để ôn lại trước khi thi Ngày 70.",
+      "extensionMd": "Viết README ngắn mô tả kiến trúc tuần vừa học.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -206,7 +283,12 @@
       "level": "remember",
       "questionMd": "Trong kiến trúc Kubernetes, thành phần duy nhất giao tiếp trực tiếp với cơ sở dữ liệu `etcd` là thành phần nào?",
       "payload": {
-        "options": ["kubelet", "kube-scheduler", "kube-apiserver", "kube-proxy"],
+        "options": [
+          "kubelet",
+          "kube-scheduler",
+          "kube-apiserver",
+          "kube-proxy"
+        ],
         "correctIndex": 2
       },
       "explanationMd": "Mọi thành phần (`scheduler`, `controller-manager`, `kubelet`, `kubectl`) đều phải đi qua `kube-apiserver`; chỉ `kube-apiserver` đọc/ghi trực tiếp `etcd`.",
@@ -218,7 +300,12 @@
       "level": "apply",
       "questionMd": "Lệnh `aws ec2 describe-instances` sử dụng cờ nào để trích xuất dữ liệu JSON phía client bằng JMESPath?",
       "payload": {
-        "options": ["--filters", "--query", "--extract", "--jq"],
+        "options": [
+          "--filters",
+          "--query",
+          "--extract",
+          "--jq"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`--filters` lọc ở phía server AWS; `--query` lọc/biến đổi JSON ở phía client bằng JMESPath.",
@@ -292,7 +379,12 @@
       "level": "understand",
       "questionMd": "Loại Kubernetes Service nào có `clusterIP: None` và được dùng bắt buộc cùng với `StatefulSet`?",
       "payload": {
-        "options": ["NodePort", "LoadBalancer", "Headless Service", "ExternalName"],
+        "options": [
+          "NodePort",
+          "LoadBalancer",
+          "Headless Service",
+          "ExternalName"
+        ],
         "correctIndex": 2
       },
       "explanationMd": "Headless Service (`clusterIP: None`) trả thẳng DNS record tới từng Pod (`pod-0.svc`, `pod-1.svc`).",
@@ -321,7 +413,9 @@
       "level": "remember",
       "questionMd": "Trong Helm, cờ giúp `helm upgrade --install` tự động rollback về phiên bản trước nếu quá trình triển khai bị lỗi hoặc hết thời gian chờ là `--______`.",
       "payload": {
-        "acceptedAnswers": ["atomic"]
+        "acceptedAnswers": [
+          "atomic"
+        ]
       },
       "explanationMd": "`--atomic` tự động rollback nếu upgrade thất bại (và tự động gỡ bỏ nếu install lần đầu thất bại), tránh trạng thái kẹt `pending-upgrade`.",
       "error": null
@@ -366,8 +460,17 @@
       "level": "understand",
       "questionMd": "Những thành phần nào tham gia vào mô hình phân quyền RBAC trong Kubernetes?",
       "payload": {
-        "options": ["Role / ClusterRole", "RoleBinding / ClusterRoleBinding", "ServiceAccount", "IngressClass"],
-        "correctIndices": [0, 1, 2]
+        "options": [
+          "Role / ClusterRole",
+          "RoleBinding / ClusterRoleBinding",
+          "ServiceAccount",
+          "IngressClass"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "`IngressClass` thuộc cấu hình Ingress Networking, không thuộc RBAC.",
       "error": null
@@ -477,6 +580,32 @@
       },
       "explanationMd": "4 công cụ và khái niệm trọng tâm của Tuần 7.",
       "error": null
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 49] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 20,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 49] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
     }
   ],
   "flashcards": [

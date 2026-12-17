@@ -32,6 +32,15 @@
 - [x] **M13 — Infrastructure as Code with Terraform** (Ngày 50, 51, 52): **HOÀN THÀNH (3/3 ngày)** — 36 bài tập (36/36 có lời giải đầy đủ, 11 bài `isVerified` đã kiểm chứng với `hashicorp/terraform:1.9` trong Docker), 3 lab (3/3 `isVerified`), 45 câu trắc nghiệm, 15 flashcards, 9 câu phỏng vấn; đã chạy `validate_content.mjs` (0 lỗi), seed DB & SQL check OK.
 - [x] **M14 — Monitoring & Observability (Prometheus & Grafana)** (Ngày 53, 54, 55 + Ôn Tuần 8 Ngày 56): **HOÀN THÀNH (4/4 ngày)** — 44 bài tập (44/44 có lời giải đầy đủ, 19 bài `isVerified` đã chạy kiểm chứng trực tiếp trên Docker Compose stack: Prometheus v2.54.1, Grafana 11.2.0, Alertmanager v0.27.0, node-exporter v1.8.2, redis-exporter v1.62.0), 4 lab (4/4 `isVerified`), 63 câu trắc nghiệm, 19 flashcards, 11 câu phỏng vấn; đã chạy `validate_content.mjs` (0 lỗi), seed DB & SQL check OK.
 - [x] **Tuần 9 — 2 Mini-Project tích hợp & Ôn tập** (Ngày 57, 58, 59, 60, 61, 62, 63 — Module `M15`): **HOÀN THÀNH (7/7 ngày)** — 80 bài tập (80/80 có lời giải đầy đủ, 18 bài `isVerified`), 7 lab (6/7 `isVerified` đã chạy kiểm chứng qua Docker Compose PostgreSQL, `hashicorp/terraform:1.9`, `alpine/helm:3.16.2`, Prometheus/Alertmanager/Grafana/Redis Exporter và Python `unittest`), 108 câu trắc nghiệm, 34 flashcards, 20 câu phỏng vấn; đã chạy `validate_content.mjs` (0 lỗi), seed DB & SQL check OK.
-- [ ] **Tuần 10 — Capstone Project & Thi cuối khóa bấm giờ** (Ngày 64, 65, 66, 67, 68, 69, 70): chưa làm (0/7 ngày)
+- [x] **Tuần 10 — Capstone Project & Thi cuối khóa bấm giờ** (Ngày 64, 65, 66, 67, 68, 69, 70 — Module `M16`): **HOÀN THÀNH (7/7 ngày)** — 98 bài tập (98/98 có lời giải, 12 `isVerified`), 7 lab, 150 câu trắc nghiệm (Day 70: 30 câu thi bấm giờ), 35 flashcards.
 
-## Giai đoạn 5–6: Tính năng nâng cao & Kiểm tra chất lượng — CHƯA BẮT ĐẦU
+## Giai đoạn 5–6: Nâng cấp Chiều sâu, Kiểm chứng Thực tế & Bàn giao Cuối khóa — HOÀN THÀNH 100%
+- [x] **Tài liệu đọc & Lý thuyết & Demo chi tiết (70/70 ngày)**: Toàn bộ 70 ngày đã có mục **0. Tài liệu bắt buộc cần đọc hôm nay** (file gốc, slide/chương, trọng tâm), mục **Troubleshooting**, và **Walkthrough** từng bước kèm output mong đợi.
+- [x] **Kiểm chứng thực tế trong Docker/kind**:
+  - `M02` (Ubuntu 24.04): `100/110` bài tập chạy thật (`isVerified=true`).
+  - `M05` (Cụm 3 node Ubuntu + `sshd`): `62/82` bài tập chạy thật (`isVerified=true`).
+  - `M07`/`M08`/`M09` (PostgreSQL, Redis, Nginx, Maven 3.9): chạy kiểm chứng thật thành công.
+  - `M12`/`M14`/`M16` (Cụm `kind v0.25.0` K8s v1.31.2 + Prometheus CRDs): `kubectl apply --dry-run=server` & `apply` thực tế thành công.
+- [x] `node "Study System/scripts/validate_content.mjs"`: **70/70 file PASS (0 lỗi)**.
+- [x] **SQL Audit toàn khóa (Ngày 1–70 trên `studysystem-db`)**: `total_days = 70`, `days_all_9_sec_ok = 70`, `total_labs = 70`, `total_exercises = 962` (`ex_missing_sol = 0`), `total_quizzes = 1410`, `total_flashcards = 352`, `total_mindset = 201`, `total_interview = 201`.
+- [x] `mvn verify` (Testcontainers `postgres:16`) & `npm run build`: **PASS 100%**.

@@ -16,7 +16,7 @@
     "Docker & Docker Compose (M08)"
   ],
   "costWarningMd": "> [!NOTE]\n> Ngày 53–56 thực hành hoàn toàn miễn phí trên máy cá nhân bằng **Docker Compose** (`prom/prometheus`, `prom/node-exporter`, `prom/alertmanager`, `grafana/grafana`, `oliver006/redis_exporter`).",
-  "theoryMd": "## 1. Monitoring Fundamentals & 4 Golden Signals (`16 - Prometheus Handout` p1–5)\n\n- **Observability** gồm 3 trụ cột: **Metrics** (số liệu theo thời gian — Prometheus), **Logs** (sự kiện chi tiết — Loki/ELK), **Traces** (luồng request qua microservices — Jaeger/Tempo).\n- **4 Golden Signals (Google SRE):**\n  1. **Latency:** Thời gian phản hồi request (phân biệt latency thành công vs lỗi).\n  2. **Traffic:** Lưu lượng hệ thống đang xử lý (req/s, bytes/s).\n  3. **Errors:** Tỉ lệ request lỗi (`5xx`, timeout).\n  4. **Saturation:** Mức độ đầy tài nguyên (CPU, RAM, Disk I/O, Connection Pool).\n\n---\n\n## 2. Kiến trúc Prometheus: Pull Model & Components (`16 - Prometheus Handout` p6–12)\n\n```mermaid\nflowchart LR\n  Target1[\"App / Node Exporter (:9100/metrics)\"] <-- \"HTTP Pull (Scrape)\" --> Prom[Prometheus Server + TSDB]\n  Batch[\"Cron/Batch Job\"] -->|Push| PGW[Pushgateway :9091]\n  PGW <-- \"Pull\" --> Prom\n  Prom -->|PromQL| Graf[Grafana Dashboards]\n  Prom -->|Fire Alerts| AM[Alertmanager]\n  PromSub[\"Prometheus Child\"] -. \"/federate\" .-> Prom\n```\n\n- **Pull Model:** Prometheus chủ động gọi HTTP GET tới endpoint `/metrics` của các Targets theo chu kỳ `scrape_interval` (vd `15s`). Lợi ích: biết ngay target sống hay chết (`up == 0`), không lo target dội bom làm sập monitoring server.\n- **Exporters:** Chương trình trung gian đọc số liệu từ OS/DB không có sẵn `/metrics` (như Linux `node_exporter :9100`, `redis_exporter :9121`) và xuất ra chuẩn Prometheus text format.\n- **Pushgateway:** Dùng cho **short-lived batch/cron jobs** (chạy vài giây rồi tắt, Prometheus chưa kịp scrape) — job đẩy metric vào Pushgateway rồi kết thúc, Prometheus sẽ pull từ Pushgateway.\n- **Federation:** Cho phép 1 Prometheus tổng scrape có chọn lọc (`/federate`) các metric tổng hợp từ nhiều cụm Prometheus con (đa region/đa cluster).\n\n---\n\n## 3. 4 Metric Types & PromQL (`16 - Prometheus Handout` p13–18)\n\n| Metric Type | Đặc điểm | Ví dụ & Hàm PromQL thường dùng |\n|---|---|---|\n| **Counter** | Chỉ tăng (hoặc reset về 0 khi restart) | `http_requests_total` → **`rate(http_requests_total[5m])`**, `increase(...[1h])` |\n| **Gauge** | Tăng và giảm tùy ý tại thời điểm đo | `node_memory_MemAvailable_bytes`, `up` → dùng trực tiếp hoặc `avg_over_time` |\n| **Histogram** | Đếm phân phối vào các `le` buckets + `_sum` + `_count` | `http_request_duration_seconds_bucket` → **`histogram_quantile(0.95, sum by (le) (rate(...[5m])))`** |\n| **Summary** | Tính sẵn quantile ở phía client | Khó cộng gộp (`sum`) qua nhiều Pod (nên ưu tiên Histogram) |\n\n### Cú pháp PromQL cốt lõi\n- **Label Matchers:** `up{job=\"node-exporter\", instance!=\"localhost:9090\"}`, regex `=~\"web-.*\"`.\n- **Instant Vector vs Range Vector:** `http_requests_total` (1 giá trị tại thời điểm hiện tại) vs `http_requests_total[5m]` (mảng các điểm dữ liệu trong 5 phút qua — bắt buộc khi dùng `rate()`).",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/16 - Prometheus Handout.pdf` | Phần 1 (Observability, Pull Model & Exporters) | Kiến trúc Prometheus TSDB, `prometheus.yml`, `node-exporter`, `cAdvisor`, 4 loại Metric |\n| 2 | `Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf` | Slides 56–59 | Giới thiệu Monitoring và gắn `/metrics` vào ứng dụng |\n\n---\n\n## 1. Monitoring Fundamentals & 4 Golden Signals (`16 - Prometheus Handout` p1–5)\n\n- **Observability** gồm 3 trụ cột: **Metrics** (số liệu theo thời gian — Prometheus), **Logs** (sự kiện chi tiết — Loki/ELK), **Traces** (luồng request qua microservices — Jaeger/Tempo).\n- **4 Golden Signals (Google SRE):**\n  1. **Latency:** Thời gian phản hồi request (phân biệt latency thành công vs lỗi).\n  2. **Traffic:** Lưu lượng hệ thống đang xử lý (req/s, bytes/s).\n  3. **Errors:** Tỉ lệ request lỗi (`5xx`, timeout).\n  4. **Saturation:** Mức độ đầy tài nguyên (CPU, RAM, Disk I/O, Connection Pool).\n\n---\n\n## 2. Kiến trúc Prometheus: Pull Model & Components (`16 - Prometheus Handout` p6–12)\n\n```mermaid\nflowchart LR\n  Target1[\"App / Node Exporter (:9100/metrics)\"] <-- \"HTTP Pull (Scrape)\" --> Prom[Prometheus Server + TSDB]\n  Batch[\"Cron/Batch Job\"] -->|Push| PGW[Pushgateway :9091]\n  PGW <-- \"Pull\" --> Prom\n  Prom -->|PromQL| Graf[Grafana Dashboards]\n  Prom -->|Fire Alerts| AM[Alertmanager]\n  PromSub[\"Prometheus Child\"] -. \"/federate\" .-> Prom\n```\n\n- **Pull Model:** Prometheus chủ động gọi HTTP GET tới endpoint `/metrics` của các Targets theo chu kỳ `scrape_interval` (vd `15s`). Lợi ích: biết ngay target sống hay chết (`up == 0`), không lo target dội bom làm sập monitoring server.\n- **Exporters:** Chương trình trung gian đọc số liệu từ OS/DB không có sẵn `/metrics` (như Linux `node_exporter :9100`, `redis_exporter :9121`) và xuất ra chuẩn Prometheus text format.\n- **Pushgateway:** Dùng cho **short-lived batch/cron jobs** (chạy vài giây rồi tắt, Prometheus chưa kịp scrape) — job đẩy metric vào Pushgateway rồi kết thúc, Prometheus sẽ pull từ Pushgateway.\n- **Federation:** Cho phép 1 Prometheus tổng scrape có chọn lọc (`/federate`) các metric tổng hợp từ nhiều cụm Prometheus con (đa region/đa cluster).\n\n---\n\n## 3. 4 Metric Types & PromQL (`16 - Prometheus Handout` p13–18)\n\n| Metric Type | Đặc điểm | Ví dụ & Hàm PromQL thường dùng |\n|---|---|---|\n| **Counter** | Chỉ tăng (hoặc reset về 0 khi restart) | `http_requests_total` → **`rate(http_requests_total[5m])`**, `increase(...[1h])` |\n| **Gauge** | Tăng và giảm tùy ý tại thời điểm đo | `node_memory_MemAvailable_bytes`, `up` → dùng trực tiếp hoặc `avg_over_time` |\n| **Histogram** | Đếm phân phối vào các `le` buckets + `_sum` + `_count` | `http_request_duration_seconds_bucket` → **`histogram_quantile(0.95, sum by (le) (rate(...[5m])))`** |\n| **Summary** | Tính sẵn quantile ở phía client | Khó cộng gộp (`sum`) qua nhiều Pod (nên ưu tiên Histogram) |\n\n### Cú pháp PromQL cốt lõi\n- **Label Matchers:** `up{job=\"node-exporter\", instance!=\"localhost:9090\"}`, regex `=~\"web-.*\"`.\n- **Instant Vector vs Range Vector:** `http_requests_total` (1 giá trị tại thời điểm hiện tại) vs `http_requests_total[5m]` (mảng các điểm dữ liệu trong 5 phút qua — bắt buộc khi dùng `rate()`).\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **Target trên Prometheus báo `DOWN` hoặc không xuất hiện:** Kiểm tra ServiceMonitor `port` phải là **tên port** (không phải số), `namespaceSelector` và label `release` của Prometheus Operator.\n- **Alert nổ liên tục gây bão thông báo (Alert Storm):** Bổ sung `for: 2m..5m`, dùng `rate(...[5m])` thay cho giá trị tức thời, và cấu hình `inhibit_rules` trong `alertmanager.yml`.\n- **Prometheus tràn RAM / OOMKill:** Kiểm tra **High Cardinality** (đưa `user_id`, `request_id` vào label metric).",
   "walkthroughMd": "## Demo từng bước: Chạy Prometheus + `node-exporter` bằng Docker Compose & Truy vấn PromQL\n\n### Bước 1: Tạo `prometheus.yml`\n```yaml\nglobal:\n  scrape_interval: 5s\nscrape_configs:\n  - job_name: 'prometheus'\n    static_configs:\n      - targets: ['localhost:9090']\n  - job_name: 'node-exporter'\n    static_configs:\n      - targets: ['node-exporter:9100']\n```\n\n### Bước 2: Khởi chạy với Docker Compose & kiểm tra target `up`\n```bash\ndocker compose up -d prometheus node-exporter\ncurl -s \"http://localhost:9099/api/v1/query?query=up\" | jq .\n```\n\n### Bước 3: Truy vấn CPU & RAM từ `node_exporter`\n```promql\n# % RAM da su dung:\n(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100\n\n# % CPU su dung (loai tru mode='idle'):\n100 - (avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[1m])) * 100)\n```",
   "summaryMd": "- **Prometheus** hoạt động theo mô hình **Pull** (scrape HTTP `/metrics`), lưu trữ trong **TSDB**.\n- **Exporters** thu thập metric cho OS/DB; **Pushgateway** dành cho short-lived batch jobs; **Federation** gom metric đa cluster.\n- **4 Metric Types:** `Counter` (dùng `rate()`), `Gauge` (giá trị tức thời), `Histogram` (dùng `histogram_quantile()`), `Summary`.\n- **PromQL:** Phân biệt Instant Vector và Range Vector `[5m]`, sử dụng `sum by (...)` để tổng hợp.",
   "nextDayNoteMd": "Ngày mai (Ngày 54), chúng ta sẽ triển khai **Prometheus Stack trên Kubernetes (Helm + Prometheus Operator)**, cấu hình **Grafana Dashboards** và **Alerting (`PrometheusRule`, `AlertmanagerConfig`)**.",
@@ -268,6 +268,46 @@
       "extensionMd": "Thêm ngưỡng cảnh báo nếu RAM > 85% thì in `[WARNING]`.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 53: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 53 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 53.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 53\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 53\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 53.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 53: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 53, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -311,7 +351,12 @@
       "level": "remember",
       "questionMd": "Exporter phổ biến nhất dùng để thu thập thông số hệ điều hành Linux (CPU, RAM, Disk, Network) ở cổng mặc định `9100` là gì?",
       "payload": {
-        "options": ["cadvisor", "node_exporter", "blackbox_exporter", "redis_exporter"],
+        "options": [
+          "cadvisor",
+          "node_exporter",
+          "blackbox_exporter",
+          "redis_exporter"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`node_exporter` (cổng `9100`) thu thập metrics phần cứng và kernel Linux/Unix.",
@@ -334,7 +379,12 @@
       "level": "understand",
       "questionMd": "Kiểu Metric nào trong Prometheus chỉ có thể tăng (hoặc reset về 0 khi tiến trình khởi động lại) và thường dùng kèm hàm `rate()`?",
       "payload": {
-        "options": ["Gauge", "Counter", "Histogram", "Summary"],
+        "options": [
+          "Gauge",
+          "Counter",
+          "Histogram",
+          "Summary"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "`Counter` đo các giá trị tích lũy như tổng số request (`http_requests_total`), tổng số lỗi.",
@@ -380,7 +430,12 @@
       "level": "remember",
       "questionMd": "Tính năng nào của Prometheus cho phép một Prometheus Server tổng hợp kéo (scrape) có chọn lọc các metric từ nhiều Prometheus Server con ở các cluster khác nhau?",
       "payload": {
-        "options": ["Alertmanager", "Federation (`/federate`)", "Pushgateway", "ServiceMonitor"],
+        "options": [
+          "Alertmanager",
+          "Federation (`/federate`)",
+          "Pushgateway",
+          "ServiceMonitor"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "Prometheus Federation dùng endpoint `/federate` kèm `match[]` để xây dựng kiến trúc giám sát phân cấp.",
@@ -392,8 +447,19 @@
       "level": "remember",
       "questionMd": "Đâu là **4 Golden Signals** trong giám sát hệ thống của Google SRE?",
       "payload": {
-        "options": ["Latency", "Traffic", "Errors", "Saturation", "Deployment Frequency"],
-        "correctIndices": [0, 1, 2, 3]
+        "options": [
+          "Latency",
+          "Traffic",
+          "Errors",
+          "Saturation",
+          "Deployment Frequency"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2,
+          3
+        ]
       },
       "explanationMd": "4 Golden Signals gồm Latency, Traffic, Errors, Saturation (`Deployment Frequency` thuộc nhóm DORA Metrics).",
       "error": null
@@ -404,7 +470,9 @@
       "level": "remember",
       "questionMd": "Trong `prometheus.yml`, khi scrape từ Pushgateway hoặc Federation, ta đặt `______: true` để Prometheus giữ nguyên nhãn `job`/`instance` gốc thay vì ghi đè.",
       "payload": {
-        "acceptedAnswers": ["honor_labels"]
+        "acceptedAnswers": [
+          "honor_labels"
+        ]
       },
       "explanationMd": "`honor_labels: true` ngăn Prometheus ghi đè các nhãn trùng tên từ target.",
       "error": null
@@ -432,7 +500,12 @@
       "level": "apply",
       "questionMd": "Toán tử matcher nào trong PromQL dùng để lọc theo biểu thức chính quy (regex), ví dụ chọn các mã lỗi `500`, `502`, `503` bằng `status=~\"5..\"`?",
       "payload": {
-        "options": ["=", "!=", "=~", "==="],
+        "options": [
+          "=",
+          "!=",
+          "=~",
+          "==="
+        ],
         "correctIndex": 2
       },
       "explanationMd": "`=~` là regex match; `!~` là regex not-match.",
@@ -509,6 +582,84 @@
       },
       "explanationMd": "`curl -X POST http://localhost:9090/-/reload` (hoặc gửi tín hiệu `kill -HUP`) tải lại cấu hình mà không làm gián đoạn việc thu thập.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 53] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 53] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 53] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 53] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 53] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

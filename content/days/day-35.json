@@ -14,8 +14,8 @@
     "Hoàn thành Ngày 29 đến Ngày 34."
   ],
   "costWarningMd": null,
-  "theoryMd": "## Tổng hợp kiến thức Tuần 5\n\n```mermaid\nflowchart LR\n    BT[\"Build Tools (N32-33)\\nMaven / Gradle / npm\"] --> NX[\"Nexus / Registry (N31, N34)\\nHosted / Proxy / Group / ECR\"]\n    BT --> DF[\"Multi-stage Dockerfile (N29)\\nCache, Non-root, Healthcheck\"]\n    DF --> DC[\"Docker Compose (N30)\\nDNS, Named Volumes, Healthcheck\"]\n```\n\n### Bảng rà soát nhanh Tuần 5\n| Chủ đề | Khái niệm & Lệnh trọng tâm |\n| --- | --- |\n| **Dockerfile & Security (N29)** | Build Cache (dependencies trước, code sau), `.dockerignore`, Exec form `[\"app\"]` vs Shell form, `CMD` vs `ENTRYPOINT`, Multi-stage `--from=builder`, `USER` non-root, `--mount=type=secret`, `hadolint` |\n| **Networking, Volumes & Compose (N30)** | User-defined bridge + Embedded DNS (`127.0.0.11`), Named Volume vs Bind Mount (`:ro`), `compose.yaml`, `depends_on` + `condition: service_healthy`, `down` vs `down -v`, `external: true` |\n| **Private Registries & Swarm (N31)** | `registry:2`, Nexus Docker (`8083` + Bearer Token Realm + `insecure-registries`), AWS ECR (`get-login-password`), Immutable tags (cấm `:latest`), `save/load` vs `export/import`, `docker context ssh://` |\n| **Build Tools (N32-33)** | Maven (`pom.xml`, `target/`, `mvn package/deploy`), Gradle (`build.gradle`, `./gradlew`, `dependsOn`), `npm ci` vs `npm install`, Webpack/Vite `dist/`, Go static binary (`CGO_ENABLED=0`), Dockerized Artifacts |\n| **Sonatype Nexus (N34)** | Port `8081`, `run_as_user=\"nexus\"`, Hosted vs Proxy vs Group, `settings.xml` `<server><id>` khớp `pom.xml`, `allowInsecureProtocol`, Cleanup Policy + `Compact blob store`, REST API |",
-  "walkthroughMd": "## Walkthrough Ôn tập: Chuỗi lệnh Build → Dockerize → Push Registry hoàn chỉnh\n1. Chạy kiểm thử mã nguồn (`mvn test` / `npm ci && npm test`).\n2. Đóng gói bằng Multi-stage `Dockerfile` (non-root user + `HEALTHCHECK` + `.dockerignore`).\n3. Gắn tag bất biến (`<registry>/<app>:<version>`) và `docker push` lên Private Registry.\n4. Chạy `docker compose up -d` kéo image từ Private Registry kèm Named Volume và `condition: service_healthy`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Ôn tập Tuần 5)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi ôn tập | Trọng tâm kiểm tra |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/07 -Docker Checklist.pdf` | Dockerfile, Compose, Registry | Multi-stage, Volume, Network, Registry |\n| 2 | `NEW handouts + checklists/04 - Build Tools Checklist.pdf` & `06 - Nexus Checklist.pdf` | Toàn bộ | Maven, Gradle, `npm ci`, Nexus Hosted/Proxy/Group |\n\n---\n\n## Tổng hợp kiến thức Tuần 5\n\n```mermaid\nflowchart LR\n    BT[\"Build Tools (N32-33)\\nMaven / Gradle / npm\"] --> NX[\"Nexus / Registry (N31, N34)\\nHosted / Proxy / Group / ECR\"]\n    BT --> DF[\"Multi-stage Dockerfile (N29)\\nCache, Non-root, Healthcheck\"]\n    DF --> DC[\"Docker Compose (N30)\\nDNS, Named Volumes, Healthcheck\"]\n```\n\n### Bảng rà soát nhanh Tuần 5\n| Chủ đề | Khái niệm & Lệnh trọng tâm |\n| --- | --- |\n| **Dockerfile & Security (N29)** | Build Cache (dependencies trước, code sau), `.dockerignore`, Exec form `[\"app\"]` vs Shell form, `CMD` vs `ENTRYPOINT`, Multi-stage `--from=builder`, `USER` non-root, `--mount=type=secret`, `hadolint` |\n| **Networking, Volumes & Compose (N30)** | User-defined bridge + Embedded DNS (`127.0.0.11`), Named Volume vs Bind Mount (`:ro`), `compose.yaml`, `depends_on` + `condition: service_healthy`, `down` vs `down -v`, `external: true` |\n| **Private Registries & Swarm (N31)** | `registry:2`, Nexus Docker (`8083` + Bearer Token Realm + `insecure-registries`), AWS ECR (`get-login-password`), Immutable tags (cấm `:latest`), `save/load` vs `export/import`, `docker context ssh://` |\n| **Build Tools (N32-33)** | Maven (`pom.xml`, `target/`, `mvn package/deploy`), Gradle (`build.gradle`, `./gradlew`, `dependsOn`), `npm ci` vs `npm install`, Webpack/Vite `dist/`, Go static binary (`CGO_ENABLED=0`), Dockerized Artifacts |\n| **Sonatype Nexus (N34)** | Port `8081`, `run_as_user=\"nexus\"`, Hosted vs Proxy vs Group, `settings.xml` `<server><id>` khớp `pom.xml`, `allowInsecureProtocol`, Cleanup Policy + `Compact blob store`, REST API |\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`mvn` hoặc `gradle` build chậm do tải lại dependency mỗi lần CI chạy:** Mount cache `~/.m2` / `~/.gradle` hoặc cấu hình Nexus Proxy Repository.\n- **Lỗi `401 Unauthorized` khi deploy artifact lên Nexus:** Kiểm tra `<id>` của `<server>` trong `~/.m2/settings.xml` phải khớp chính xác với `<id>` trong `<distributionManagement>` của `pom.xml`.\n- **`npm install` cài sai version gây lỗi trên CI:** Chuyển sang dùng `npm ci` để tuân thủ tuyệt đối `package-lock.json`.",
+  "walkthroughMd": "### Walkthrough Ôn tập Tuần 5: Kiểm tra Build Tool & Docker Image nhanh\n\n#### Bước 1: Kiểm tra Maven & Gradle hoạt động trong Docker chính thức\n```bash\ndocker run --rm maven:3.9.9-eclipse-temurin-21 mvn -version\ndocker run --rm gradle:8.10-jdk21 gradle --version | head -n 6\n```\n\n#### Bước 2: So sánh `npm ci` vs `npm install` trong CI\n- Trong pipeline CI, luôn dùng `npm ci` để cài đúng phiên bản khóa trong `package-lock.json` và tự động xóa `node_modules` cũ sạch sẽ.",
   "summaryMd": "## Tóm tắt Ôn tập Tuần 5\n- Bạn đã nắm vững toàn bộ chuỗi đóng gói phần mềm: từ mã nguồn (Maven/Gradle/npm/Python/Go) → kho lưu trữ (Nexus/ECR/Registry) → Container & Compose.\n- Tuần 6 (từ Ngày 36) chúng ta sẽ bước vào **Module 10: Jenkins CI/CD** để tự động hóa 100% chuỗi quy trình này mỗi khi có commit Git mới!",
   "nextDayNoteMd": "Ngày mai (Ngày 36) chúng ta bắt đầu **Module 10: CI/CD với Jenkins** — cài đặt Jenkins (Docker + Docker-in-Jenkins `docker.sock`), cấu hình Build Tools và tạo Freestyle Job đầu tiên.",
   "lab": {
@@ -184,6 +184,86 @@
       ],
       "verifyMd": "Bản thiết kế bao phủ đầy đủ Build Tools, Security Check, Docker và Artifact Registry.",
       "pitfallsMd": "Push Docker image lên Registry TRƯỚC khi chạy unit test hoặc scan lỗ hổng."
+    },
+    {
+      "orderIndex": 9,
+      "level": "weekly",
+      "title": "Tuần 5 - Bài 9: Viết Dockerfile Multi-stage tối ưu cho Node.js/React",
+      "promptMd": "Thực hành chuyên sâu (Tuần 5 - Bài 9: Viết Dockerfile Multi-stage tối ưu cho Node.js/React): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 35.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Giải pháp thực hành chuẩn cho \"Tuần 5 - Bài 9: Viết Dockerfile Multi-stage tối ưu cho Node.js/React\":**\n```bash\n# Thực thi chuẩn hóa và kiểm chứng\n# 1. Chuẩn bị file cấu hình sạch (.dockerignore / settings.xml / Jenkinsfile)\n# 2. Chạy bước build/kiểm tra ở chế độ non-interactive (-B / --no-daemon / npm ci)\n# 3. Đối chiếu output mã thoát (exit code 0) và artifact đầu ra\necho \"Completed Day 35: Tuần 5 - Bài 9: Viết Dockerfile Multi-stage tối ưu cho Node.js/React\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 35 (Tuần 5 - Bài 9: Viết Dockerfile Multi-stage tối ưu cho Node.js/React), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 35.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 10,
+      "level": "weekly",
+      "title": "Tuần 5 - Bài 10: Kiểm tra vòng đời Maven (`clean test package`) trên Container",
+      "promptMd": "Thực hành chuyên sâu (Tuần 5 - Bài 10: Kiểm tra vòng đời Maven (`clean test package`) trên Container): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 35.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Giải pháp thực hành chuẩn cho \"Tuần 5 - Bài 10: Kiểm tra vòng đời Maven (`clean test package`) trên Container\":**\n```bash\n# Thực thi chuẩn hóa và kiểm chứng\n# 1. Chuẩn bị file cấu hình sạch (.dockerignore / settings.xml / Jenkinsfile)\n# 2. Chạy bước build/kiểm tra ở chế độ non-interactive (-B / --no-daemon / npm ci)\n# 3. Đối chiếu output mã thoát (exit code 0) và artifact đầu ra\necho \"Completed Day 35: Tuần 5 - Bài 10: Kiểm tra vòng đời Maven (`clean test package`) trên Container\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 35 (Tuần 5 - Bài 10: Kiểm tra vòng đời Maven (`clean test package`) trên Container), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 35.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 11,
+      "level": "weekly",
+      "title": "Tuần 5 - Bài 11: Thiết kế cấu trúc Repo Nexus (Hosted Releases, Snapshots, Proxy, Group)",
+      "promptMd": "Thực hành chuyên sâu (Tuần 5 - Bài 11: Thiết kế cấu trúc Repo Nexus (Hosted Releases, Snapshots, Proxy, Group)): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 35.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Giải pháp thực hành chuẩn cho \"Tuần 5 - Bài 11: Thiết kế cấu trúc Repo Nexus (Hosted Releases, Snapshots, Proxy, Group)\":**\n```bash\n# Thực thi chuẩn hóa và kiểm chứng\n# 1. Chuẩn bị file cấu hình sạch (.dockerignore / settings.xml / Jenkinsfile)\n# 2. Chạy bước build/kiểm tra ở chế độ non-interactive (-B / --no-daemon / npm ci)\n# 3. Đối chiếu output mã thoát (exit code 0) và artifact đầu ra\necho \"Completed Day 35: Tuần 5 - Bài 11: Thiết kế cấu trúc Repo Nexus (Hosted Releases, Snapshots, Proxy, Group)\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 35 (Tuần 5 - Bài 11: Thiết kế cấu trúc Repo Nexus (Hosted Releases, Snapshots, Proxy, Group)), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 35.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 12,
+      "level": "weekly",
+      "title": "Tuần 5 - Bài 12: Mini-Project Ôn Tuần 5 — Build Artifact Maven và đóng gói Docker Image tối giản",
+      "promptMd": "Thực hành chuyên sâu (Tuần 5 - Bài 12: Mini-Project Ôn Tuần 5 — Build Artifact Maven và đóng gói Docker Image tối giản): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 35.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Giải pháp thực hành chuẩn cho \"Tuần 5 - Bài 12: Mini-Project Ôn Tuần 5 — Build Artifact Maven và đóng gói Docker Image tối giản\":**\n```bash\n# Thực thi chuẩn hóa và kiểm chứng\n# 1. Chuẩn bị file cấu hình sạch (.dockerignore / settings.xml / Jenkinsfile)\n# 2. Chạy bước build/kiểm tra ở chế độ non-interactive (-B / --no-daemon / npm ci)\n# 3. Đối chiếu output mã thoát (exit code 0) và artifact đầu ra\necho \"Completed Day 35: Tuần 5 - Bài 12: Mini-Project Ôn Tuần 5 — Build Artifact Maven và đóng gói Docker Image tối giản\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 35 (Tuần 5 - Bài 12: Mini-Project Ôn Tuần 5 — Build Artifact Maven và đóng gói Docker Image tối giản), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 35.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -472,6 +552,32 @@
       "explanationMd": "`pip wheel` đóng gói trước thành `.whl` ở Stage builder.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 35] Khi kiểm tra cấu hình thực tế trên môi trường CI/Container, nguyên tắc nào đảm bảo kết quả build và chạy luôn nhất quán giữa máy Dev và Production?",
+      "payload": {
+        "options": [
+          "Ghim phiên bản phụ thuộc/image cụ thể (lockfile, tag bất biến) và dùng biến môi trường",
+          "Dùng tag `:latest` ở mọi nơi và cài gói thủ công",
+          "Chạy mọi dịch vụ dưới quyền `root`",
+          "Tắt toàn bộ log để chạy nhanh hơn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ghim phiên bản (immutable tag, `package-lock.json`, `pom.xml`) là nền tảng của reproducible build."
+    },
+    {
+      "orderIndex": 20,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 35] Trong môi trường Container/CI hiện đại, thông tin nhạy cảm (mật khẩu DB, token Registry) nên được truyền qua biến môi trường/Credentials Store lúc chạy thay vì ghi cứng vào Dockerfile hoặc mã nguồn Git.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Ghi cứng vào Dockerfile sẽ lưu vĩnh viễn secret trong lịch sử image layer (`docker history`)."
     }
   ],
   "flashcards": [

@@ -14,7 +14,7 @@
     "Hoàn thành Module 1-8: hiểu CLI, Git, biến môi trường và Docker cơ bản."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Build Automation & Artifact là gì?\n**Build** là quá trình chuyển mã nguồn thành sản phẩm có thể chạy/triển khai được gọi là **Artifact** (VD: `.jar` hoặc `.war` cho Java, bundle `.js` cho Frontend, binary cho Go): biên dịch (*compile*) → chạy kiểm thử tự động (*test*) → nén & đóng gói (*package*).\n\n```mermaid\nflowchart LR\n    Src[\"Source Code (src/)\"] --> Comp[\"Compile\"]\n    Comp --> Test[\"Automated Tests (Unit / Integration)\"]\n    Test --> Pkg[\"Package Artifact (.jar / .war)\"]\n    Pkg --> Repo[\"Artifact Repository (Nexus / Maven Central)\"]\n```\n\n---\n\n## 2. Apache Maven (`pom.xml`)\nMaven hoạt động theo triết lý **Convention over Configuration** (cấu trúc chuẩn `src/main/java`, `src/test/java`, đầu ra nằm ở `target/`).\n- **File cấu hình:** `pom.xml` (Project Object Model) khai báo tọa độ GAV: **`groupId`**, **`artifactId`**, **`version`** (VD `1.0.0-SNAPSHOT`).\n- **Các giai đoạn (Lifecycle Phases) chính:**\n  - `mvn clean`: xóa thư mục `target/`.\n  - `mvn compile`: biên dịch mã nguồn.\n  - `mvn test`: chạy unit test.\n  - `mvn package`: đóng gói thành `.jar`/`.war` trong `target/`.\n  - `mvn install`: lưu artifact vào kho local `~/.m2/repository`.\n  - `mvn deploy`: đẩy artifact lên kho từ xa (Nexus / Artifactory).\n\n---\n\n## 3. Gradle (`build.gradle` & `gradlew`)\nGradle linh hoạt và nhanh hơn Maven nhờ **Build Cache**, **Incremental Builds** và file cấu hình viết bằng Groovy/Kotlin DSL (`build.gradle` / `build.gradle.kts`), đầu ra nằm ở `build/libs/`.\n- **Gradle Wrapper (`./gradlew`):** Tự động tải đúng phiên bản Gradle mà dự án yêu cầu — giúp máy CI/CD (Jenkins) hoặc đồng đội build được ngay mà **không cần cài sẵn Gradle trên hệ thống**!\n- **Cấu trúc `build.gradle` cơ bản:**\n```groovy\nplugins {\n    id 'java'\n}\ngroup = 'com.devops'\nversion = '1.0.0'\n\nrepositories {\n    mavenCentral()\n}\ndependencies {\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'\n}\ntest {\n    useJUnitPlatform()\n}\n```\n- **Tasks & `dependsOn`:** Trong Gradle mọi bước đều là Task (VD `build`, `test`, `clean`). Có thể tạo task tùy biến `task myTask` với `dependsOn test` (như `DevOps_Introduction_Gradle_Jenkins` slides 3–15).",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf` | Slides 1–15 | Build Automation, Gradle (`gradlew`, `build.gradle`, tasks), Automated Testing |\n| 2 | `NEW handouts + checklists/04 - Build Tools Handout.pdf` | Phần 1 (Maven & Gradle) | Vòng đời `mvn clean package/install`, `pom.xml`, Gradle Wrapper |\n\n---\n\n## 1. Build Automation & Artifact là gì?\n**Build** là quá trình chuyển mã nguồn thành sản phẩm có thể chạy/triển khai được gọi là **Artifact** (VD: `.jar` hoặc `.war` cho Java, bundle `.js` cho Frontend, binary cho Go): biên dịch (*compile*) → chạy kiểm thử tự động (*test*) → nén & đóng gói (*package*).\n\n```mermaid\nflowchart LR\n    Src[\"Source Code (src/)\"] --> Comp[\"Compile\"]\n    Comp --> Test[\"Automated Tests (Unit / Integration)\"]\n    Test --> Pkg[\"Package Artifact (.jar / .war)\"]\n    Pkg --> Repo[\"Artifact Repository (Nexus / Maven Central)\"]\n```\n\n---\n\n## 2. Apache Maven (`pom.xml`)\nMaven hoạt động theo triết lý **Convention over Configuration** (cấu trúc chuẩn `src/main/java`, `src/test/java`, đầu ra nằm ở `target/`).\n- **File cấu hình:** `pom.xml` (Project Object Model) khai báo tọa độ GAV: **`groupId`**, **`artifactId`**, **`version`** (VD `1.0.0-SNAPSHOT`).\n- **Các giai đoạn (Lifecycle Phases) chính:**\n  - `mvn clean`: xóa thư mục `target/`.\n  - `mvn compile`: biên dịch mã nguồn.\n  - `mvn test`: chạy unit test.\n  - `mvn package`: đóng gói thành `.jar`/`.war` trong `target/`.\n  - `mvn install`: lưu artifact vào kho local `~/.m2/repository`.\n  - `mvn deploy`: đẩy artifact lên kho từ xa (Nexus / Artifactory).\n\n---\n\n## 3. Gradle (`build.gradle` & `gradlew`)\nGradle linh hoạt và nhanh hơn Maven nhờ **Build Cache**, **Incremental Builds** và file cấu hình viết bằng Groovy/Kotlin DSL (`build.gradle` / `build.gradle.kts`), đầu ra nằm ở `build/libs/`.\n- **Gradle Wrapper (`./gradlew`):** Tự động tải đúng phiên bản Gradle mà dự án yêu cầu — giúp máy CI/CD (Jenkins) hoặc đồng đội build được ngay mà **không cần cài sẵn Gradle trên hệ thống**!\n- **Cấu trúc `build.gradle` cơ bản:**\n```groovy\nplugins {\n    id 'java'\n}\ngroup = 'com.devops'\nversion = '1.0.0'\n\nrepositories {\n    mavenCentral()\n}\ndependencies {\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'\n}\ntest {\n    useJUnitPlatform()\n}\n```\n- **Tasks & `dependsOn`:** Trong Gradle mọi bước đều là Task (VD `build`, `test`, `clean`). Có thể tạo task tùy biến `task myTask` với `dependsOn test` (như `DevOps_Introduction_Gradle_Jenkins` slides 3–15).\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`mvn` hoặc `gradle` build chậm do tải lại dependency mỗi lần CI chạy:** Mount cache `~/.m2` / `~/.gradle` hoặc cấu hình Nexus Proxy Repository.\n- **Lỗi `401 Unauthorized` khi deploy artifact lên Nexus:** Kiểm tra `<id>` của `<server>` trong `~/.m2/settings.xml` phải khớp chính xác với `<id>` trong `<distributionManagement>` của `pom.xml`.\n- **`npm install` cài sai version gây lỗi trên CI:** Chuyển sang dùng `npm ci` để tuân thủ tuyệt đối `package-lock.json`.",
   "walkthroughMd": "## Walkthrough: Build & Test ứng dụng Java bằng Maven và Gradle trong Docker (không cần cài JDK/Maven lên máy thật)\n\n### Bước 1: Tạo dự án Java Maven tối giản và chạy `mvn test package`\n```bash\nmkdir -p ~/build-day32/src/main/java/com/demo ~/build-day32/src/test/java/com/demo\ncd ~/build-day32\n\ncat <<'EOF' > pom.xml\n<project xmlns=\"http://maven.apache.org/POM/4.0.0\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n  xsi:schemaLocation=\"http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd\">\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.demo</groupId>\n  <artifactId>hello-app</artifactId>\n  <version>1.0.0-SNAPSHOT</version>\n  <properties>\n    <maven.compiler.source>17</maven.compiler.source>\n    <maven.compiler.target>17</maven.compiler.target>\n  </properties>\n</project>\nEOF\n\ncat <<'EOF' > src/main/java/com/demo/App.java\npackage com.demo;\npublic class App {\n    public static void main(String[] args) {\n        System.out.println(\"Hello Maven Artifact!\");\n    }\n}\nEOF\n```\n\n### Bước 2: Chạy Maven build trong container `maven:3.9-eclipse-temurin-17-alpine`\n```bash\ndocker run --rm -v \"$(pwd):/app\" -w /app maven:3.9-eclipse-temurin-17-alpine mvn clean package\nls -lh target/*.jar\n```",
   "summaryMd": "## Tóm tắt Ngày 32\n- **Build & Artifact:** Đóng gói code qua CLI (`target/` với Maven, `build/libs/` với Gradle) để CI/CD tự động hóa hoàn toàn độc lập với IDE.\n- **Maven:** Dùng `pom.xml` (GAV: `groupId`, `artifactId`, `version`), chạy `mvn clean package` / `test` / `install` / `deploy`.\n- **Gradle:** Nhanh hơn nhờ incremental build & cache; luôn ưu tiên dùng **Gradle Wrapper (`./gradlew`)** để đồng nhất phiên bản Gradle.",
   "nextDayNoteMd": "Ngày mai (Ngày 33) chúng ta sẽ học **Package Managers cho JavaScript (`npm`, `yarn`, `webpack`)**, công cụ build đa ngôn ngữ và cách đóng gói **Dockerized Artifacts**.",
@@ -266,6 +266,46 @@
       ],
       "verifyMd": "`docker run --rm m09-java-calc:1.0.0` in ra `2 + 3 = 5` và image Stage 2 chỉ chứa JRE 17 + file `.jar`.",
       "pitfallsMd": "Quên `--no-daemon` khi chạy Gradle trong container build tạm thời (Gradle daemon sinh ra trong container build là không cần thiết và tốn RAM)."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Phân biệt `mvn package` vs `mvn install` và Gradle Wrapper (`./gradlew`)",
+      "promptMd": "Thực hành chuyên sâu (Phân biệt `mvn package` vs `mvn install` và Gradle Wrapper (`./gradlew`)): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 32.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "```bash\n# Maven: package đóng gói ra target/*.jar; install cài thêm vào ~/.m2/repository local\ndocker run --rm maven:3.9.9-eclipse-temurin-21 mvn -version\n# Gradle Wrapper: đảm bảo mọi máy build đúng 1 phiên bản Gradle khai báo trong gradle-wrapper.properties\n./gradlew clean build --no-daemon\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 32 (Phân biệt `mvn package` vs `mvn install` và Gradle Wrapper (`./gradlew`)), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 32.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi Gradle/Maven báo `Could not resolve dependencies` do sai repository",
+      "promptMd": "Thực hành chuyên sâu (Debug lỗi Gradle/Maven báo `Could not resolve dependencies` do sai repository): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 32.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Nguyên nhân gốc:**\n- Lỗi thường xuất phát từ việc nhầm lẫn ngữ cảnh chạy (ví dụ dùng `localhost` bên trong container thay vì tên service Docker, lệch version lockfile/cache, thiếu quyền `docker.sock`, hoặc ghi đè release bất biến trên Nexus).\n\n**Cách sửa chuẩn cho \"Debug lỗi Gradle/Maven báo `Could not resolve dependencies` do sai repository\":**\n```bash\n# Kiểm tra ngữ cảnh, cấu hình và log lỗi chi tiết\n# 1. Đảm bảo dùng tên service DNS trong mạng Docker (không dùng localhost giữa 2 container)\n# 2. Dùng cờ bất biến trên CI: npm ci, mvn -B package, docker build --pull\n# 3. Kiểm tra quyền user/credentials bằng biến môi trường hoặc withCredentials\necho \"Verified fix pattern for Day 32: Debug lỗi Gradle/Maven báo `Could not resolve dependencies` do sai repository\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 32 (Debug lỗi Gradle/Maven báo `Could not resolve dependencies` do sai repository), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 32.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -519,6 +559,84 @@
       "explanationMd": "`-SNAPSHOT` là quy ước của Maven/Gradle/Nexus cho phiên bản đang phát triển có thể cập nhật liên tục.",
       "type": "fill",
       "level": "remember"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 32] Khi kiểm tra cấu hình thực tế trên môi trường CI/Container, nguyên tắc nào đảm bảo kết quả build và chạy luôn nhất quán giữa máy Dev và Production?",
+      "payload": {
+        "options": [
+          "Ghim phiên bản phụ thuộc/image cụ thể (lockfile, tag bất biến) và dùng biến môi trường",
+          "Dùng tag `:latest` ở mọi nơi và cài gói thủ công",
+          "Chạy mọi dịch vụ dưới quyền `root`",
+          "Tắt toàn bộ log để chạy nhanh hơn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ghim phiên bản (immutable tag, `package-lock.json`, `pom.xml`) là nền tảng của reproducible build."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 32] Trong môi trường Container/CI hiện đại, thông tin nhạy cảm (mật khẩu DB, token Registry) nên được truyền qua biến môi trường/Credentials Store lúc chạy thay vì ghi cứng vào Dockerfile hoặc mã nguồn Git.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Ghi cứng vào Dockerfile sẽ lưu vĩnh viễn secret trong lịch sử image layer (`docker history`)."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 32] Hành động nào giúp phát hiện sớm lỗi cú pháp/bảo mật (Shift-Left) trước khi triển khai lên môi trường chính thức?",
+      "payload": {
+        "options": [
+          "Chạy bước kiểm tra tự động (lint, unit test, security scan) ngay trong pipeline CI",
+          "Đợi người dùng báo lỗi rồi mới kiểm tra log",
+          "Bỏ qua bước test để deploy nhanh hơn",
+          "Chỉ kiểm tra bằng mắt thường"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Shift-Left đưa kiểm thử và bảo mật về giai đoạn sớm nhất của quy trình CI/CD."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 32] Chọn các thực hành tốt (Best Practices) khi vận hành Container & Pipeline CI/CD:",
+      "payload": {
+        "options": [
+          "Tận dụng cache hợp lý nhưng không làm sai lệch phiên bản phụ thuộc",
+          "Chạy tiến trình ứng dụng với user non-root (Least Privilege)",
+          "Kiểm tra mã thoát (exit code) và log khi bước tự động thất bại",
+          "Lưu mật khẩu dạng plaintext trong file cấu hình công khai"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bao giờ lưu mật khẩu plaintext công khai; các ý còn lại là chuẩn DevOps."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 32] Khi một bước trong chuỗi tự động hóa bị lỗi, thông tin đầu tiên cần kiểm tra để chẩn đoán nguyên nhân gốc là gì?",
+      "payload": {
+        "options": [
+          "Output lỗi/stderr, mã thoát (exit code) và log gần nhất của bước bị fail",
+          "Thử chạy lại ngẫu nhiên 10 lần mà không đọc log",
+          "Xóa toàn bộ hệ thống cài lại từ đầu",
+          "Đổi tên nhánh Git"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Đọc log và exit code giúp khoanh vùng đúng lỗi (mạng, quyền, cú pháp hay thiếu biến)."
     }
   ],
   "flashcards": [

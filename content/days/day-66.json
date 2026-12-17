@@ -16,7 +16,7 @@
     "Docker (M08), Build Tools (M09), Jenkins Shared Library (M10)"
   ],
   "costWarningMd": "> [!NOTE]\n> Ngày 66 thực hành build Docker multi-stage, Trivy scan và viết Jenkins Shared Library hoàn toàn miễn phí trên local hoặc Jenkins EC2 (AWS ECR miễn phí 500MB/tháng).",
-  "theoryMd": "## Mục tiêu Ngày 66 (Capstone 3/6): CI Pipeline & Immutable Artifacts\n\n```mermaid\nflowchart LR\n  PR[\"PR / Feature Branch\"] --> Test[\"Lint & Unit Test\"]\n  Main[\"Merge to main\"] --> Test\n  Test --> Ver[\"Dynamic Version + [ci skip]\"]\n  Ver --> Build[\"Multi-stage Docker Build (non-root)\"]\n  Build --> Trivy[\"Trivy Scan (CRITICAL)\"]\n  Trivy --> ECR[\"Push to AWS ECR (IMMUTABLE)\"]\n  ECR --> TriggerCD[\"Trigger Helmfile CD (Ngày 67)\"]\n```\n\n### Checklist nghiệm thu Ngày 66 (3/6)\n- [ ] `Dockerfile` của `shop-api` và `shop-web` đều là multi-stage, chạy user non-root (`USER appuser` / `nginx-unprivileged`), có `.dockerignore`.\n- [ ] Shared Library có ít nhất 2 hàm trong `vars/`: `buildAndPushEcr.groovy` và `bumpVersionAndCommit.groovy`.\n- [ ] `Jenkinsfile` dùng Multibranch (`when { branch 'main' }`), có `disableConcurrentBuilds()`, `Trivy` scan và `cleanWs()`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Capstone 3/6 — Docker & Jenkins CI/CD)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi áp dụng | Trọng tâm Capstone |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/07 - Docker Handout.pdf` & `08 - Jenkins Handout.pdf` | Multi-stage, Trivy, Shared Library | Hoàn thiện pipeline CI/CD tự động đóng gói & quét bảo mật |\n\n---\n\n## Mục tiêu Ngày 66 (Capstone 3/6): CI Pipeline & Immutable Artifacts\n\n```mermaid\nflowchart LR\n  PR[\"PR / Feature Branch\"] --> Test[\"Lint & Unit Test\"]\n  Main[\"Merge to main\"] --> Test\n  Test --> Ver[\"Dynamic Version + [ci skip]\"]\n  Ver --> Build[\"Multi-stage Docker Build (non-root)\"]\n  Build --> Trivy[\"Trivy Scan (CRITICAL)\"]\n  Trivy --> ECR[\"Push to AWS ECR (IMMUTABLE)\"]\n  ECR --> TriggerCD[\"Trigger Helmfile CD (Ngày 67)\"]\n```\n\n### Checklist nghiệm thu Ngày 66 (3/6)\n- [ ] `Dockerfile` của `shop-api` và `shop-web` đều là multi-stage, chạy user non-root (`USER appuser` / `nginx-unprivileged`), có `.dockerignore`.\n- [ ] Shared Library có ít nhất 2 hàm trong `vars/`: `buildAndPushEcr.groovy` và `bumpVersionAndCommit.groovy`.\n- [ ] `Jenkinsfile` dùng Multibranch (`when { branch 'main' }`), có `disableConcurrentBuilds()`, `Trivy` scan và `cleanWs()`.\n\n---\n\n## Lỗi thường gặp & Nguyên tắc vận hành Capstone\n- **Quên dọn tài nguyên Cloud sau khi test:** Luôn xóa K8s LoadBalancer/Helm release trước khi `terraform destroy`; ưu tiên `kind` + `LocalStack` cho môi trường học tập để chi phí bằng 0 USD.\n- **Pipeline chỉ chạy được ở happy-path:** Luôn kiểm thử kịch bản lỗi (rollback `helm --atomic`, `preStop` zero-downtime, `promtool test rules`).",
   "walkthroughMd": "## Kiến trúc mẫu từng bước: Shared Library & Multibranch Pipeline\n\n### Bước 1: `vars/buildAndPushEcr.groovy`\n```groovy\ndef call(Map cfg = [:]) {\n  def region  = cfg.region ?: 'ap-southeast-1'\n  def fullImg = \"${cfg.ecrRepo}:${cfg.tag}\"\n  withEnv([\"AWS_REGION=${region}\", \"ECR_REG=${cfg.ecrRepo.split('/')[0]}\", \"FULL_IMG=${fullImg}\"]) {\n    sh '''\n      aws ecr get-login-password --region \"$AWS_REGION\" | docker login --username AWS --password-stdin \"$ECR_REG\"\n      docker build -t \"$FULL_IMG\" .\n      docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.55.2 image --exit-code 1 --severity CRITICAL --ignore-unfixed \"$FULL_IMG\"\n      docker push \"$FULL_IMG\"\n    '''\n  }\n}\n```\n\n### Bước 2: `Jenkinsfile` gọi Shared Library\n```groovy\n@Library('capstone-shared-lib') _\npipeline {\n  agent any\n  options { disableConcurrentBuilds(); timeout(time: 20, unit: 'MINUTES') }\n  environment {\n    ECR_REPO = '123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/capstone/shop-api'\n  }\n  stages {\n    stage('Test') { steps { sh 'npm ci && npm test' } }\n    stage('Build, Scan & Push ECR') {\n      when { branch 'main' }\n      steps {\n        script {\n          def sha = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()\n          env.APP_TAG = \"1.0.${BUILD_NUMBER}-${sha}\"\n        }\n        buildAndPushEcr(ecrRepo: env.ECR_REPO, tag: env.APP_TAG)\n      }\n    }\n  }\n  post { always { cleanWs() } }\n}\n```",
   "summaryMd": "- Đã hoàn thành **Docker Multi-stage** non-root cho các microservices Capstone.\n- Đã đóng gói **Jenkins Shared Library** tích hợp `aws ecr get-login-password`, `Trivy` Security Scan và Dynamic Versioning (`[ci skip]`).",
   "nextDayNoteMd": "Ngày mai (Ngày 67 — Capstone 4/6), chúng ta triển khai toàn bộ microservices và database lên **Kubernetes (EKS)** bằng **Helm/Helmfile** (Ingress, PV/PVC, Probes, RBAC, NetworkPolicy).",
@@ -262,6 +262,46 @@
       "extensionMd": "Quét thử image vừa build bằng `aquasec/trivy`.",
       "isSupplement": true,
       "isVerified": true
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 66: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 66 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 66.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 66\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 66\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 66.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 66: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 66, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -401,8 +441,17 @@
       "level": "understand",
       "questionMd": "Những thành phần nào nên đưa vào `.dockerignore` của ứng dụng Node.js trước khi `docker build`?",
       "payload": {
-        "options": [".git", "node_modules", ".env và .env.*", "package.json"],
-        "correctIndices": [0, 1, 2]
+        "options": [
+          ".git",
+          "node_modules",
+          ".env và .env.*",
+          "package.json"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "Không được bỏ `package.json` vì Stage 1 cần nó để chạy `npm ci`!",
       "error": null
@@ -413,7 +462,9 @@
       "level": "remember",
       "questionMd": "Để chạy lệnh `docker buildx` tạo Docker image hỗ trợ đồng thời cả CPU Intel/AMD và ARM64, ta truyền cờ `--______ linux/amd64,linux/arm64`.",
       "payload": {
-        "acceptedAnswers": ["platform"]
+        "acceptedAnswers": [
+          "platform"
+        ]
       },
       "explanationMd": "`--platform linux/amd64,linux/arm64` build multi-architecture image.",
       "error": null
@@ -515,11 +566,94 @@
       "level": "understand",
       "questionMd": "Khi dùng `node:20-alpine` với `USER node`, user `node` trong container có UID mặc định là bao nhiêu?",
       "payload": {
-        "options": ["0 (root)", "1000", "200", "65534"],
+        "options": [
+          "0 (root)",
+          "1000",
+          "200",
+          "65534"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "Image Node.js chính thức tạo sẵn user `node` với UID `1000` (non-root).",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 66] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 66] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 66] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 66] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 66] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [

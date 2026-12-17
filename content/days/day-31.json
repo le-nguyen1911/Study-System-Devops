@@ -15,7 +15,7 @@
     "Hoàn thành Ngày 27-30: Docker CLI, Dockerfile Multi-stage, Networking, Volumes và Docker Compose."
   ],
   "costWarningMd": "> [!NOTE]\n> Phần AWS ECR trong ngày học này dùng cho tham khảo lý thuyết & lệnh chuẩn (ECR tính phí lưu trữ ~$0.10/GB/tháng ngoài Free Tier). Thực hành chính hôm nay dùng **`registry:2`** chạy hoàn toàn miễn phí trên Docker local.",
-  "theoryMd": "## 1. Quy ước đặt tên Image & Public vs Private Registry\nĐịnh dạng đầy đủ của một Docker Image tag:\n```text\n<registry-domain>:<port>/<repository-namespace>/<image-name>:<tag>\n```\n- Nếu bỏ qua `<registry-domain>`, Docker mặc định dùng **Docker Hub** (`docker.io`).\n- Ví dụ:\n  - Docker Hub: `lenguyendev/my-api:1.0.0`\n  - Private Registry local: `localhost:5000/my-api:1.0.0`\n  - Sonatype Nexus Docker Hosted: `nexus.company.local:8083/my-api:1.0.0`\n  - AWS ECR: `123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/my-api:1.0.0`\n\n```mermaid\nflowchart LR\n    Dev[\"Dev / CI Build\"] -->|\"docker tag + docker push\"| Reg[\"Private Registry\\n(registry:2 / Nexus :8083 / AWS ECR)\"]\n    Reg -->|\"docker login + docker pull\"| Prod[\"Staging / Production Server\"]\n```\n\n---\n\n## 2. Triển khai Private Registry: `registry:2`, Nexus & AWS ECR\n### A. Local Private Registry (`registry:2`)\n```bash\ndocker run -d -p 5000:5000 --name local-registry -v reg_data:/var/lib/registry registry:2\ndocker tag alpine:3.20 localhost:5000/my-alpine:v1\ndocker push localhost:5000/my-alpine:v1\n```\n\n### B. Sonatype Nexus Docker Repository (theo `07 - Docker Checklist`)\n1. Chạy Nexus container (`sonatype/nexus3`) với volume `nexus-data:/nexus-data`.\n2. Trên Nexus UI: tạo **Docker (hosted)** repository, bật HTTP connector port (VD **`8083`**), kích hoạt **Docker Bearer Token Realm** trong mục Realms.\n3. Vì Docker mặc định bắt buộc HTTPS khi đẩy lên domain ngoài `localhost`, nếu dùng HTTP nội bộ phải thêm IP/port Nexus vào `/etc/docker/daemon.json` trên máy client/Jenkins:\n```json\n{\n  \"insecure-registries\": [\"192.168.56.20:8083\"]\n}\n```\nRồi `sudo systemctl restart docker` và `docker login 192.168.56.20:8083`.\n\n### C. AWS ECR (Elastic Container Registry)\nMật khẩu ECR hết hạn sau 12 giờ nên luôn dùng AWS CLI lấy token đăng nhập:\n```bash\naws ecr get-login-password --region ap-southeast-1 | docker login --username AWS --password-stdin <account-id>.dkr.ecr.ap-southeast-1.amazonaws.com\n```\n\n---\n\n## 3. Remote Docker Engine & Docker Swarm Intro (`Mumshad` slides 97-134)\n- **Remote Engine:** `docker -H=tcp://10.0.0.5:2375 ps` (lưu ý: chỉ mở cổng TCP nếu có TLS `2376`, hoặc dùng SSH context `docker -H ssh://user@host` an toàn hơn nhiều!).\n- **Docker Swarm:** Công cụ orchestration tích hợp sẵn trong Docker Engine cho cụm nhiều node:\n  - `docker swarm init`: khởi tạo Manager Node.\n  - `docker swarm join --token ...`: gắn thêm Worker Nodes.\n  - `docker service create --name web --replicas 3 -p 80:80 nginx:alpine`: duy trì 3 bản sao container rải đều trên cụm và tự phục hồi khi 1 node sập. *(Từ Module 12 trở đi, chúng ta sẽ học **Kubernetes** — chuẩn công nghiệp hiện nay thay thế Swarm cho quy mô lớn).* ",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 6. Docker/Docker+for+Beginners-Mumshad+Mannambeth.pdf` | Slides 91–134 | Private Registry (`registry:2`), Remote Docker Engine, giới thiệu Swarm & Orchestration |\n| 2 | `NEW handouts + checklists/07 -Docker Checklist.pdf` | Toàn bộ checklist | Kiểm tra bảo mật container (non-root, Trivy scan) và hoàn tất Module Docker |\n\n---\n\n## 1. Quy ước đặt tên Image & Public vs Private Registry\nĐịnh dạng đầy đủ của một Docker Image tag:\n```text\n<registry-domain>:<port>/<repository-namespace>/<image-name>:<tag>\n```\n- Nếu bỏ qua `<registry-domain>`, Docker mặc định dùng **Docker Hub** (`docker.io`).\n- Ví dụ:\n  - Docker Hub: `lenguyendev/my-api:1.0.0`\n  - Private Registry local: `localhost:5000/my-api:1.0.0`\n  - Sonatype Nexus Docker Hosted: `nexus.company.local:8083/my-api:1.0.0`\n  - AWS ECR: `123456789012.dkr.ecr.ap-southeast-1.amazonaws.com/my-api:1.0.0`\n\n```mermaid\nflowchart LR\n    Dev[\"Dev / CI Build\"] -->|\"docker tag + docker push\"| Reg[\"Private Registry\\n(registry:2 / Nexus :8083 / AWS ECR)\"]\n    Reg -->|\"docker login + docker pull\"| Prod[\"Staging / Production Server\"]\n```\n\n---\n\n## 2. Triển khai Private Registry: `registry:2`, Nexus & AWS ECR\n### A. Local Private Registry (`registry:2`)\n```bash\ndocker run -d -p 5000:5000 --name local-registry -v reg_data:/var/lib/registry registry:2\ndocker tag alpine:3.20 localhost:5000/my-alpine:v1\ndocker push localhost:5000/my-alpine:v1\n```\n\n### B. Sonatype Nexus Docker Repository (theo `07 - Docker Checklist`)\n1. Chạy Nexus container (`sonatype/nexus3`) với volume `nexus-data:/nexus-data`.\n2. Trên Nexus UI: tạo **Docker (hosted)** repository, bật HTTP connector port (VD **`8083`**), kích hoạt **Docker Bearer Token Realm** trong mục Realms.\n3. Vì Docker mặc định bắt buộc HTTPS khi đẩy lên domain ngoài `localhost`, nếu dùng HTTP nội bộ phải thêm IP/port Nexus vào `/etc/docker/daemon.json` trên máy client/Jenkins:\n```json\n{\n  \"insecure-registries\": [\"192.168.56.20:8083\"]\n}\n```\nRồi `sudo systemctl restart docker` và `docker login 192.168.56.20:8083`.\n\n### C. AWS ECR (Elastic Container Registry)\nMật khẩu ECR hết hạn sau 12 giờ nên luôn dùng AWS CLI lấy token đăng nhập:\n```bash\naws ecr get-login-password --region ap-southeast-1 | docker login --username AWS --password-stdin <account-id>.dkr.ecr.ap-southeast-1.amazonaws.com\n```\n\n---\n\n## 3. Remote Docker Engine & Docker Swarm Intro (`Mumshad` slides 97-134)\n- **Remote Engine:** `docker -H=tcp://10.0.0.5:2375 ps` (lưu ý: chỉ mở cổng TCP nếu có TLS `2376`, hoặc dùng SSH context `docker -H ssh://user@host` an toàn hơn nhiều!).\n- **Docker Swarm:** Công cụ orchestration tích hợp sẵn trong Docker Engine cho cụm nhiều node:\n  - `docker swarm init`: khởi tạo Manager Node.\n  - `docker swarm join --token ...`: gắn thêm Worker Nodes.\n  - `docker service create --name web --replicas 3 -p 80:80 nginx:alpine`: duy trì 3 bản sao container rải đều trên cụm và tự phục hồi khi 1 node sập. *(Từ Module 12 trở đi, chúng ta sẽ học **Kubernetes** — chuẩn công nghiệp hiện nay thay thế Swarm cho quy mô lớn).* \n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`Bind for 0.0.0.0:8080 failed: port is already allocated`:** Đổi cổng host (`-p 8089:8080`) hoặc dừng container đang chiếm cổng đó.\n- **Container vừa chạy xong đã thoát ngay (`Exited (0)`):** Tiến trình chính trong `CMD`/`ENTRYPOINT` chạy nền (daemon) thay vì foreground; với Nginx phải chạy `nginx -g \"daemon off;\"`.\n- **Dữ liệu Database biến mất sau `docker compose down`:** Kiểm tra đường dẫn mount volume trong container (PostgreSQL là `/var/lib/postgresql/data`) và tránh dùng cờ `-v` khi không muốn xóa volume.",
   "walkthroughMd": "## Walkthrough: Dựng Private Docker Registry (`registry:2`), Tag, Push và Kiểm chứng API\n\n### Bước 1: Khởi chạy `registry:2` trên cổng `5050` (tránh trùng nếu cổng 5000 bận)\n```bash\ndocker run -d --name my-registry -p 5050:5000 -v reg_data:/var/lib/registry registry:2\n```\n\n### Bước 2: Tag và Push một image lên Private Registry\n```bash\ndocker pull alpine:3.20\ndocker tag alpine:3.20 localhost:5050/devops/alpine:3.20\ndocker push localhost:5050/devops/alpine:3.20\n```\n\n### Bước 3: Kiểm tra danh sách repository bằng Registry HTTP API\n```bash\ncurl -s http://localhost:5050/v2/_catalog\ncurl -s http://localhost:5050/v2/devops/alpine/tags/list\n```\nOutput mong đợi:\n`{\"repositories\":[\"devops/alpine\"]}` và `{\"name\":\"devops/alpine\",\"tags\":[\"3.20\"]}`.\n\n### Bước 4: Dọn dẹp\n```bash\ndocker rmi localhost:5050/devops/alpine:3.20\ndocker rm -f my-registry && docker volume rm reg_data\n```",
   "summaryMd": "## Tóm tắt Ngày 31\n- **Image Naming & Flow:** `<registry>/<repo>:<tag>` → `docker login` → `docker tag` → `docker push` → `docker pull`.\n- **Private Registries:** `registry:2` cho local/test; **Sonatype Nexus** (`8083` + Bearer Token Realm + `insecure-registries` nếu HTTP); **AWS ECR** (`aws ecr get-login-password`).\n- **Docker Context/Remote & Swarm:** Dùng `ssh://` khi điều khiển Docker từ xa; Swarm dùng `swarm init` + `service create --replicas`.\n- **Kết thúc Module 8 (Docker):** Bạn đã hoàn thiện kỹ năng đóng gói, chạy multi-container và quản lý image registry — sẵn sàng bước sang **Module 9: Build Tools & Nexus**.",
   "nextDayNoteMd": "Ngày mai (Ngày 32) chúng ta bắt đầu **Module 9: Build Tools & Artifact Repository (Nexus)** — tìm hiểu cách build và test ứng dụng Java với **Maven** và **Gradle**.",
@@ -268,6 +268,46 @@
       ],
       "verifyMd": "`curl -s http://localhost:8096/health` trả về `{\"path\": \"/health\", \"status\": \"ok\", \"version\": \"1.0.0\"}`.",
       "pitfallsMd": "Quên xóa image local (`docker rmi`) trước `docker compose up` khiến không kiểm chứng được bước kéo từ Private Registry."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Đẩy & kéo Image từ Local Registry (`registry:2`) trên cổng 5000",
+      "promptMd": "Thực hành chuyên sâu (Đẩy & kéo Image từ Local Registry (`registry:2`) trên cổng 5000): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 31.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Giải pháp thực hành chuẩn cho \"Đẩy & kéo Image từ Local Registry (`registry:2`) trên cổng 5000\":**\n```bash\n# Thực thi chuẩn hóa và kiểm chứng\n# 1. Chuẩn bị file cấu hình sạch (.dockerignore / settings.xml / Jenkinsfile)\n# 2. Chạy bước build/kiểm tra ở chế độ non-interactive (-B / --no-daemon / npm ci)\n# 3. Đối chiếu output mã thoát (exit code 0) và artifact đầu ra\necho \"Completed Day 31: Đẩy & kéo Image từ Local Registry (`registry:2`) trên cổng 5000\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 31 (Đẩy & kéo Image từ Local Registry (`registry:2`) trên cổng 5000), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 31.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `http: server gave HTTP response to HTTPS client` khi push Registry nội bộ",
+      "promptMd": "Thực hành chuyên sâu (Debug lỗi `http: server gave HTTP response to HTTPS client` khi push Registry nội bộ): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 31.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Nguyên nhân gốc:**\n- Lỗi thường xuất phát từ việc nhầm lẫn ngữ cảnh chạy (ví dụ dùng `localhost` bên trong container thay vì tên service Docker, lệch version lockfile/cache, thiếu quyền `docker.sock`, hoặc ghi đè release bất biến trên Nexus).\n\n**Cách sửa chuẩn cho \"Debug lỗi `http: server gave HTTP response to HTTPS client` khi push Registry nội bộ\":**\n```bash\n# Kiểm tra ngữ cảnh, cấu hình và log lỗi chi tiết\n# 1. Đảm bảo dùng tên service DNS trong mạng Docker (không dùng localhost giữa 2 container)\n# 2. Dùng cờ bất biến trên CI: npm ci, mvn -B package, docker build --pull\n# 3. Kiểm tra quyền user/credentials bằng biến môi trường hoặc withCredentials\necho \"Verified fix pattern for Day 31: Debug lỗi `http: server gave HTTP response to HTTPS client` khi push Registry nội bộ\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 31 (Debug lỗi `http: server gave HTTP response to HTTPS client` khi push Registry nội bộ), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 31.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -521,6 +561,84 @@
       "explanationMd": "`/v2/<repository>/tags/list` trả về JSON danh sách các tag của repository đó.",
       "type": "fill",
       "level": "remember"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 31] Khi kiểm tra cấu hình thực tế trên môi trường CI/Container, nguyên tắc nào đảm bảo kết quả build và chạy luôn nhất quán giữa máy Dev và Production?",
+      "payload": {
+        "options": [
+          "Ghim phiên bản phụ thuộc/image cụ thể (lockfile, tag bất biến) và dùng biến môi trường",
+          "Dùng tag `:latest` ở mọi nơi và cài gói thủ công",
+          "Chạy mọi dịch vụ dưới quyền `root`",
+          "Tắt toàn bộ log để chạy nhanh hơn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ghim phiên bản (immutable tag, `package-lock.json`, `pom.xml`) là nền tảng của reproducible build."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 31] Trong môi trường Container/CI hiện đại, thông tin nhạy cảm (mật khẩu DB, token Registry) nên được truyền qua biến môi trường/Credentials Store lúc chạy thay vì ghi cứng vào Dockerfile hoặc mã nguồn Git.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Ghi cứng vào Dockerfile sẽ lưu vĩnh viễn secret trong lịch sử image layer (`docker history`)."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 31] Hành động nào giúp phát hiện sớm lỗi cú pháp/bảo mật (Shift-Left) trước khi triển khai lên môi trường chính thức?",
+      "payload": {
+        "options": [
+          "Chạy bước kiểm tra tự động (lint, unit test, security scan) ngay trong pipeline CI",
+          "Đợi người dùng báo lỗi rồi mới kiểm tra log",
+          "Bỏ qua bước test để deploy nhanh hơn",
+          "Chỉ kiểm tra bằng mắt thường"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Shift-Left đưa kiểm thử và bảo mật về giai đoạn sớm nhất của quy trình CI/CD."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 31] Chọn các thực hành tốt (Best Practices) khi vận hành Container & Pipeline CI/CD:",
+      "payload": {
+        "options": [
+          "Tận dụng cache hợp lý nhưng không làm sai lệch phiên bản phụ thuộc",
+          "Chạy tiến trình ứng dụng với user non-root (Least Privilege)",
+          "Kiểm tra mã thoát (exit code) và log khi bước tự động thất bại",
+          "Lưu mật khẩu dạng plaintext trong file cấu hình công khai"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bao giờ lưu mật khẩu plaintext công khai; các ý còn lại là chuẩn DevOps."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 31] Khi một bước trong chuỗi tự động hóa bị lỗi, thông tin đầu tiên cần kiểm tra để chẩn đoán nguyên nhân gốc là gì?",
+      "payload": {
+        "options": [
+          "Output lỗi/stderr, mã thoát (exit code) và log gần nhất của bước bị fail",
+          "Thử chạy lại ngẫu nhiên 10 lần mà không đọc log",
+          "Xóa toàn bộ hệ thống cài lại từ đầu",
+          "Đổi tên nhánh Git"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Đọc log và exit code giúp khoanh vùng đúng lỗi (mạng, quyền, cú pháp hay thiếu biến)."
     }
   ],
   "flashcards": [

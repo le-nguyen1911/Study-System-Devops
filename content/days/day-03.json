@@ -16,8 +16,8 @@
     "Thời lượng: Lý thuyết + Demo (90p) · Lab chính (60p) · 12 Bài tập (90p) · Mindset + Trắc nghiệm + Flashcards (30p)."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. 5 Nguyên tắc Linux & Kiến trúc Hệ điều hành\nTheo `LinuxSlides.pdf` và `Linux-Basics-Course-Study-Guide-1-1.pdf` (Ch 1–3):\n- **5 Nguyên tắc thiết kế Linux:**\n  1. **Everything is a file** (Mọi thứ đều là file, kể cả thiết bị phần cứng `/dev/sda` hay tiến trình `/proc`).\n  2. Các chương trình nhỏ, đơn mục đích (small, single-purpose programs).\n  3. Xâu chuỗi chương trình lại với nhau qua pipe (`|`).\n  4. Tránh giao diện đồ họa gò bó (avoid captive UI) — ưu tiên CLI.\n  5. Lưu cấu hình trong file văn bản thuần (config in text files, ví dụ `/etc/`).\n- **Kernel vs User Space:** Nhân Linux (Monolithic modular kernel) nằm giữa phần cứng và ứng dụng, quản lý 4 mảng: Memory, Process, Device Drivers, System Calls & Security. Lệnh `uname -r` xem phiên bản kernel (ví dụ `4.15.0-72-generic` = `kernel.major.minor-patch-distro`).\n\n---\n\n## 2. Quá trình Khởi động (Boot Sequence & `systemd`)\n```mermaid\nflowchart LR\n  B[\"1. BIOS POST<br/>Kiểm tra phần cứng\"] --> G[\"2. Boot Loader (GRUB2)<br/>Chọn & nạp Kernel\"]\n  G --> K[\"3. Kernel Init<br/>Mount rootfs, drivers\"]\n  K --> S[\"4. INIT (systemd PID 1)<br/>Khởi chạy services & target\"]\n```\n- `systemd` (`/sbin/init -> /lib/systemd/systemd`) là tiến trình đầu tiên (`PID 1`).\n- **Targets (thay thế Runlevel):** `multi-user.target` (Runlevel 3 — CLI server) vs `graphical.target` (Runlevel 5 — GUI). Kiểm tra bằng `systemctl get-default`.\n\n---\n\n## 3. Cấu trúc Thư mục Chuẩn FHS (18 thư mục gốc)\nTheo `Linux Directories.pdf`, `Linux-Directory-Structure-Slides.pdf` và `02 - Linux Handout.pdf`:\n| Thư mục | Chức năng chính | Ví dụ / Ghi chú |\n|---|---|---|\n| `/` | Thư mục gốc duy nhất (single-tree, khác ổ `C:\\` Windows) | Điểm bắt đầu của mọi đường dẫn |\n| `/bin`, `/sbin` | Lệnh nhị phân thiết yếu (`/bin` cho mọi user, `/sbin` cho root/admin) | `ls`, `cp` (`/bin`); `ifconfig`, `reboot` (`/sbin`) |\n| `/etc` | Toàn bộ file cấu hình hệ thống (text files) | `/etc/passwd`, `/etc/hostname`, `/etc/fstab` |\n| `/home`, `/root` | Thư mục cá nhân user thường (`/home/user`) và `root` (`/root`) | `~` mở rộng thành `$HOME` |\n| `/var` | Dữ liệu thay đổi liên tục: log, spool, web, cache | `/var/log/syslog`, `/var/log/messages`, `/var/www` |\n| `/opt`, `/usr/local` | Phần mềm bên thứ 3 cài thêm (`/opt` nguyên khối, `/usr/local` chia `bin/lib/etc`) | `/opt/nexus`, `/usr/local/bin/kubectl` |\n| `/tmp` | File tạm (thường bị xóa khi reboot) | `mktemp` |\n| `/proc`, `/sys` | Hệ thống file ảo chứa thông tin kernel, CPU, RAM, tiến trình | `/proc/cpuinfo`, `/proc/meminfo`, `/proc/uptime` |\n| `/dev` | File thiết bị phần cứng (Block `b`, Character `c`) | `/dev/sda`, `/dev/null` |\n| `/boot` | Kernel, initramfs và cấu hình GRUB2 | `/boot/grub2/` |\n| `/mnt`, `/media` | Điểm gắn ổ đĩa tạm (`/mnt` cho admin mount thủ công, `/media` cho USB/CD) | `mount /dev/sdb1 /mnt` |\n| `/srv`, `/run`, `/lib` | Dữ liệu dịch vụ (`/srv/www`), PID/socket runtime (`/run`), thư viện (`/lib`, `/lib64`) | `ldconfig` |\n\n---\n\n## 4. Cheat Sheet Lệnh Điều hướng & Trợ giúp CLI\n- **Trợ giúp:** `man <cmd>`, `<cmd> --help`, `whatis <cmd>`, `apropos <keyword>`, `type <cmd>` (phân biệt built-in như `cd`, `echo` vs external như `cp`, `mv`).\n- **Điều hướng:** `pwd`, `cd <dir>`, `cd ..`, `cd -` (quay lại thư mục trước), `cd ~`, `pushd <dir>` / `popd`.\n- **Liệt kê:** `ls -l` (chi tiết), `ls -a` (file ẩn `.`), `ls -F` (`/` dir, `@` symlink, `*` exec), `ls -lt` (theo thời gian mới nhất), `ls -ltr` (đảo ngược, file mới nhất ở dưới cùng), `ls -R` (đệ quy), `tree -d`.\n- **Tạo/Xóa thư mục:** `mkdir -p a/b/c`, `rmdir` (thư mục rỗng), `rm -rf` (cẩn thận!).",
-  "walkthroughMd": "### Walkthrough: Khám phá hệ thống Linux từ phiên thực hành `1. linux commands.txt`\n```bash\n# 1. Kiểm tra user hiện tại, thư mục hiện tại và thông tin hệ điều hành\nwhoami\npwd\ncat /etc/os-release\nuname -r\n\n# 2. Khám phá các thư mục gốc quan trọng\ncd /etc && cat /etc/hostname\nls -ltr /var/log | tail -n 5\ncat /proc/uptime\nfree -m\n\n# 3. Thực hành pushd / popd và cd -\ncd /tmp\npushd /var/log\npwd          # /var/log\npopd\npwd          # /tmp\ncd -         # quay lại thư mục trước đó\n```",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\nHãy đọc các tài liệu gốc sau trước và trong khi thực hành Lab:\n\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 2. Do Lab Everything/Linux_Training/02_Directories/Linux-Directory-Structure-Slides.pdf` & `Essential-Linux-Commands.pdf` | Toàn bộ | Kiến trúc cây thư mục Linux và lệnh điều hướng cơ bản (`pwd`, `cd`, `ls`, `cat`, `man`) |\n| 2 | `Lesson 3. Linux Server Administration/Linux Directories.pdf` & `LinuxSlides.pdf` | Toàn bộ | 5 nguyên tắc Linux, 18 thư mục FHS và phân biệt `/opt` vs `/usr/local` |\n| 3 | `Lesson 5. Ansible/Linux-Basics-Course-Study-Guide-1-1.pdf` | Chương 1–3 | Shell vs Kernel, Boot Sequence (BIOS → GRUB2 → Kernel → systemd), `$PATH`, built-in vs external command |\n| 4 | `NEW handouts + checklists/02 - Linux Handout.pdf` | Slides 1–31 | Tóm tắt lệnh điều hướng và cấu trúc FHS |\n| 5 | `Lesson 4. Vagrant/LinuxCommands/1. linux commands.txt` | Toàn bộ | Bộ lệnh thực hành kiểm tra hệ thống và cây thư mục |\n\n---\n\n## 1. 5 Nguyên tắc Linux & Kiến trúc Hệ điều hành\nTheo `LinuxSlides.pdf` và `Linux-Basics-Course-Study-Guide-1-1.pdf` (Ch 1–3):\n- **5 Nguyên tắc thiết kế Linux:**\n  1. **Everything is a file** (Mọi thứ đều là file, kể cả thiết bị phần cứng `/dev/sda` hay tiến trình `/proc`).\n  2. Các chương trình nhỏ, đơn mục đích (small, single-purpose programs).\n  3. Xâu chuỗi chương trình lại với nhau qua pipe (`|`).\n  4. Tránh giao diện đồ họa gò bó (avoid captive UI) — ưu tiên CLI.\n  5. Lưu cấu hình trong file văn bản thuần (config in text files, ví dụ `/etc/`).\n- **Kernel vs User Space:** Nhân Linux (Monolithic modular kernel) nằm giữa phần cứng và ứng dụng, quản lý 4 mảng: Memory, Process, Device Drivers, System Calls & Security. Lệnh `uname -r` xem phiên bản kernel (ví dụ `4.15.0-72-generic` = `kernel.major.minor-patch-distro`).\n\n---\n\n## 2. Quá trình Khởi động (Boot Sequence & `systemd`)\n```mermaid\nflowchart LR\n  B[\"1. BIOS POST<br/>Kiểm tra phần cứng\"] --> G[\"2. Boot Loader (GRUB2)<br/>Chọn & nạp Kernel\"]\n  G --> K[\"3. Kernel Init<br/>Mount rootfs, drivers\"]\n  K --> S[\"4. INIT (systemd PID 1)<br/>Khởi chạy services & target\"]\n```\n- `systemd` (`/sbin/init -> /lib/systemd/systemd`) là tiến trình đầu tiên (`PID 1`).\n- **Targets (thay thế Runlevel):** `multi-user.target` (Runlevel 3 — CLI server) vs `graphical.target` (Runlevel 5 — GUI). Kiểm tra bằng `systemctl get-default`.\n\n---\n\n## 3. Cấu trúc Thư mục Chuẩn FHS (18 thư mục gốc)\nTheo `Linux Directories.pdf`, `Linux-Directory-Structure-Slides.pdf` và `02 - Linux Handout.pdf`:\n| Thư mục | Chức năng chính | Ví dụ / Ghi chú |\n|---|---|---|\n| `/` | Thư mục gốc duy nhất (single-tree, khác ổ `C:\\` Windows) | Điểm bắt đầu của mọi đường dẫn |\n| `/bin`, `/sbin` | Lệnh nhị phân thiết yếu (`/bin` cho mọi user, `/sbin` cho root/admin) | `ls`, `cp` (`/bin`); `ifconfig`, `reboot` (`/sbin`) |\n| `/etc` | Toàn bộ file cấu hình hệ thống (text files) | `/etc/passwd`, `/etc/hostname`, `/etc/fstab` |\n| `/home`, `/root` | Thư mục cá nhân user thường (`/home/user`) và `root` (`/root`) | `~` mở rộng thành `$HOME` |\n| `/var` | Dữ liệu thay đổi liên tục: log, spool, web, cache | `/var/log/syslog`, `/var/log/messages`, `/var/www` |\n| `/opt`, `/usr/local` | Phần mềm bên thứ 3 cài thêm (`/opt` nguyên khối, `/usr/local` chia `bin/lib/etc`) | `/opt/nexus`, `/usr/local/bin/kubectl` |\n| `/tmp` | File tạm (thường bị xóa khi reboot) | `mktemp` |\n| `/proc`, `/sys` | Hệ thống file ảo chứa thông tin kernel, CPU, RAM, tiến trình | `/proc/cpuinfo`, `/proc/meminfo`, `/proc/uptime` |\n| `/dev` | File thiết bị phần cứng (Block `b`, Character `c`) | `/dev/sda`, `/dev/null` |\n| `/boot` | Kernel, initramfs và cấu hình GRUB2 | `/boot/grub2/` |\n| `/mnt`, `/media` | Điểm gắn ổ đĩa tạm (`/mnt` cho admin mount thủ công, `/media` cho USB/CD) | `mount /dev/sdb1 /mnt` |\n| `/srv`, `/run`, `/lib` | Dữ liệu dịch vụ (`/srv/www`), PID/socket runtime (`/run`), thư viện (`/lib`, `/lib64`) | `ldconfig` |\n\n---\n\n## 4. Cheat Sheet Lệnh Điều hướng & Trợ giúp CLI\n- **Trợ giúp:** `man <cmd>`, `<cmd> --help`, `whatis <cmd>`, `apropos <keyword>`, `type <cmd>` (phân biệt built-in như `cd`, `echo` vs external như `cp`, `mv`).\n- **Điều hướng:** `pwd`, `cd <dir>`, `cd ..`, `cd -` (quay lại thư mục trước), `cd ~`, `pushd <dir>` / `popd`.\n- **Liệt kê:** `ls -l` (chi tiết), `ls -a` (file ẩn `.`), `ls -F` (`/` dir, `@` symlink, `*` exec), `ls -lt` (theo thời gian mới nhất), `ls -ltr` (đảo ngược, file mới nhất ở dưới cùng), `ls -R` (đệ quy), `tree -d`.\n- **Tạo/Xóa thư mục:** `mkdir -p a/b/c`, `rmdir` (thư mục rỗng), `rm -rf` (cẩn thận!).\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **Lỗi `Permission denied` khi chạy script hoặc mở file:** Kiểm tra quyền thực thi (`ls -l`), thêm `chmod +x` cho script hoặc kiểm tra nhóm user (`id`) và quyền thư mục cha.\n- **Lỗi `No such file or directory` dù nhìn thấy tên file:** Kiểm tra đường dẫn tương đối vs tuyệt đối (`pwd`), dấu cách trong tên file (cần bọc ngoặc kép `\"$FILE\"`), hoặc file dùng line ending `CRLF` từ Windows (xử lý bằng `sed -i 's/\\r$//' file`).\n- **Lỗi `command not found`:** Kiểm tra lại tên lệnh, biến `$PATH` (`echo $PATH`), hoặc cài đặt gói còn thiếu bằng `apt`/`yum`.",
+  "walkthroughMd": "### Walkthrough chi tiết: Khám phá hệ thống Linux từ `1. linux commands.txt`\n\n#### Bước 1: Kiểm tra danh tính, OS và phiên bản Kernel\n```bash\nwhoami\npwd\ncat /etc/os-release\nuname -r\n```\n- **Output mong đợi:** In ra user hiện tại (`root` hoặc `ubuntu`), thư mục làm việc, thông tin bản phân phối (ví dụ `Ubuntu 24.04 LTS`) và kernel (`6.x.x`).\n\n#### Bước 2: Khảo sát cây thư mục FHS & tài nguyên\n```bash\nls -laF / | head -n 12\nls -ltr /var/log | tail -n 5\nfree -m\ncat /proc/uptime\n```\n- **Giải thích:** `ls -ltr` xếp file mới ghi xuống cuối để kiểm tra log vừa cập nhật; `free -m` xem RAM theo MB; `/proc/uptime` là file ảo của Kernel hiển thị thời gian máy đã chạy (giây).\n\n#### Bước 3: Điều hướng nhanh bằng `pushd`, `popd` và `cd -`\n```bash\ncd /tmp\npushd /var/log\npwd          # Output: /var/log\npopd\npwd          # Output: /tmp\ncd -         # Quay lại thư mục liền trước đó\n```",
   "summaryMd": "- Linux tuân theo 5 nguyên tắc thiết kế (Everything is a file, CLI, text config).\n- Boot sequence: BIOS POST → GRUB2 → Kernel → `systemd` (PID 1).\n- Phân biệt rõ `/etc` (config), `/var/log` (logs), `/opt` vs `/usr/local` (3rd-party apps), `/proc` (virtual kernel info), `/dev` (devices).\n- `ls -la`, `ls -ltr`, `mkdir -p`, `cd -`, `man`, `type` là các lệnh dùng hàng ngày.",
   "nextDayNoteMd": "Ngày mai (**Ngày 4**), bạn sẽ học các trình soạn thảo CLI (`vi`/`vim`, `nano`, `emacs`), các thao tác quản lý file (`cp`, `mv`, `rm`, `ln -s`, `sort`, `tar`) và tìm kiếm file (`find`, `locate`).",
   "lab": {
@@ -25,14 +25,17 @@
     "objectiveMd": "Thực hành kiểm tra thông tin Kernel/OS/Hardware và tổ chức cấu trúc thư mục ứng dụng theo đúng chuẩn `/opt` và `/tmp` trên Linux.",
     "requirementsMd": "1. Ghi nhận phiên bản OS (`/etc/os-release`), Kernel (`uname -r`), `hostname`, bộ nhớ RAM (`free -m`) và `uptime`.\n2. Tạo cây thư mục `/tmp/devops-lab/{bin,etc,logs,data}` bằng **một lệnh duy nhất**.\n3. Kiểm tra loại file của `/bin/ls`, `/dev/null`, `/etc/hostname` bằng lệnh `file` và `ls -ld`.",
     "verifyMd": "Chạy `tree /tmp/devops-lab` (hoặc `ls -R /tmp/devops-lab`) hiển thị đủ 4 thư mục con; lệnh `file /bin/ls` báo `ELF 64-bit`.",
-    "solutionMd": "```bash\n# 1. Thu thập thông tin hệ thống\ncat /etc/os-release\nuname -r\nhostname\nfree -m\nuptime\n\n# 2. Tạo cây thư mục bằng brace expansion + mkdir -p\nmkdir -p /tmp/devops-lab/{bin,etc,logs,data}\nls -la /tmp/devops-lab\n\n# 3. Kiểm tra loại file\nfile /bin/ls /dev/null /etc/hostname\nls -ld /bin/ls /dev/null /etc/hostname\n```"
+    "solutionMd": "```bash\n# 1. Thu thập thông tin hệ thống\ncat /etc/os-release\nuname -r\nhostname\nfree -m\nuptime\n\n# 2. Tạo cây thư mục bằng brace expansion + mkdir -p\nmkdir -p /tmp/devops-lab/{bin,etc,logs,data}\nls -la /tmp/devops-lab\n\n# 3. Kiểm tra loại file\nfile /bin/ls /dev/null /etc/hostname\nls -ld /bin/ls /dev/null /etc/hostname\n```",
+    "isVerified": true
   },
   "exercises": [
     {
       "level": "basic",
       "title": "Kiểm tra thông tin OS, Kernel và Tài nguyên",
       "promptMd": "Viết chuỗi lệnh kiểm tra: (1) tên user hiện tại, (2) đường dẫn thư mục hiện tại, (3) phiên bản kernel, (4) thông tin OS distro, (5) dung lượng RAM trống theo MB.",
-      "criteria": ["Dùng đúng `whoami`, `pwd`, `uname -r`, `/etc/os-release`, `free -m`"],
+      "criteria": [
+        "Dùng đúng `whoami`, `pwd`, `uname -r`, `/etc/os-release`, `free -m`"
+      ],
       "hint1": "Xem lại `1. linux commands.txt` và `Study Guide` Ch 3.",
       "hint2": "RAM theo MB dùng cờ `-m` của lệnh `free`.",
       "solutionMd": "```bash\nwhoami\npwd\nuname -r\ncat /etc/os-release\nfree -m\n```",
@@ -42,13 +45,17 @@
       "alternativeMd": "Có thể dùng `free -h` để tự động đổi đơn vị Mi/Gi.",
       "extensionMd": "Kiểm tra thêm `lscpu` và `df -hP`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 1
     },
     {
       "level": "basic",
       "title": "Tạo cây thư mục lồng nhau bằng `mkdir -p` và Brace Expansion",
       "promptMd": "Tạo cấu trúc `/tmp/app/v1/{src,build,config}` và 5 file `log1.txt` đến `log5.txt` bên trong `/tmp/app/v1/build` chỉ bằng 2 lệnh.",
-      "criteria": ["Không tạo từng thư mục lẻ", "Dùng `-p` và `{...}`"],
+      "criteria": [
+        "Không tạo từng thư mục lẻ",
+        "Dùng `-p` và `{...}`"
+      ],
       "hint1": "`mkdir -p` tự tạo các thư mục cha nếu chưa tồn tại.",
       "hint2": "Brace expansion `{1..5}` tạo dãy số liên tiếp.",
       "solutionMd": "```bash\nmkdir -p /tmp/app/v1/{src,build,config}\ntouch /tmp/app/v1/build/log{1..5}.txt\n```",
@@ -58,13 +65,17 @@
       "alternativeMd": "Dùng vòng lặp `for i in 1 2 3 4 5; do ...`.",
       "extensionMd": "Thử tạo `testdir{01..10}` giữ số 0 ở đầu.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 2
     },
     {
       "level": "basic",
       "title": "Đọc hiểu kết quả `ls -laF` và `ls -ltr`",
       "promptMd": "Giải thích ý nghĩa của từng cờ trong hai lệnh `ls -laF /etc` và `ls -ltr /var/log`, và giải thích ký tự đầu tiên (`-`, `d`, `l`, `c`, `b`) ở cột quyền của `ls -l`.",
-      "criteria": ["Giải thích đúng `-l`, `-a`, `-F`, `-t`, `-r`", "Nêu đúng 5 loại file `-`, `d`, `l`, `c`, `b`"],
+      "criteria": [
+        "Giải thích đúng `-l`, `-a`, `-F`, `-t`, `-r`",
+        "Nêu đúng 5 loại file `-`, `d`, `l`, `c`, `b`"
+      ],
       "hint1": "Xem lại `Listing-Files-and-Understanding-ls-Output.pdf` và `Study Guide` trang 78.",
       "hint2": "`-r` đảo ngược thứ tự để file mới sửa nằm cuối màn hình.",
       "solutionMd": "- `ls -laF`: `-l` (chi tiết), `-a` (hiện cả file ẩn bắt đầu bằng `.`), `-F` (thêm `/` sau thư mục, `@` sau symlink, `*` sau file thực thi).\n- `ls -ltr`: sắp xếp theo thời gian sửa đổi (`-t`) đảo ngược (`-r`) để file mới nhất nằm ở dòng cuối.\n- Ký tự đầu của `ls -l`: `-` regular file, `d` directory, `l` symbolic link, `c` character device, `b` block device.",
@@ -74,13 +85,17 @@
       "alternativeMd": "Dùng `stat <file>` để xem đầy đủ metadata thời gian.",
       "extensionMd": "Tìm hiểu thêm 2 loại file còn lại: `s` (socket) và `p` (named pipe).",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 3
     },
     {
       "level": "medium",
       "title": "Phân biệt Built-in vs External Command và `$PATH`",
       "promptMd": "Dùng lệnh `type` và `which` để phân biệt `cd`, `echo`, `ls`, `mkdir`. Giải thích tại sao khi chạy một script mới tạo ở thư mục hiện tại phải gõ `./myscript.sh` thay vì `myscript.sh`.",
-      "criteria": ["Phân biệt đúng shell built-in vs external binary", "Giải thích đúng cơ chế tìm kiếm theo `$PATH`"],
+      "criteria": [
+        "Phân biệt đúng shell built-in vs external binary",
+        "Giải thích đúng cơ chế tìm kiếm theo `$PATH`"
+      ],
       "hint1": "Xem lại `Study Guide` trang 16–20 và `Working-with-Directories.pdf`.",
       "hint2": "Thư mục hiện tại `.` mặc định không nằm trong `$PATH` vì lý do bảo mật.",
       "solutionMd": "```bash\ntype cd echo ls mkdir\nwhich ls mkdir\necho $PATH\n```\n- `cd` và `echo` là **shell built-in** (tích hợp sẵn trong Bash). `ls` và `mkdir` là **external commands** (file nhị phân trong `/bin` hoặc `/usr/bin`).\n- Khi gõ tên lệnh không có `/`, shell chỉ tìm trong các thư mục liệt kê ở `$PATH`. Vì `.` không nằm trong `$PATH`, phải chỉ định đường dẫn `./myscript.sh`.",
@@ -90,13 +105,16 @@
       "alternativeMd": "Di chuyển script vào `/usr/local/bin` (đã có sẵn trong `$PATH`).",
       "extensionMd": "Xem sự khác nhau giữa `which` và `whereis`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 4
     },
     {
       "level": "medium",
       "title": "Ánh xạ 18 thư mục FHS với tình huống vận hành thực tế",
       "promptMd": "Cho các tình huống sau, hãy chỉ ra thư mục Linux tương ứng cần kiểm tra:\n1. Ứng dụng web báo đầy đĩa, cần tìm file log cũ.\n2. Cần sửa file cấu hình DNS của máy.\n3. Cài phần mềm bên thứ 3 như Nexus/Tomcat nguyên gói.\n4. Kiểm tra thông số CPU của server.\n5. Kiểm tra cấu hình Boot loader GRUB2.",
-      "criteria": ["Trả lời đúng cả 5 thư mục theo `Linux Directories.pdf`"],
+      "criteria": [
+        "Trả lời đúng cả 5 thư mục theo `Linux Directories.pdf`"
+      ],
       "hint1": "Log ở `/var/log`, cấu hình ở `/etc`, phần mềm hãng thứ 3 ở `/opt`.",
       "hint2": "Thông số CPU nằm trong `/proc/cpuinfo`.",
       "solutionMd": "1. `/var/log` (chứa log hệ thống và ứng dụng).\n2. `/etc/resolv.conf` (thuộc `/etc`).\n3. `/opt` (hoặc `/usr/local` nếu chia theo `bin/etc/lib`).\n4. `/proc/cpuinfo` (thuộc `/proc`).\n5. `/boot/grub2/` (thuộc `/boot`).",
@@ -106,13 +124,17 @@
       "alternativeMd": "Dùng `df -h` để kiểm tra mount point nào đang đầy trước khi vào `/var/log`.",
       "extensionMd": "Phân biệt `/mnt` và `/media`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": false,
+      "orderIndex": 5
     },
     {
       "level": "medium",
       "title": "Sử dụng `man`, `whatis`, `apropos` để tự tra cứu lệnh mới",
       "promptMd": "Giả sử bạn quên mất lệnh nào dùng để nén/giải nén hoặc tìm kiếm, hãy dùng `apropos` và `whatis` để tra cứu, đồng thời nêu phím tắt tìm kiếm từ khóa và thoát trong `man`.",
-      "criteria": ["Viết đúng lệnh `apropos`, `whatis`, `man`", "Nêu đúng phím `/` (search), `n` (next), `q` (quit)"],
+      "criteria": [
+        "Viết đúng lệnh `apropos`, `whatis`, `man`",
+        "Nêu đúng phím `/` (search), `n` (next), `q` (quit)"
+      ],
       "hint1": "Xem lại `Study Guide` trang 35–37 và `Essential-Linux-Commands.pdf`.",
       "hint2": "Nếu `apropos` báo nothing appropriate, cần chạy `sudo mandb`.",
       "solutionMd": "```bash\nwhatis tar\napropos compress\nman tar\n```\n- Bên trong `man` (dùng pager `less`): bấm `/keyword` rồi `Enter` để tìm, `n` để nhảy tới kết quả kế tiếp, `Space` sang trang, `b` lùi trang, `q` để thoát.",
@@ -122,13 +144,17 @@
       "alternativeMd": "Dùng `tar --help | less` để xem tóm tắt nhanh các cờ.",
       "extensionMd": "Tìm hiểu ý nghĩa các section số của `man` (1 = user commands, 5 = file formats, 8 = admin commands).",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 6
     },
     {
       "level": "advanced",
       "title": "Thay đổi `systemd` default target và kiểm tra tác động khi Boot",
       "promptMd": "Một server Ubuntu/CentOS đang khởi động vào giao diện đồ họa (`graphical.target`) gây tốn RAM không cần thiết. Hãy viết quy trình kiểm tra target hiện tại, chuyển sang chế độ CLI (`multi-user.target`) theo `Study Guide` (Ch 3 trang 68–77) và giải thích cơ chế symlink đằng sau lệnh đó.",
-      "criteria": ["Dùng đúng `systemctl get-default` và `systemctl set-default`", "Giải thích được symlink `/etc/systemd/system/default.target`"],
+      "criteria": [
+        "Dùng đúng `systemctl get-default` và `systemctl set-default`",
+        "Giải thích được symlink `/etc/systemd/system/default.target`"
+      ],
       "hint1": "Xem lại `Linux-Basics-Course-Study-Guide-1-1.pdf` trang 72–76.",
       "hint2": "Runlevel 3 tương ứng `multi-user.target`, Runlevel 5 tương ứng `graphical.target`.",
       "solutionMd": "```bash\n# 1. Kiểm tra target mặc định hiện tại\nsystemctl get-default\n\n# 2. Chuyển sang chế độ CLI server\nsudo systemctl set-default multi-user.target\n\n# 3. Kiểm tra symlink thực tế\nls -l /etc/systemd/system/default.target\n```\n- **Cơ chế:** Lệnh `set-default` cập nhật symlink `/etc/systemd/system/default.target` trỏ về `/lib/systemd/system/multi-user.target`.",
@@ -138,13 +164,17 @@
       "alternativeMd": "Chuyển tạm thời ngay lập tức không cần reboot bằng `sudo systemctl isolate multi-user.target`.",
       "extensionMd": "Xem danh sách toàn bộ unit bằng `systemctl list-units --type=target`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": false,
+      "orderIndex": 7
     },
     {
       "level": "advanced",
       "title": "Xử lý thư mục có dấu cách và ký tự đặc biệt trong tên",
       "promptMd": "Theo `Listing-Files-and-Understanding-ls-Output.pdf` (Slides 13–14), tại sao không nên đặt tên file/thư mục có dấu cách trên Linux? Nếu bắt buộc phải thao tác với thư mục `/tmp/my project/config file.txt`, viết 2 cách truy cập hợp lệ.",
-      "criteria": ["Giải thích được shell tách đối số theo khoảng trắng", "Viết đúng cả 2 cách: dùng dấu ngoặc kép `\"...\"` và dấu `\\` escape"],
+      "criteria": [
+        "Giải thích được shell tách đối số theo khoảng trắng",
+        "Viết đúng cả 2 cách: dùng dấu ngoặc kép `\"...\"` và dấu `\\` escape"
+      ],
       "hint1": "Shell coi khoảng trắng là dấu phân tách giữa các arguments.",
       "hint2": "Cách 1 dùng quotes, cách 2 dùng backslash `\\ `.",
       "solutionMd": "- **Lý do tránh dấu cách:** Shell phân tách lệnh và đối số dựa trên khoảng trắng; tên có dấu cách dễ làm vỡ script nếu quên quote biến (`$file`). Nên dùng `-`, `_` hoặc `CamelCase`.\n- **2 cách thao tác hợp lệ:**\n```bash\n# Cách 1: Dùng dấu ngoặc kép\nls -l \"/tmp/my project/config file.txt\"\n\n# Cách 2: Dùng dấu backslash escape khoảng trắng\nls -l /tmp/my\\ project/config\\ file.txt\n```",
@@ -154,13 +184,17 @@
       "alternativeMd": "Dùng Tab completion để shell tự động chèn `\\ `.",
       "extensionMd": "Tìm hiểu thêm về `IFS` (Internal Field Separator) trong Bash.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 8
     },
     {
       "level": "debug",
       "title": "Debug lỗi `mkdir: cannot create directory` và `cd: No such file or directory`",
       "promptMd": "Học viên chạy chuỗi lệnh sau và gặp lỗi:\n```bash\ncd /opt\nmkdir dev/ops/devops/test\n```\nHệ thống báo `mkdir: cannot create directory 'dev/ops/devops/test': No such file or directory`. Hãy giải thích nguyên nhân (kèm lỗi thường gặp nếu thiếu quyền ở `/opt`) và sửa lại đúng.",
-      "criteria": ["Chỉ ra thiếu cờ `-p`", "Chỉ ra cần `sudo` nếu ghi vào `/opt` bằng user thường"],
+      "criteria": [
+        "Chỉ ra thiếu cờ `-p`",
+        "Chỉ ra cần `sudo` nếu ghi vào `/opt` bằng user thường"
+      ],
       "hint1": "Xem lại `3. linux commands.txt` dòng 304–306.",
       "hint2": "`mkdir` mặc định không tự tạo thư mục cha, và `/opt` thuộc sở hữu `root`.",
       "solutionMd": "- **Nguyên nhân 1:** Thiếu cờ `-p` (`--parents`) nên `mkdir` không tự tạo các thư mục cha `dev`, `ops`, `devops`.\n- **Nguyên nhân 2:** User thường (không phải `root`) không có quyền ghi trực tiếp vào `/opt` → sẽ gặp `Permission denied` nếu không có `sudo`.\n- **Lệnh đúng:**\n```bash\nsudo mkdir -p /opt/dev/ops/devops/test\n```",
@@ -170,13 +204,17 @@
       "alternativeMd": "Tạo trong `/tmp` nếu chỉ để test mà không cần quyền `sudo`.",
       "extensionMd": "Kiểm tra quyền sở hữu thư mục `/opt` bằng `ls -ld /opt`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 9
     },
     {
       "level": "debug",
       "title": "Debug lỗi đặt nhầm biến `$PS1` hoặc lạc đường dẫn khi dùng đường dẫn tương đối",
       "promptMd": "Một học viên đứng ở `/var/log/nginx` và chạy `cd etc/nginx` nhưng bị lỗi `No such file or directory`. Hãy giải thích sự khác nhau giữa đường dẫn tuyệt đối (absolute) và tương đối (relative), và đưa ra 2 cách sửa đúng.",
-      "criteria": ["Phân biệt đúng đường dẫn bắt đầu bằng `/` vs không có `/`", "Đưa ra cả 2 cách sửa (tuyệt đối và dùng `../..`)"],
+      "criteria": [
+        "Phân biệt đúng đường dẫn bắt đầu bằng `/` vs không có `/`",
+        "Đưa ra cả 2 cách sửa (tuyệt đối và dùng `../..`)"
+      ],
       "hint1": "Đường dẫn không bắt đầu bằng `/` được tính từ `pwd` hiện tại.",
       "hint2": "Từ `/var/log/nginx` lên `/` cần 3 lần `..`.",
       "solutionMd": "- **Nguyên nhân:** `etc/nginx` không có dấu `/` ở đầu nên là **đường dẫn tương đối**, Bash sẽ tìm `/var/log/nginx/etc/nginx` (không tồn tại).\n- **Cách 1 (Đường dẫn tuyệt đối - khuyên dùng):** `cd /etc/nginx`\n- **Cách 2 (Đường dẫn tương đối):** `cd ../../../etc/nginx`",
@@ -186,13 +224,17 @@
       "alternativeMd": "Dùng `cd -` nếu trước đó bạn vừa từ `/etc/nginx` chuyển sang `/var/log/nginx`.",
       "extensionMd": "Tìm hiểu cách tùy biến prompt `$PS1` hiện đường dẫn đầy đủ (`\\w`) vs chỉ tên thư mục cuối (`\\W`) trong `Study Guide` trang 44.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 10
     },
     {
       "level": "scenario",
       "title": "Tình huống thực tế: Server báo hết dung lượng đĩa, cần xác định nhanh thư mục phình to",
       "promptMd": "Cảnh báo hệ thống báo phân vùng `/` trên server Linux đã đầy 98%. Dựa vào `Linux Directories.pdf` và `Study Guide` (trang 82, 112), bạn chạy những lệnh nào (chỉ đọc, an toàn) để xác định phân vùng nào đầy và thư mục nào chiếm nhiều dung lượng nhất?",
-      "criteria": ["Dùng `df -hP` xem phân vùng", "Dùng `du -sh /*` hoặc `du -h --max-depth=1 /` tìm thư mục lớn"],
+      "criteria": [
+        "Dùng `df -hP` xem phân vùng",
+        "Dùng `du -sh /*` hoặc `du -h --max-depth=1 /` tìm thư mục lớn"
+      ],
       "hint1": "`df` kiểm tra dung lượng theo filesystem/partition; `du` kiểm tra dung lượng theo thư mục.",
       "hint2": "Kiểm tra `/var/log` và `/tmp` đầu tiên.",
       "solutionMd": "```bash\n# 1. Kiểm tra dung lượng từng phân vùng\ndf -hP\n\n# 2. Kiểm tra dung lượng các thư mục cấp 1 dưới /\nsudo du -h --max-depth=1 / 2>/dev/null | sort -hr\n\n# 3. Kiểm tra sâu vào /var/log (nơi hay phình to nhất)\nsudo du -sh /var/log/* | sort -hr | head -n 10\n```",
@@ -202,13 +244,17 @@
       "alternativeMd": "Dùng `ncdu` nếu được phép cài thêm công cụ.",
       "extensionMd": "Tìm hiểu `logrotate` để tự động xoay vòng file log.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 11
     },
     {
       "level": "project",
       "title": "Mini-Project cuối ngày: Viết Script Khảo sát Hệ thống Linux (System Inventory)",
       "promptMd": "Viết một tập hợp lệnh (lưu thành `/tmp/sys_report.sh` hoặc chạy trực tiếp) thu thập đầy đủ hồ sơ một máy chủ Linux mới nhận bàn giao: Hostname, OS, Kernel, Uptime, CPU, RAM, Disk, Default Target, và top 5 file mới nhất trong `/var/log`.",
-      "criteria": ["Thu thập đủ 8 thông số hệ thống", "Chạy được không lỗi trên Linux"],
+      "criteria": [
+        "Thu thập đủ 8 thông số hệ thống",
+        "Chạy được không lỗi trên Linux"
+      ],
       "hint1": "Kết hợp các lệnh trong `1. linux commands.txt` và `Study Guide` Ch 3.",
       "hint2": "Dùng `lscpu`, `free -m`, `df -hP`, `systemctl get-default`, `ls -ltr /var/log | tail -n 5`.",
       "solutionMd": "```bash\necho \"=== HOSTNAME & OS ===\"\nhostname\ncat /etc/os-release | head -n 4\nuname -r\nuptime\n\necho \"=== HARDWARE ===\"\nlscpu | grep -E \"Model name|CPU\\(s\\):\"\nfree -m\ndf -hP\n\necho \"=== BOOT TARGET & RECENT LOGS ===\"\nsystemctl get-default\nls -ltr /var/log | tail -n 5\n```",
@@ -218,7 +264,48 @@
       "alternativeMd": "Xuất kết quả ra file `/tmp/sysinfo.txt` bằng `>` (sẽ học ở Ngày 5).",
       "extensionMd": "So sánh với lệnh `lshw -short` hoặc `lsblk`.",
       "isSupplement": true,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 12
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Dùng `/proc` và `/sys` kiểm tra CPU, RAM và thời gian Uptime trực tiếp từ Kernel",
+      "promptMd": "Không dùng lệnh `lscpu` hay `free`, hãy đọc trực tiếp các file ảo trong `/proc` để lấy: (1) số lõi CPU và tên model CPU, (2) tổng RAM và RAM trống (`MemAvailable`), (3) thời gian máy đã bật (`uptime` tính bằng giây).",
+      "criteria": [
+        "Đọc đúng `/proc/cpuinfo`, `/proc/meminfo`, `/proc/uptime`.",
+        "Lọc ra được thông tin gọn bằng `grep` hoặc `head`."
+      ],
+      "hint1": "`/proc` là hệ thống file ảo nằm trên RAM do Linux Kernel tạo ra.",
+      "hint2": "Dùng `grep -E 'model name|processor' /proc/cpuinfo` và `head -n 5 /proc/meminfo`.",
+      "solutionMd": "```bash\n# 1. Xem số lõi và tên CPU\ngrep -E '^(processor|model name)' /proc/cpuinfo | head -n 6\n\n# 2. Xem tổng RAM & MemAvailable (kB)\ngrep -E '^(MemTotal|MemFree|MemAvailable)' /proc/meminfo\n\n# 3. Xem uptime (giây) và idle time\ncat /proc/uptime\n```\n**Output mẫu:**\n```text\nMemTotal:        7759460 kB\nMemAvailable:    5892100 kB\n```",
+      "explanationMd": "Mọi công cụ như `free`, `top`, `uptime` thực chất đều đọc dữ liệu thô từ các file trong `/proc`. Hiểu `/proc` giúp bạn kiểm tra hệ thống ngay cả trong container tối giản không có sẵn `procps`.",
+      "verifyMd": "Chạy 3 lệnh trên Ubuntu 24.04 và xác nhận `/proc/meminfo` trả về số kB hợp lệ.",
+      "pitfallsMd": "Cố gắng chỉnh sửa hoặc xóa file trong `/proc` (đây là file ảo phản ánh trạng thái kernel, không phải file lưu trên ổ đĩa).",
+      "alternativeMd": "Dùng `nproc` để lấy nhanh số lõi CPU khả dụng.",
+      "extensionMd": "Kiểm tra `/proc/loadavg` để xem load average 1 phút, 5 phút, 15 phút.",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `cd: too many arguments` và `rm` nhầm do biến chưa bọc ngoặc kép",
+      "promptMd": "Một đồng nghiệp chạy lệnh `DIR=/tmp/My Folder` rồi gõ `cd $DIR` thì nhận lỗi `bash: cd: too many arguments`. Hãy giải thích nguyên nhân Word Splitting trong Bash và viết lại chuỗi lệnh tạo, đi vào và xóa an toàn thư mục có dấu cách.",
+      "criteria": [
+        "Giải thích đúng cơ chế tách từ (Word Splitting) của Bash khi biến chứa khoảng trắng không có ngoặc kép.",
+        "Dùng ngoặc kép `\"$DIR\"` ở cả lúc gán, `mkdir -p`, `cd`, và `rm -rf`."
+      ],
+      "hint1": "Khi gán `DIR=/tmp/My Folder` không có ngoặc kép, Bash hiểu `Folder` là một lệnh!",
+      "hint2": "Luôn bọc `\"$VAR\"` khi dùng biến chứa đường dẫn.",
+      "solutionMd": "```bash\n# Khai báo đúng (bọc ngoặc kép)\nDIR=\"/tmp/My Folder\"\n\n# Tạo, đi vào và kiểm tra an toàn\nmkdir -p \"$DIR\"\ncd \"$DIR\"\npwd\n\n# Quay ra và dọn dẹp an toàn (chỉ định rõ đường dẫn đầy đủ)\ncd /tmp\nrm -rf \"$DIR\"\n```",
+      "explanationMd": "Nếu không bọc `\"$DIR\"`, `cd $DIR` bị tách thành `cd /tmp/My Folder` (2 đối số) gây lỗi; nguy hiểm hơn nếu dùng `rm -rf $DIR`, Bash sẽ xóa `/tmp/My` và `Folder` riêng rẽ!",
+      "verifyMd": "Chạy trên Ubuntu container: `pwd` in ra `/tmp/My Folder` và `rm -rf \"$DIR\"` xóa sạch không lỗi.",
+      "pitfallsMd": "Dùng `rm -rf $DIR/` khi `$DIR` bị rỗng có thể biến thành `rm -rf /`.",
+      "alternativeMd": "Tránh đặt tên thư mục/file có khoảng trắng trên server Linux (dùng dấu gạch dưới `_` hoặc gạch ngang `-`).",
+      "extensionMd": "Cài `shellcheck` để tự động cảnh báo mọi biến chưa bọc ngoặc kép trong script.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -253,33 +340,67 @@
           "Configuration stored in text files",
           "Always use GUI instead of CLI"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
-      "explanationMd": "Linux tránh captive UI (tránh phụ thuộc GUI) và lưu cấu hình trong text files."
+      "explanationMd": "Linux tránh captive UI (tránh phụ thuộc GUI) và lưu cấu hình trong text files.",
+      "orderIndex": 1
     },
     {
       "type": "single",
       "level": "remember",
       "questionMd": "Lệnh nào hiển thị phiên bản Linux Kernel đang chạy?",
-      "payload": { "options": ["cat /etc/hostname", "uname -r", "pwd", "free -m"], "correctIndex": 1 },
-      "explanationMd": "`uname -r` in ra kernel release (ví dụ `4.15.0-72-generic`)."
+      "payload": {
+        "options": [
+          "cat /etc/hostname",
+          "uname -r",
+          "pwd",
+          "free -m"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`uname -r` in ra kernel release (ví dụ `4.15.0-72-generic`).",
+      "orderIndex": 2
     },
     {
       "type": "order",
       "level": "understand",
       "questionMd": "Sắp xếp đúng thứ tự 4 bước quá trình khởi động (Boot Sequence) của Linux theo `Study Guide` trang 68:",
       "payload": {
-        "items": ["INIT Process (systemd)", "BIOS POST", "Kernel Initialization", "Boot Loader (GRUB2)"],
-        "correctOrder": ["BIOS POST", "Boot Loader (GRUB2)", "Kernel Initialization", "INIT Process (systemd)"]
+        "items": [
+          "INIT Process (systemd)",
+          "BIOS POST",
+          "Kernel Initialization",
+          "Boot Loader (GRUB2)"
+        ],
+        "correctOrder": [
+          "BIOS POST",
+          "Boot Loader (GRUB2)",
+          "Kernel Initialization",
+          "INIT Process (systemd)"
+        ]
       },
-      "explanationMd": "BIOS kiểm tra phần cứng → GRUB2 nạp Kernel → Kernel khởi tạo driver & mount rootfs → `systemd` (PID 1) chạy dịch vụ."
+      "explanationMd": "BIOS kiểm tra phần cứng → GRUB2 nạp Kernel → Kernel khởi tạo driver & mount rootfs → `systemd` (PID 1) chạy dịch vụ.",
+      "orderIndex": 3
     },
     {
       "type": "single",
       "level": "remember",
       "questionMd": "Trong `systemd`, target nào tương ứng với chế độ Server CLI (tương đương Runlevel 3)?",
-      "payload": { "options": ["graphical.target", "multi-user.target", "poweroff.target", "rescue.target"], "correctIndex": 1 },
-      "explanationMd": "`multi-user.target` là chế độ đa người dùng dòng lệnh (Runlevel 3); `graphical.target` là Runlevel 5."
+      "payload": {
+        "options": [
+          "graphical.target",
+          "multi-user.target",
+          "poweroff.target",
+          "rescue.target"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`multi-user.target` là chế độ đa người dùng dòng lệnh (Runlevel 3); `graphical.target` là Runlevel 5.",
+      "orderIndex": 4
     },
     {
       "type": "match",
@@ -293,56 +414,111 @@
           "/opt": "Phần mềm bên thứ 3 cài đặt thêm"
         }
       },
-      "explanationMd": "`/etc` chứa config, `/var/log` chứa log, `/proc` chứa thông tin kernel/process ảo, `/opt` chứa ứng dụng bên thứ 3."
+      "explanationMd": "`/etc` chứa config, `/var/log` chứa log, `/proc` chứa thông tin kernel/process ảo, `/opt` chứa ứng dụng bên thứ 3.",
+      "orderIndex": 5
     },
     {
       "type": "single",
       "level": "remember",
       "questionMd": "Trong shell prompt của Linux, ký tự `#` ở cuối dấu nhắc thường biểu thị điều gì?",
-      "payload": { "options": ["Đang ở thư mục /tmp", "Đang đăng nhập với quyền root (superuser)", "Lệnh vừa chạy bị lỗi", "Đang dùng hệ điều hành Windows"], "correctIndex": 1 },
-      "explanationMd": "User thường dùng `$`, còn `root` dùng `#` để cảnh báo quyền tối cao."
+      "payload": {
+        "options": [
+          "Đang ở thư mục /tmp",
+          "Đang đăng nhập với quyền root (superuser)",
+          "Lệnh vừa chạy bị lỗi",
+          "Đang dùng hệ điều hành Windows"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "User thường dùng `$`, còn `root` dùng `#` để cảnh báo quyền tối cao.",
+      "orderIndex": 6
     },
     {
       "type": "single",
       "level": "understand",
       "questionMd": "Trong `Welcome-to-Shell-Slides.pdf`, biểu thức `~jason` mở rộng thành đường dẫn nào?",
-      "payload": { "options": ["/root/jason", "/home/jason", "/etc/jason", "/var/jason"], "correctIndex": 1 },
-      "explanationMd": "`~username` mở rộng thành home directory của user đó (`/home/jason`, riêng `~root` là `/root`)."
+      "payload": {
+        "options": [
+          "/root/jason",
+          "/home/jason",
+          "/etc/jason",
+          "/var/jason"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`~username` mở rộng thành home directory của user đó (`/home/jason`, riêng `~root` là `/root`).",
+      "orderIndex": 7
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Muốn liệt kê toàn bộ file (kể cả file ẩn) sắp xếp theo thời gian sửa đổi sao cho file mới nhất nằm ở dòng cuối cùng, bạn dùng lệnh nào?",
-      "payload": { "options": ["ls -la", "ls -latr", "ls -R", "ls -F"], "correctIndex": 1 },
-      "explanationMd": "`-l` (chi tiết), `-a` (ẩn), `-t` (thời gian), `-r` (đảo ngược để mới nhất ở dưới cùng)."
+      "payload": {
+        "options": [
+          "ls -la",
+          "ls -latr",
+          "ls -R",
+          "ls -F"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`-l` (chi tiết), `-a` (ẩn), `-t` (thời gian), `-r` (đảo ngược để mới nhất ở dưới cùng).",
+      "orderIndex": 8
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Lệnh nào sau đây tạo được đồng thời cây thư mục `/opt/a/b/c` ngay cả khi `/opt/a` và `/opt/a/b` chưa tồn tại?",
-      "payload": { "options": ["mkdir /opt/a/b/c", "mkdir -p /opt/a/b/c", "touch -p /opt/a/b/c", "cd /opt/a/b/c"], "correctIndex": 1 },
-      "explanationMd": "Cờ `-p` (`--parents`) tự động tạo các thư mục cha còn thiếu."
+      "payload": {
+        "options": [
+          "mkdir /opt/a/b/c",
+          "mkdir -p /opt/a/b/c",
+          "touch -p /opt/a/b/c",
+          "cd /opt/a/b/c"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "Cờ `-p` (`--parents`) tự động tạo các thư mục cha còn thiếu.",
+      "orderIndex": 9
     },
     {
       "type": "truefalse",
       "level": "understand",
       "questionMd": "Lệnh `rmdir` có thể xóa ngay lập tức một thư mục đang chứa nhiều file con bên trong.",
-      "payload": { "answer": false },
-      "explanationMd": "Sai. `rmdir` chỉ xóa được thư mục **rỗng**. Muốn xóa thư mục có nội dung phải dùng `rm -r`."
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. `rmdir` chỉ xóa được thư mục **rỗng**. Muốn xóa thư mục có nội dung phải dùng `rm -r`.",
+      "orderIndex": 10
     },
     {
       "type": "single",
       "level": "remember",
       "questionMd": "Lệnh `cd -` thực hiện chức năng gì?",
-      "payload": { "options": ["Về thư mục gốc /", "Lên 1 cấp thư mục cha", "Quay lại thư mục làm việc trước đó", "Xóa thư mục hiện tại"], "correctIndex": 2 },
-      "explanationMd": "`cd -` chuyển nhanh về thư mục ngay trước đó (`$OLDPWD`)."
+      "payload": {
+        "options": [
+          "Về thư mục gốc /",
+          "Lên 1 cấp thư mục cha",
+          "Quay lại thư mục làm việc trước đó",
+          "Xóa thư mục hiện tại"
+        ],
+        "correctIndex": 2
+      },
+      "explanationMd": "`cd -` chuyển nhanh về thư mục ngay trước đó (`$OLDPWD`).",
+      "orderIndex": 11
     },
     {
       "type": "fill",
       "level": "remember",
       "questionMd": "Điền tên biến môi trường chứa danh sách các thư mục mà shell tìm kiếm khi bạn gõ tên một lệnh thực thi:",
-      "payload": { "acceptedAnswers": ["PATH", "$PATH"] },
-      "explanationMd": "Biến `$PATH` chứa các đường dẫn phân tách bởi dấu `:`."
+      "payload": {
+        "acceptedAnswers": [
+          "PATH",
+          "$PATH"
+        ]
+      },
+      "explanationMd": "Biến `$PATH` chứa các đường dẫn phân tách bởi dấu `:`.",
+      "orderIndex": 12
     },
     {
       "type": "single",
@@ -357,14 +533,24 @@
         ],
         "correctIndex": 1
       },
-      "explanationMd": "Built-in command chạy trực tiếp trong tiến trình shell hiện tại (nhờ vậy `cd` mới đổi được thư mục của shell)."
+      "explanationMd": "Built-in command chạy trực tiếp trong tiến trình shell hiện tại (nhờ vậy `cd` mới đổi được thư mục của shell).",
+      "orderIndex": 13
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Khi chạy `ls -F`, kết quả hiện `web@`. Ký tự `@` cho biết `web` là gì?",
-      "payload": { "options": ["Thư mục", "File thực thi", "Symbolic link (liên kết mềm)", "File ẩn"], "correctIndex": 2 },
-      "explanationMd": "Trong `ls -F`: `/` là thư mục, `*` là executable, `@` là symbolic link."
+      "payload": {
+        "options": [
+          "Thư mục",
+          "File thực thi",
+          "Symbolic link (liên kết mềm)",
+          "File ẩn"
+        ],
+        "correctIndex": 2
+      },
+      "explanationMd": "Trong `ls -F`: `/` là thư mục, `*` là executable, `@` là symbolic link.",
+      "orderIndex": 14
     },
     {
       "type": "single",
@@ -379,7 +565,8 @@
         ],
         "correctIndex": 0
       },
-      "explanationMd": "`02 - Linux Handout.pdf` Slide 26: `/usr/local` chia nhỏ theo `bin/etc/lib` (như docker, minikube), còn `/opt` gom nguyên bộ ứng dụng không tách rời."
+      "explanationMd": "`02 - Linux Handout.pdf` Slide 26: `/usr/local` chia nhỏ theo `bin/etc/lib` (như docker, minikube), còn `/opt` gom nguyên bộ ứng dụng không tách rời.",
+      "orderIndex": 15
     },
     {
       "type": "single",
@@ -394,42 +581,174 @@
         ],
         "correctIndex": 1
       },
-      "explanationMd": "Không có `/` ở đầu → shell tìm `/home/devops/var/log` nên báo không tồn tại."
+      "explanationMd": "Không có `/` ở đầu → shell tìm `/home/devops/var/log` nên báo không tồn tại.",
+      "orderIndex": 16
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "Thư mục `/proc` và `/sys` trên Linux có đặc điểm gì khác với `/etc` và `/var`?",
+      "payload": {
+        "options": [
+          "Là hệ thống file ảo (virtual filesystem) nằm trên RAM phản ánh trạng thái Kernel/tiến trình, không chiếm dung lượng ổ đĩa",
+          "Chứa toàn bộ file cài đặt phần mềm bên thứ 3",
+          "Chỉ tồn tại trên hệ điều hành Windows",
+          "Là nơi lưu mật khẩu người dùng đã mã hóa"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`/proc` và `/sys` là giao diện ảo của Kernel; `/opt` chứa app bên thứ 3, `/etc/shadow` lưu mật khẩu mã hóa."
+    },
+    {
+      "orderIndex": 18,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Lệnh `type cd` trên Bash cho biết `cd` là một file nhị phân nằm ở `/usr/bin/cd`.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. `cd` là một **shell built-in** vì nó phải thay đổi thư mục làm việc của chính tiến trình shell hiện tại."
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi gõ `ls -ltr /var/log`, vì sao file mới sửa đổi gần nhất lại nằm ở dòng dưới cùng?",
+      "payload": {
+        "options": [
+          "Vì `-t` sắp xếp theo thời gian mới nhất trước, còn `-r` đảo ngược thứ tự đó",
+          "Vì `-l` luôn xếp theo kích thước tăng dần",
+          "Vì `-r` liệt kê đệ quy toàn bộ thư mục con",
+          "Vì `/var/log` mặc định xếp theo bảng chữ cái ngược"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`-t` = sort by modification time (newest first); `-r` = reverse order; `-R` viết hoa mới là recursive."
+    },
+    {
+      "orderIndex": 20,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Tiến trình đầu tiên được Kernel khởi chạy khi Linux boot với `PID 1` trên các distro hiện đại (Ubuntu/RHEL 7+) là `____`.",
+      "payload": {
+        "acceptedAnswers": [
+          "systemd",
+          "/sbin/init"
+        ]
+      },
+      "explanationMd": "`systemd` là tiến trình `PID 1` chịu trách nhiệm khởi động toàn bộ dịch vụ và quản lý các target."
     }
   ],
   "flashcards": [
-    { "frontMd": "5 nguyên tắc cốt lõi của Linux?", "backMd": "1. Everything is a file\n2. Small single-purpose programs\n3. Chain programs together\n4. Avoid captive UI\n5. Config in text files", "tags": ["M02", "Linux"] },
-    { "frontMd": "4 bước Boot Sequence của Linux?", "backMd": "BIOS POST -> GRUB2 Boot Loader -> Kernel Init -> INIT (systemd PID 1)", "tags": ["M02", "Boot"] },
-    { "frontMd": "`multi-user.target` vs `graphical.target`?", "backMd": "`multi-user.target` = Runlevel 3 (CLI Server). `graphical.target` = Runlevel 5 (GUI).", "tags": ["M02", "Systemd"] },
-    { "frontMd": "Chức năng của `/etc`, `/var/log`, `/proc`, `/opt`?", "backMd": "`/etc`: file config; `/var/log`: logs; `/proc`: thông tin ảo kernel/process; `/opt`: phần mềm bên thứ 3.", "tags": ["M02", "FHS"] },
-    { "frontMd": "Ý nghĩa của `ls -latr`?", "backMd": "Liệt kê chi tiết (`-l`), gồm file ẩn (`-a`), xếp theo thời gian (`-t`) đảo ngược (`-r`, mới nhất ở cuối).", "tags": ["M02", "CLI"] },
-    { "frontMd": "Phân biệt `type cd` vs `type ls`?", "backMd": "`cd` là shell built-in; `ls` là external binary command nằm trong `$PATH`.", "tags": ["M02", "Shell"] }
+    {
+      "frontMd": "5 nguyên tắc cốt lõi của Linux?",
+      "backMd": "1. Everything is a file\n2. Small single-purpose programs\n3. Chain programs together\n4. Avoid captive UI\n5. Config in text files",
+      "tags": [
+        "M02",
+        "Linux"
+      ]
+    },
+    {
+      "frontMd": "4 bước Boot Sequence của Linux?",
+      "backMd": "BIOS POST -> GRUB2 Boot Loader -> Kernel Init -> INIT (systemd PID 1)",
+      "tags": [
+        "M02",
+        "Boot"
+      ]
+    },
+    {
+      "frontMd": "`multi-user.target` vs `graphical.target`?",
+      "backMd": "`multi-user.target` = Runlevel 3 (CLI Server). `graphical.target` = Runlevel 5 (GUI).",
+      "tags": [
+        "M02",
+        "Systemd"
+      ]
+    },
+    {
+      "frontMd": "Chức năng của `/etc`, `/var/log`, `/proc`, `/opt`?",
+      "backMd": "`/etc`: file config; `/var/log`: logs; `/proc`: thông tin ảo kernel/process; `/opt`: phần mềm bên thứ 3.",
+      "tags": [
+        "M02",
+        "FHS"
+      ]
+    },
+    {
+      "frontMd": "Ý nghĩa của `ls -latr`?",
+      "backMd": "Liệt kê chi tiết (`-l`), gồm file ẩn (`-a`), xếp theo thời gian (`-t`) đảo ngược (`-r`, mới nhất ở cuối).",
+      "tags": [
+        "M02",
+        "CLI"
+      ]
+    },
+    {
+      "frontMd": "Phân biệt `type cd` vs `type ls`?",
+      "backMd": "`cd` là shell built-in; `ls` là external binary command nằm trong `$PATH`.",
+      "tags": [
+        "M02",
+        "Shell"
+      ]
+    }
   ],
   "interviewQuestions": [
     {
       "questionMd": "Hãy mô tả quá trình khởi động (Boot Sequence) của một hệ điều hành Linux?",
       "answerMd": "Gồm 4 giai đoạn chính: (1) BIOS/UEFI POST kiểm tra phần cứng và tìm thiết bị boot; (2) Boot Loader (GRUB2) hiển thị menu và nạp Linux Kernel + initramfs vào RAM; (3) Kernel khởi tạo phần cứng/drivers và mount root filesystem; (4) Kernel khởi chạy tiến trình đầu tiên là `systemd` (PID 1) để bật các services theo default target (ví dụ `multi-user.target`).",
       "difficulty": "medium",
-      "tags": ["M02", "Linux"]
+      "tags": [
+        "M02",
+        "Linux"
+      ]
     },
     {
       "questionMd": "Thư mục `/proc` và `/dev` khác gì với `/etc` và `/var`?",
       "answerMd": "`/etc` và `/var` lưu file thật trên ổ đĩa (cấu hình và dữ liệu/log biến đổi). `/dev` chứa device files đại diện cho phần cứng (block/character). `/proc` là hệ thống file ảo (pseudo-filesystem) nằm trong RAM do Kernel tạo ra để phản ánh trạng thái CPU, RAM, tiến trình theo thời gian thực.",
       "difficulty": "medium",
-      "tags": ["M02", "FHS"]
+      "tags": [
+        "M02",
+        "FHS"
+      ]
     },
     {
       "questionMd": "Làm sao kiểm tra một lệnh là built-in của shell hay file thực thi ngoài, và xử lý khi gõ lệnh báo `command not found`?",
       "answerMd": "Dùng `type <cmd>` để biết built-in hay đường dẫn file thực thi. Nếu báo `command not found`, kiểm tra xem chương trình đã cài chưa (`which`, `find`) và thư mục chứa file thực thi có nằm trong biến môi trường `$PATH` hay không.",
       "difficulty": "easy",
-      "tags": ["M02", "Shell"]
+      "tags": [
+        "M02",
+        "Shell"
+      ]
     }
   ],
   "resources": [
-    { "title": "Linux Directory Structure Slides", "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/02_Directories/Linux-Directory-Structure-Slides.pdf", "resourceType": "slides", "note": "22 slides" },
-    { "title": "Linux Directories Quick Reference", "sourcePath": "Lesson 3. Linux Server Administration/Linux Directories.pdf", "resourceType": "reference", "note": "18 thư mục gốc" },
-    { "title": "Linux Basics Study Guide (Ch 1–3)", "sourcePath": "Lesson 5. Ansible/Linux-Basics-Course-Study-Guide-1-1.pdf", "resourceType": "guide", "note": "Trang 1–84" },
-    { "title": "02 - Linux Handout (Slides 1–31)", "sourcePath": "NEW handouts + checklists/02 - Linux Handout.pdf", "resourceType": "handout", "note": "OS, VM, FHS" },
-    { "title": "Linux Commands Lab 1", "sourcePath": "Lesson 4. Vagrant/LinuxCommands/1. linux commands.txt", "resourceType": "lab", "note": "Nhật ký lệnh thực hành" }
+    {
+      "title": "Linux Directory Structure Slides",
+      "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/02_Directories/Linux-Directory-Structure-Slides.pdf",
+      "resourceType": "slides",
+      "note": "22 slides"
+    },
+    {
+      "title": "Linux Directories Quick Reference",
+      "sourcePath": "Lesson 3. Linux Server Administration/Linux Directories.pdf",
+      "resourceType": "reference",
+      "note": "18 thư mục gốc"
+    },
+    {
+      "title": "Linux Basics Study Guide (Ch 1–3)",
+      "sourcePath": "Lesson 5. Ansible/Linux-Basics-Course-Study-Guide-1-1.pdf",
+      "resourceType": "guide",
+      "note": "Trang 1–84"
+    },
+    {
+      "title": "02 - Linux Handout (Slides 1–31)",
+      "sourcePath": "NEW handouts + checklists/02 - Linux Handout.pdf",
+      "resourceType": "handout",
+      "note": "OS, VM, FHS"
+    },
+    {
+      "title": "Linux Commands Lab 1",
+      "sourcePath": "Lesson 4. Vagrant/LinuxCommands/1. linux commands.txt",
+      "resourceType": "lab",
+      "note": "Nhật ký lệnh thực hành"
+    }
   ]
 }

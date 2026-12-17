@@ -16,8 +16,8 @@
     "Thời lượng: Lý thuyết + Demo (90p) · Lab chính (60p) · 12 Bài tập (90p) · Mindset + Trắc nghiệm + Flashcards (30p)."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. 3 Luồng Chuẩn (Standard Streams) & I/O Redirection\nTheo `04_cp_remove/Input-Output-and-Redirection.pdf` và `Study Guide` (trang 116–124):\n```mermaid\nflowchart LR\n  In[\"stdin (FD 0)<br/>Bàn phím / <\"] --> Cmd[\"Lệnh Linux\"]\n  Cmd -->|\"stdout (FD 1) > hoặc >>\"| Out[\"Màn hình / File\"]\n  Cmd -->|\"stderr (FD 2) 2> hoặc 2>>\"| Err[\"Màn hình / Error Log\"]\n```\n- `>` : Ghi đè (overwrite) stdout vào file. `>>` : Ghi nối thêm (append) vào cuối file.\n- `2>` / `2>>` : Chuyển hướng riêng `stderr` (lỗi).\n- `2>&1` hoặc `&>` / `&>>` : Gộp cả `stdout` và `stderr` vào cùng một đích.\n- `/dev/null` (\"Hố đen\" Linux): Loại bỏ output không mong muốn (`ls /etc /nonexistent > /dev/null 2>&1`).\n- `tee [-a] file` : Vừa in ra màn hình vừa ghi vào file.\n\n---\n\n## 2. Pipes (`|`) & Bộ lọc Văn bản (`grep`, `cut`, `awk`, `sed`, `tr`, `wc`)\nTheo `Searching-in-Files-and-Pipes.pdf`, `LinuxQuickstartV5.pdf` và `4. linux commands.txt`:\n| Lệnh | Chức năng | Ví dụ chuẩn từ tài liệu |\n|---|---|---|\n| `grep` | Tìm dòng khớp mẫu (`-i` không hoa thường, `-v` đảo ngược, `-r`/`-R` đệ quy, `-n` số dòng, `-c` đếm) | `grep -iR firewall /etc/` |\n| `cut` | Cắt cột theo dấu phân tách (`-d`) và số trường (`-f`) | `cut -d: -f1 /etc/passwd` |\n| `awk` | Xử lý cột linh hoạt (mặc định tách theo khoảng trắng, `-F` đổi dấu phân tách) | `awk -F':' '{print $1}' /etc/passwd` |\n| `sed` | Sửa luồng văn bản (`-i` sửa trực tiếp vào file) | `sed -i 's/tech/tools/g' devopstools` |\n| `tr` / `column` | Thay thế ký tự / Căn bảng đẹp | `tr ':' ' ' | column -t` |\n| `wc` | Đếm dòng (`-l`), từ (`-w`), byte (`-c`) | `wc -l < /etc/passwd` |\n| `strings` | Trích xuất chuỗi ký tự đọc được từ file nhị phân | `strings /bin/ls | head` |\n\n---\n\n## 3. So sánh File (`diff`, `sdiff`, `vimdiff`) & Aliases\n- `diff f1 f2`: Hiển thị dòng khác nhau dạng `Line1-Action-Line2` (`a`dd, `c`hange, `d`elete) với dấu `<` và `>`.\n- `sdiff f1 f2`: So sánh song song 2 cột (`|` khác nhau, `<` chỉ có ở trái, `>` chỉ có ở phải).\n- `vimdiff f1 f2`: So sánh trực quan trong Vim (`Ctrl-w w` chuyển cửa sổ, `:qa` thoát).\n- `alias cls='clear'`, `unalias cls`, `unalias -a`. Lưu lâu dài vào `~/.bashrc` hoặc `~/.bash_profile`.",
-  "walkthroughMd": "### Walkthrough: Redirection & Text Processing theo `4. linux commands.txt` và `5. linux commands.txt`\n```bash\n# 1. Ghi thông tin hệ thống vào file và xóa sạch file cũ bằng /dev/null\nuptime > /tmp/sysinfo.txt\nfree -m >> /tmp/sysinfo.txt\ndf -h >> /tmp/sysinfo.txt\ncat /tmp/sysinfo.txt\n\n# 2. Gộp stdout và stderr\nls /etc/hostname /khong_ton_tai &> /tmp/cmd_all.log\ncat /tmp/cmd_all.log\n\n# 3. Pipeline grep + cut + sort + column (Bài tập Slide 10 Searching-in-Files)\ngrep \"nologin\" /etc/passwd | cut -d: -f1,7 | tr ':' ' ' | sort | column -t | head -n 5\n```",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 2. Do Lab Everything/Linux_Training/04_cp_remove/Input-Output-and-Redirection.pdf` | Toàn bộ | `stdin (0)`, `stdout (1)`, `stderr (2)`, `>`, `>>`, `2>`, `2>&1`, `/dev/null` |\n| 2 | `Lesson 2. Do Lab Everything/Linux_Training/04_cp_remove/Searching-in-Files-and-Pipes.pdf` | Toàn bộ | `grep` (`-i`, `-v`, `-R`, `-n`, `-E`), Pipe `|`, `cut`, `tr`, `wc`, `sort`, `uniq` |\n| 3 | `Lesson 2. Do Lab Everything/Linux_Training/04_cp_remove/Comparing-Files.pdf` & `Working-with-Aliases.pdf` | Toàn bộ | `diff -u`, `sdiff`, `vimdiff`; tạo và lưu `alias` trong `~/.bashrc` |\n| 4 | `Lesson 4. Vagrant/LinuxCommands/4. linux commands.txt` & `5. linux commands.txt` | Toàn bộ | Lab thực hành `grep`, `awk`, `sed`, `cut`, redirection |\n\n---\n\n## 1. 3 Luồng Chuẩn (Standard Streams) & I/O Redirection\nTheo `04_cp_remove/Input-Output-and-Redirection.pdf` và `Study Guide` (trang 116–124):\n```mermaid\nflowchart LR\n  In[\"stdin (FD 0)<br/>Bàn phím / <\"] --> Cmd[\"Lệnh Linux\"]\n  Cmd -->|\"stdout (FD 1) > hoặc >>\"| Out[\"Màn hình / File\"]\n  Cmd -->|\"stderr (FD 2) 2> hoặc 2>>\"| Err[\"Màn hình / Error Log\"]\n```\n- `>` : Ghi đè (overwrite) stdout vào file. `>>` : Ghi nối thêm (append) vào cuối file.\n- `2>` / `2>>` : Chuyển hướng riêng `stderr` (lỗi).\n- `2>&1` hoặc `&>` / `&>>` : Gộp cả `stdout` và `stderr` vào cùng một đích.\n- `/dev/null` (\"Hố đen\" Linux): Loại bỏ output không mong muốn (`ls /etc /nonexistent > /dev/null 2>&1`).\n- `tee [-a] file` : Vừa in ra màn hình vừa ghi vào file.\n\n---\n\n## 2. Pipes (`|`) & Bộ lọc Văn bản (`grep`, `cut`, `awk`, `sed`, `tr`, `wc`)\nTheo `Searching-in-Files-and-Pipes.pdf`, `LinuxQuickstartV5.pdf` và `4. linux commands.txt`:\n| Lệnh | Chức năng | Ví dụ chuẩn từ tài liệu |\n|---|---|---|\n| `grep` | Tìm dòng khớp mẫu (`-i` không hoa thường, `-v` đảo ngược, `-r`/`-R` đệ quy, `-n` số dòng, `-c` đếm) | `grep -iR firewall /etc/` |\n| `cut` | Cắt cột theo dấu phân tách (`-d`) và số trường (`-f`) | `cut -d: -f1 /etc/passwd` |\n| `awk` | Xử lý cột linh hoạt (mặc định tách theo khoảng trắng, `-F` đổi dấu phân tách) | `awk -F':' '{print $1}' /etc/passwd` |\n| `sed` | Sửa luồng văn bản (`-i` sửa trực tiếp vào file) | `sed -i 's/tech/tools/g' devopstools` |\n| `tr` / `column` | Thay thế ký tự / Căn bảng đẹp | `tr ':' ' ' | column -t` |\n| `wc` | Đếm dòng (`-l`), từ (`-w`), byte (`-c`) | `wc -l < /etc/passwd` |\n| `strings` | Trích xuất chuỗi ký tự đọc được từ file nhị phân | `strings /bin/ls | head` |\n\n---\n\n## 3. So sánh File (`diff`, `sdiff`, `vimdiff`) & Aliases\n- `diff f1 f2`: Hiển thị dòng khác nhau dạng `Line1-Action-Line2` (`a`dd, `c`hange, `d`elete) với dấu `<` và `>`.\n- `sdiff f1 f2`: So sánh song song 2 cột (`|` khác nhau, `<` chỉ có ở trái, `>` chỉ có ở phải).\n- `vimdiff f1 f2`: So sánh trực quan trong Vim (`Ctrl-w w` chuyển cửa sổ, `:qa` thoát).\n- `alias cls='clear'`, `unalias cls`, `unalias -a`. Lưu lâu dài vào `~/.bashrc` hoặc `~/.bash_profile`.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **Lỗi `Permission denied` khi chạy script hoặc mở file:** Kiểm tra quyền thực thi (`ls -l`), thêm `chmod +x` cho script hoặc kiểm tra nhóm user (`id`) và quyền thư mục cha.\n- **Lỗi `No such file or directory` dù nhìn thấy tên file:** Kiểm tra đường dẫn tương đối vs tuyệt đối (`pwd`), dấu cách trong tên file (cần bọc ngoặc kép `\"$FILE\"`), hoặc file dùng line ending `CRLF` từ Windows (xử lý bằng `sed -i 's/\\r$//' file`).\n- **Lỗi `command not found`:** Kiểm tra lại tên lệnh, biến `$PATH` (`echo $PATH`), hoặc cài đặt gói còn thiếu bằng `apt`/`yum`.",
+  "walkthroughMd": "### Walkthrough chi tiết: I/O Redirection, Pipes & Bộ lọc văn bản\n\n#### Bước 1: Tạo file log mẫu và thực hành `>`, `>>`, `2>&1`\n```bash\nprintf \"10.0.0.1 GET /api/orders 200\n10.0.0.2 POST /api/pay 500\n10.0.0.1 GET /api/orders 200\n10.0.0.3 GET /api/users 404\n\" > /tmp/access.log\nls /nonexistent_path > /tmp/out.log 2>&1 || true\ncat /tmp/out.log\n```\n- **Output mong đợi:** `ls: cannot access '/nonexistent_path': No such file or directory` được ghi vào `/tmp/out.log` vì `2>&1` đứng sau `>`.\n\n#### Bước 2: Chuỗi Pipe phân tích Access Log (`grep | awk | sort | uniq -c`)\n```bash\ngrep -v \" 200$\" /tmp/access.log\nawk '{print $1}' /tmp/access.log | sort | uniq -c | sort -nr\n```\n- **Output mong đợi:**\n  ```text\n        2 10.0.0.1\n        1 10.0.0.3\n        1 10.0.0.2\n  ```\n\n#### Bước 3: Chỉnh sửa file cấu hình an toàn bằng `sed -i.bak` và đối chiếu `diff -u`\n```bash\nsed -i.bak 's/10.0.0.1/10.0.0.99/g' /tmp/access.log\ndiff -u /tmp/access.log.bak /tmp/access.log || true\n```\n- **Giải thích:** `-i.bak` luôn giữ lại bản sao trước khi sửa để đối chiếu hoặc khôi phục khi nhầm regex.",
   "summaryMd": "- `0 = stdin`, `1 = stdout`, `2 = stderr`; dùng `2>&1` hoặc `&>` để gộp output và lỗi; `/dev/null` để bỏ qua output.\n- `grep`, `cut`, `awk`, `sed -i`, `wc -l`, `sort`, `tee` là bộ công cụ xử lý log/config cốt lõi.\n- `diff` / `sdiff` / `vimdiff` giúp đối chiếu thay đổi file cấu hình trước khi deploy.\n- `alias` tạo lệnh tắt tạm thời, muốn giữ vĩnh viễn phải lưu vào `~/.bashrc` hoặc `~/.bash_profile`.",
   "nextDayNoteMd": "Ngày mai (**Ngày 6**), bạn sẽ học **Quản trị Users, Groups, File Permissions (`chmod`, `chown`, `umask`) và `sudo`/`visudo`** — kiến thức bảo mật bắt buộc trên mọi server Linux.",
   "lab": {
@@ -25,14 +25,17 @@
     "objectiveMd": "Thực hành chuỗi lọc dữ liệu thực tế từ `Searching-in-Files-and-Pipes.pdf` (Slide 10) và `LinuxQuickstartV5.pdf` (Lab 4).",
     "requirementsMd": "1. Tạo file `/tmp/devopstools.txt` gồm 5 dòng chứa từ khóa `tech` (ví dụ `linux tech`, `docker tech`, `jenkins tech`...).\n2. Dùng `sed -i` thay toàn bộ `tech` thành `tools`, đối chiếu sự khác biệt với bản sao gốc bằng `diff`.\n3. Từ `/etc/passwd`, trích xuất danh sách user có shell `/bin/bash` hoặc `/bin/sh`, lấy cột username (cột 1) và home directory (cột 6), sắp xếp theo bảng chữ cái và căn cột đẹp bằng `column -t`, lưu ra `/tmp/shell_users.txt` bằng `tee`.\n4. Chạy `ls /etc /khong_ton_tai` sao cho stdout lưu vào `/tmp/ok.log` và stderr lưu vào `/tmp/err.log`.",
     "verifyMd": "Kiểm tra `cat /tmp/shell_users.txt`, `cat /tmp/err.log` (chứa thông báo lỗi), và `grep -c tools /tmp/devopstools.txt` trả về 5.",
-    "solutionMd": "```bash\n# 1 & 2. Tạo file, backup, sửa bằng sed và so sánh bằng diff\ncat << 'EOF' > /tmp/devopstools.txt\nlinux tech\ngit tech\nansible tech\ndocker tech\njenkins tech\nEOF\ncp /tmp/devopstools.txt /tmp/devopstools.orig\nsed -i 's/tech/tools/g' /tmp/devopstools.txt\ndiff /tmp/devopstools.orig /tmp/devopstools.txt\n\n# 3. Pipeline lọc /etc/passwd + tee\ngrep -E \"/bin/(bash|sh)$\" /etc/passwd | cut -d: -f1,6 | tr ':' ' ' | sort | column -t | tee /tmp/shell_users.txt\n\n# 4. Tách stdout và stderr\nls /etc /khong_ton_tai 1> /tmp/ok.log 2> /tmp/err.log\ncat /tmp/err.log\n```"
+    "solutionMd": "```bash\n# 1 & 2. Tạo file, backup, sửa bằng sed và so sánh bằng diff\ncat << 'EOF' > /tmp/devopstools.txt\nlinux tech\ngit tech\nansible tech\ndocker tech\njenkins tech\nEOF\ncp /tmp/devopstools.txt /tmp/devopstools.orig\nsed -i 's/tech/tools/g' /tmp/devopstools.txt\ndiff /tmp/devopstools.orig /tmp/devopstools.txt\n\n# 3. Pipeline lọc /etc/passwd + tee\ngrep -E \"/bin/(bash|sh)$\" /etc/passwd | cut -d: -f1,6 | tr ':' ' ' | sort | column -t | tee /tmp/shell_users.txt\n\n# 4. Tách stdout và stderr\nls /etc /khong_ton_tai 1> /tmp/ok.log 2> /tmp/err.log\ncat /tmp/err.log\n```",
+    "isVerified": true
   },
   "exercises": [
     {
       "level": "basic",
       "title": "Phân biệt `>` và `>>` khi ghi file",
       "promptMd": "Viết lệnh ghi dòng `Server Start` vào `/tmp/boot.log` (tạo mới/ghi đè), sau đó nối thêm dòng `DB Connected` vào cuối file đó mà không làm mất dòng đầu.",
-      "criteria": ["Dùng `>` cho dòng 1 và `>>` cho dòng 2"],
+      "criteria": [
+        "Dùng `>` cho dòng 1 và `>>` cho dòng 2"
+      ],
       "hint1": "`>` sẽ xóa trắng nội dung cũ nếu file đã tồn tại.",
       "hint2": "`>>` là append (nối thêm vào cuối).",
       "solutionMd": "```bash\necho \"Server Start\" > /tmp/boot.log\necho \"DB Connected\" >> /tmp/boot.log\ncat /tmp/boot.log\n```",
@@ -42,13 +45,16 @@
       "alternativeMd": "Dùng `printf \"Server Start\\nDB Connected\\n\" > /tmp/boot.log`.",
       "extensionMd": "Tìm hiểu `set -o noclobber` để ngăn Bash ghi đè nhầm file bằng `>`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 1
     },
     {
       "level": "basic",
       "title": "Lọc dòng với `grep -i`, `grep -v` và đếm kết quả",
       "promptMd": "Trên file `/etc/passwd`: (1) tìm các dòng chứa `root` không phân biệt hoa thường, (2) hiển thị các dòng KHÔNG chứa `nologin`, (3) đếm số dòng không chứa `nologin`.",
-      "criteria": ["Dùng đúng `grep -i`, `grep -v`, `grep -vc` hoặc `| wc -l`"],
+      "criteria": [
+        "Dùng đúng `grep -i`, `grep -v`, `grep -vc` hoặc `| wc -l`"
+      ],
       "hint1": "Xem lại `Searching-in-Files-and-Pipes.pdf` và `4. linux commands.txt`.",
       "hint2": "Cờ `-v` đảo ngược điều kiện khớp (invert match).",
       "solutionMd": "```bash\ngrep -i \"root\" /etc/passwd\ngrep -v \"nologin\" /etc/passwd\ngrep -vc \"nologin\" /etc/passwd\n```",
@@ -58,13 +64,17 @@
       "alternativeMd": "`grep -v \"nologin\" /etc/passwd | wc -l`.",
       "extensionMd": "Dùng `grep -E '^[^#]' /etc/ansible/ansible.cfg` để lọc bỏ dòng trống và comment.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 2
     },
     {
       "level": "basic",
       "title": "Tạo và gỡ Alias tạm thời & vĩnh viễn",
       "promptMd": "Tạo alias `ll='ls -latr'` và `ports='ss -tulpn'`, kiểm tra danh sách alias hiện tại, thử xóa `ll` bằng `unalias`, và cho biết file nào cần thêm để giữ alias sau khi mở terminal mới.",
-      "criteria": ["Đúng cú pháp `alias`, `unalias`", "Nêu đúng `~/.bashrc` hoặc `~/.bash_profile`"],
+      "criteria": [
+        "Đúng cú pháp `alias`, `unalias`",
+        "Nêu đúng `~/.bashrc` hoặc `~/.bash_profile`"
+      ],
       "hint1": "Không được có khoảng trắng quanh dấu `=` khi khai báo `alias`.",
       "hint2": "Xem lại `Working-with-Aliases.pdf` Slide 6–7.",
       "solutionMd": "```bash\nalias ll='ls -latr'\nalias ports='ss -tulpn'\nalias\nunalias ll\n\n# Lưu vĩnh viễn:\necho \"alias ll='ls -latr'\" >> ~/.bashrc\nsource ~/.bashrc\n```",
@@ -74,13 +84,16 @@
       "alternativeMd": "Lưu vào `~/.bash_profile` hoặc `~/.bash_aliases` (trên Ubuntu).",
       "extensionMd": "Chạy `\\ls` để gọi lệnh gốc bỏ qua alias.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 3
     },
     {
       "level": "medium",
       "title": "Trích xuất cột với `cut` và `awk` (`4. linux commands.txt`)",
       "promptMd": "Từ `/etc/passwd`, dùng cả `cut` và `awk` để in ra cặp `username -> UID` (cột 1 và cột 3, phân tách bởi `:`) của 5 dòng đầu tiên.",
-      "criteria": ["Viết đúng cả lệnh `cut` và lệnh `awk -F':'`"],
+      "criteria": [
+        "Viết đúng cả lệnh `cut` và lệnh `awk -F':'`"
+      ],
       "hint1": "Xem lại `4. linux commands.txt` dòng 401–420.",
       "hint2": "`awk -F':' '{print $1 \" -> \" $3}'`.",
       "solutionMd": "```bash\n# Dùng cut:\nhead -n 5 /etc/passwd | cut -d: -f1,3 --output-delimiter=\" -> \"\n\n# Dùng awk:\nhead -n 5 /etc/passwd | awk -F':' '{print $1 \" -> \" $3}'\n```",
@@ -90,13 +103,17 @@
       "alternativeMd": "Dùng `awk -F':' 'NR<=5 {print $1, $3}' /etc/passwd`.",
       "extensionMd": "Lọc ra các user có UID >= 1000 bằng `awk -F':' '$3 >= 1000 {print $1}' /etc/passwd`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 4
     },
     {
       "level": "medium",
       "title": "Xóa sạch nội dung file và triệt tiêu lỗi bằng `/dev/null` (`5. linux commands.txt`)",
       "promptMd": "Thực hiện: (1) chạy `find /etc -name \"*.conf\"` và ẩn toàn bộ thông báo `Permission denied` (stderr) bằng `/dev/null`, (2) làm rỗng nội dung file `/tmp/sysinfo.txt` mà không xóa file bằng `/dev/null`.",
-      "criteria": ["Dùng `2> /dev/null` cho lệnh `find`", "Dùng `cat /dev/null > /tmp/sysinfo.txt` hoặc `: > /tmp/sysinfo.txt`"],
+      "criteria": [
+        "Dùng `2> /dev/null` cho lệnh `find`",
+        "Dùng `cat /dev/null > /tmp/sysinfo.txt` hoặc `: > /tmp/sysinfo.txt`"
+      ],
       "hint1": "Xem lại `Input-Output-and-Redirection.pdf` Slide 6 và `5. linux commands.txt`.",
       "hint2": "`/dev/null` khi đọc trả về EOF (rỗng), khi ghi sẽ nuốt sạch dữ liệu.",
       "solutionMd": "```bash\n# 1. Ẩn stderr của find\nfind /etc -name \"*.conf\" 2> /dev/null\n\n# 2. Làm rỗng file giữ nguyên inode/quyền\ncat /dev/null > /tmp/sysinfo.txt\n```",
@@ -106,13 +123,17 @@
       "alternativeMd": "`truncate -s 0 /tmp/sysinfo.txt`.",
       "extensionMd": "Thử chạy `> /tmp/sysinfo.txt` (cách viết tắt của Bash).",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 5
     },
     {
       "level": "medium",
       "title": "So sánh file cấu hình với `diff`, `sdiff` và `vimdiff`",
       "promptMd": "Tạo 2 file `/tmp/v1.conf` và `/tmp/v2.conf` khác nhau ở 2 dòng. Chạy `diff`, `diff -u`, `sdiff` để đối chiếu và giải thích các ký hiệu `<`, `>`, `|`, `a/c/d`.",
-      "criteria": ["Chạy đúng `diff`, `diff -u`, `sdiff`", "Giải thích chính xác ý nghĩa ký hiệu"],
+      "criteria": [
+        "Chạy đúng `diff`, `diff -u`, `sdiff`",
+        "Giải thích chính xác ý nghĩa ký hiệu"
+      ],
       "hint1": "Xem lại `Comparing-Files.pdf` Slides 2–6.",
       "hint2": "Trong `diff`, `a` = add, `c` = change, `d` = delete; `<` là file 1, `>` là file 2.",
       "solutionMd": "```bash\nprintf \"port=80\\nhost=localhost\\nmode=dev\\n\" > /tmp/v1.conf\nprintf \"port=8080\\nhost=localhost\\nmode=dev\\nssl=on\\n\" > /tmp/v2.conf\ndiff /tmp/v1.conf /tmp/v2.conf\ndiff -u /tmp/v1.conf /tmp/v2.conf\nsdiff /tmp/v1.conf /tmp/v2.conf\n```\n- `diff`: `1c1` (dòng 1 đổi thành dòng 1), `3a4` (sau dòng 3 thêm dòng 4); `<` thuộc file 1, `>` thuộc file 2.\n- `sdiff`: `|` (dòng khác nhau), `>` (chỉ có ở file 2), `<` (chỉ có ở file 1).",
@@ -122,13 +143,17 @@
       "alternativeMd": "Dùng `vimdiff /tmp/v1.conf /tmp/v2.conf` để xem màu trực quan.",
       "extensionMd": "Thử tạo bản vá với `diff -u v1.conf v2.conf > changes.patch`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 6
     },
     {
       "level": "advanced",
       "title": "Sửa file cấu hình hàng loạt an toàn với `sed -i.bak`",
       "promptMd": "Có một file `/etc/selinux/config` (bản copy thử ở `/tmp/selinux_config`) chứa dòng `SELINUX=enforcing`. Hãy viết lệnh `sed` tạo tự động bản backup `.bak` trước khi đổi `SELINUX=enforcing` thành `SELINUX=disabled`, rồi kiểm tra lại bằng `diff`.",
-      "criteria": ["Dùng `sed -i.bak` để tự backup", "Xác nhận thay đổi bằng `diff`"],
+      "criteria": [
+        "Dùng `sed -i.bak` để tự backup",
+        "Xác nhận thay đổi bằng `diff`"
+      ],
       "hint1": "Xem lại `4. linux commands.txt` dòng 131 (`sed -i`).",
       "hint2": "`sed -i.bak 's/SELINUX=enforcing/SELINUX=disabled/'` tự sinh file `.bak`.",
       "solutionMd": "```bash\necho \"SELINUX=enforcing\" > /tmp/selinux_config\nsed -i.bak 's/SELINUX=enforcing/SELINUX=disabled/' /tmp/selinux_config\ndiff /tmp/selinux_config.bak /tmp/selinux_config\n```",
@@ -138,13 +163,16 @@
       "alternativeMd": "Dùng `sed -i '/^SELINUX=/s/enforcing/disabled/' /tmp/selinux_config` để nhắm chính xác dòng bắt đầu bằng `SELINUX=`.",
       "extensionMd": "Tìm hiểu `sed -n '10,20p'` để in riêng từ dòng 10 đến 20.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 7
     },
     {
       "level": "advanced",
       "title": "Phân tích Access Log giả lập bằng chuỗi Pipes (`awk | sort | uniq -c`)",
       "promptMd": "Cho file `/tmp/access.log` có các dòng dạng `192.168.1.10 GET /api 200`. Viết một dòng lệnh pipe hoàn chỉnh để thống kê top 3 địa chỉ IP gửi nhiều request nhất (hiển thị số lần và IP).",
-      "criteria": ["Dùng đúng `awk '{print $1}' | sort | uniq -c | sort -nr | head -n 3`"],
+      "criteria": [
+        "Dùng đúng `awk '{print $1}' | sort | uniq -c | sort -nr | head -n 3`"
+      ],
       "hint1": "`uniq -c` chỉ đếm các dòng trùng nhau nằm **liền kề**, nên bắt buộc phải `sort` trước.",
       "hint2": "Sau `uniq -c`, dùng `sort -nr` để xếp từ cao xuống thấp.",
       "solutionMd": "```bash\nawk '{print $1}' /tmp/access.log | sort | uniq -c | sort -nr | head -n 3\n```",
@@ -154,13 +182,17 @@
       "alternativeMd": "Dùng mảng kết hợp ngay trong `awk`: `awk '{cnt[$1]++} END {for (ip in cnt) print cnt[ip], ip}' /tmp/access.log | sort -nr | head -n 3`.",
       "extensionMd": "Lọc riêng các request trả về mã lỗi `500` trước khi đếm IP.",
       "isSupplement": true,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 8
     },
     {
       "level": "debug",
       "title": "Debug lỗi `2>&1 > file.log` (Sai thứ tự chuyển hướng)",
       "promptMd": "Học viên muốn gộp cả stdout và stderr vào `/tmp/out.log` nên gõ: `ls /etc/hostname /khong_ton_tai 2>&1 > /tmp/out.log`. Nhưng trên màn hình vẫn hiện lỗi `No such file or directory` còn `/tmp/out.log` chỉ chứa `/etc/hostname`! Giải thích vì sao và sửa lại đúng.",
-      "criteria": ["Giải thích được shell đọc redirection từ trái sang phải", "Sửa thành `> /tmp/out.log 2>&1` hoặc `&> /tmp/out.log`"],
+      "criteria": [
+        "Giải thích được shell đọc redirection từ trái sang phải",
+        "Sửa thành `> /tmp/out.log 2>&1` hoặc `&> /tmp/out.log`"
+      ],
       "hint1": "Tại thời điểm shell đọc `2>&1`, FD `1` (stdout) đang trỏ đi đâu?",
       "hint2": "Lúc đó FD `1` vẫn đang trỏ ra màn hình, sau đó `> /tmp/out.log` mới đổi FD `1` vào file!",
       "solutionMd": "- **Nguyên nhân:** Shell xử lý redirection **từ trái sang phải**.\n  1. `2>&1`: cho FD `2` trỏ tới nơi FD `1` đang trỏ lúc đó (chính là **màn hình**).\n  2. `> /tmp/out.log`: mới đổi FD `1` sang file, còn FD `2` vẫn ở màn hình!\n- **Cách sửa đúng:** Đưa `> /tmp/out.log` ra trước:\n```bash\nls /etc/hostname /khong_ton_tai > /tmp/out.log 2>&1\n# Hoặc cú pháp gọn của Bash:\nls /etc/hostname /khong_ton_tai &> /tmp/out.log\n```",
@@ -170,13 +202,17 @@
       "alternativeMd": "Dùng `&>` (ghi đè) hoặc `&>>` (ghi nối) trong Bash.",
       "extensionMd": "Thử kiểm tra với `grep` sau khi gộp cả stdout và stderr.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 9
     },
     {
       "level": "debug",
       "title": "Debug lỗi `grep` khi chạy trên tên thư mục quên `-R` (`4. linux commands.txt`)",
       "promptMd": "Trong `4. linux commands.txt` (dòng 369–370), học viên chạy `grep -i selinux /etc/` và bị báo `grep: /etc/: Is a directory`. Giải thích lỗi và viết lại lệnh đúng để tìm chuỗi `SELINUX` trong toàn bộ file dưới `/etc/`.",
-      "criteria": ["Chỉ ra thiếu cờ `-r` / `-R` (recursive)", "Xử lý được các thông báo Permission denied khi đọc `/etc` bằng `2>/dev/null`"],
+      "criteria": [
+        "Chỉ ra thiếu cờ `-r` / `-R` (recursive)",
+        "Xử lý được các thông báo Permission denied khi đọc `/etc` bằng `2>/dev/null`"
+      ],
       "hint1": "`grep` mặc định chỉ đọc file, không tự đi vào thư mục con.",
       "hint2": "Thêm `-r` (hoặc `-R`) và `2>/dev/null` nếu chạy bằng user thường.",
       "solutionMd": "- **Nguyên nhân:** `/etc/` là thư mục, `grep` mặc định chỉ đọc file thường nên báo `Is a directory`.\n- **Lệnh đúng:**\n```bash\ngrep -iR \"selinux\" /etc/ 2>/dev/null\n```",
@@ -186,13 +222,18 @@
       "alternativeMd": "Dùng `grep -rn` để hiện kèm số dòng.",
       "extensionMd": "Dùng `--include=\"*.conf\"` để `grep -r` chỉ quét các file `.conf`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 10
     },
     {
       "level": "scenario",
       "title": "Tình huống thực tế: Lọc nhanh lỗi trong 10 file log và gửi báo cáo",
       "promptMd": "Ứng dụng vừa bị chậm đột ngột. Trong `/var/log/app/` có 10 file `.log`. Bạn cần: (1) tìm tất cả dòng chứa `ERROR` hoặc `TIMEOUT` (không phân biệt hoa thường) kèm tên file và số dòng, (2) đếm tổng số dòng lỗi, (3) lưu toàn bộ danh sách lỗi ra `/tmp/incident_errors.txt` đồng thời xem ngay trên màn hình.",
-      "criteria": ["Dùng `grep -inE`", "Dùng `tee` để vừa lưu file vừa xem", "Dùng `wc -l` đếm lỗi"],
+      "criteria": [
+        "Dùng `grep -inE`",
+        "Dùng `tee` để vừa lưu file vừa xem",
+        "Dùng `wc -l` đếm lỗi"
+      ],
       "hint1": "`grep -E \"ERROR|TIMEOUT\"` cho phép tìm nhiều từ khóa cùng lúc.",
       "hint2": "`-n` in số dòng, `-H` (mặc định khi nhiều file) in tên file.",
       "solutionMd": "```bash\ngrep -inE \"ERROR|TIMEOUT\" /var/log/app/*.log | tee /tmp/incident_errors.txt\nwc -l < /tmp/incident_errors.txt\n```",
@@ -202,13 +243,18 @@
       "alternativeMd": "Thêm `-C 3` (Context 3 dòng trước/sau) để thấy stacktrace quanh dòng lỗi.",
       "extensionMd": "Tìm hiểu thêm `-A` (After) và `-B` (Before) trong `Study Guide` trang 118.",
       "isSupplement": true,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 11
     },
     {
       "level": "project",
       "title": "Mini-Project cuối ngày: Bộ lọc danh sách User hệ thống (`Searching-in-Files` Slide 10)",
       "promptMd": "Hoàn thành bài tập kinh điển ở Slide 10 `Searching-in-Files-and-Pipes.pdf` (mở rộng cho hệ thống): Từ `/etc/passwd`, lọc tất cả các tài khoản có shell hợp lệ (không phải `nologin` và không phải `/bin/false`), tách ra 3 cột `Username`, `UID`, `HomeDir`, sắp xếp theo thứ tự bảng chữ cái của `Username`, định dạng thành bảng ngay ngắn và lưu bản sao vào `/tmp/active_users_table.txt`.",
-      "criteria": ["Loại bỏ đúng `nologin` và `false`", "Tách đúng cột 1, 3, 6", "Sắp xếp và căn bảng bằng `sort` + `column -t` + `tee`"],
+      "criteria": [
+        "Loại bỏ đúng `nologin` và `false`",
+        "Tách đúng cột 1, 3, 6",
+        "Sắp xếp và căn bảng bằng `sort` + `column -t` + `tee`"
+      ],
       "hint1": "Dùng `grep -vE 'nologin|false' /etc/passwd`.",
       "hint2": "Dùng `awk -F':' '{print $1, $3, $6}' | sort | column -t | tee /tmp/active_users_table.txt`.",
       "solutionMd": "```bash\ngrep -vE \"nologin|/bin/false\" /etc/passwd | awk -F':' '{print $1, $3, $6}' | sort | column -t | tee /tmp/active_users_table.txt\n```",
@@ -218,7 +264,48 @@
       "alternativeMd": "`grep -vE \"nologin|/bin/false\" /etc/passwd | cut -d: -f1,3,6 | tr ':' ' ' | sort | column -t`.",
       "extensionMd": "Thêm tiêu đề cột `USER UID HOME` ở dòng đầu bảng bằng `sed '1i USER UID HOME'`.",
       "isSupplement": false,
-      "isVerified": false
+      "isVerified": true,
+      "orderIndex": 12
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Xử lý văn bản nâng cao với `awk` (lọc điều kiện & tính tổng) và `tr`",
+      "promptMd": "Cho file access log giả lập `/tmp/web.log` gồm 4 cột: `IP METHOD PATH STATUS` (ví dụ `10.0.0.1 GET /api 200`, `10.0.0.2 POST /pay 502`, `10.0.0.1 GET /health 200`). Dùng `awk` in ra chỉ các dòng có mã lỗi `>= 500`, đồng thời đếm tổng số request lỗi 5xx.",
+      "criteria": [
+        "Dùng `awk '$4 >= 500 {print $0; count++} END {print \"Total 5xx:\", count}'`.",
+        "Xử lý trường hợp `count == 0` in ra `0` thay vì rỗng."
+      ],
+      "hint1": "Trong `awk`, `$4` là cột thứ 4 (STATUS), khối `END { ... }` chạy sau khi đọc hết file.",
+      "hint2": "Ghi `count+0` ở khối `END` để đảm bảo in ra `0` nếu không có lỗi nào.",
+      "solutionMd": "```bash\nprintf \"10.0.0.1 GET /api 200\\n10.0.0.2 POST /pay 502\\n10.0.0.1 GET /health 200\\n10.0.0.3 POST /pay 500\\n\" > /tmp/web.log\n\nawk '$4 >= 500 {print $1, $3, $4; c++} END {print \"Total 5xx:\", c+0}' /tmp/web.log\n```\n**Output mong đợi:**\n```text\n10.0.0.2 /pay 502\n10.0.0.3 /pay 500\nTotal 5xx: 2\n```",
+      "explanationMd": "`awk` mạnh hơn `cut` vì tự tách khoảng trắng liên tiếp, hỗ trợ lọc biểu thức số (`$4 >= 500`) và thống kê tổng hợp trong `END` chỉ với 1 lần đọc file.",
+      "verifyMd": "Chạy trên Ubuntu container xác nhận in ra đúng 2 dòng 5xx và `Total 5xx: 2`.",
+      "pitfallsMd": "Dùng `cut -d' ' -f4` trên file có nhiều dấu cách liên tiếp sẽ lấy sai cột.",
+      "alternativeMd": "Dùng `grep -E ' 5[0-9]{2}$' /tmp/web.log | wc -l` để đếm nhanh số dòng.",
+      "extensionMd": "Dùng `awk` đếm số lần xuất hiện của từng mã HTTP status (`cnt[$4]++`).",
+      "isSupplement": true,
+      "isVerified": true
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `sed` thay thế URL chứa dấu `/` và lỗi `grep` tìm chuỗi bắt đầu bằng `-`",
+      "promptMd": "Một script gặp 2 lỗi: (1) `sed 's/http://old/https://new/g' config.txt` báo lỗi `unknown option to 's'`; (2) `grep '-v' app.log` không tìm chữ `-v` mà hiểu nhầm là cờ đảo ngược. Hãy sửa cả 2 lệnh.",
+      "criteria": [
+        "Đổi ký tự phân cách trong `sed` từ `/` sang `|` hoặc `#` (`sed 's|http://old|https://new|g'`).",
+        "Dùng `grep -F -- '-v' app.log` hoặc `-e '-v'`."
+      ],
+      "hint1": "`sed` cho phép dùng bất kỳ ký tự nào ngay sau chữ `s` làm dấu phân cách.",
+      "hint2": "`--` báo cho `grep` biết kết thúc danh sách flags, phần sau là pattern.",
+      "solutionMd": "```bash\n# 1. Đổi delimiter của sed thành |\nprintf \"url=http://old/api\\nflag=-v\\n\" > /tmp/sed_test.txt\nsed -i 's|http://old|https://new|g' /tmp/sed_test.txt\n\n# 2. Tìm chuỗi bắt đầu bằng dấu gạch ngang bằng --\ngrep -F -- '-v' /tmp/sed_test.txt\n```",
+      "explanationMd": "Khi chuỗi chứa `/`, dùng `|` làm delimiter giúp tránh phải escape `\\/` rối mắt; `--` ngăn shell/CLI hiểu nhầm chuỗi `-v` là option.",
+      "verifyMd": "Chạy trên Ubuntu container: file đổi thành `https://new/api` và `grep` in ra `flag=-v`.",
+      "pitfallsMd": "Quên không escape dấu `/` hoặc dùng `-i` trên macOS BSD `sed` mà không truyền `''` (`sed -i ''`).",
+      "alternativeMd": "Dùng `grep -e '-v' file` cũng cho kết quả tương tự.",
+      "extensionMd": "Kết hợp `sed -n '10,20p' file` để trích xuất đúng khoảng dòng từ 10 đến 20.",
+      "isSupplement": true,
+      "isVerified": true
     }
   ],
   "mindsetItems": [
@@ -253,7 +340,8 @@
           "stderr": "2"
         }
       },
-      "explanationMd": "0 = stdin (đầu vào), 1 = stdout (đầu ra chuẩn), 2 = stderr (đầu ra lỗi)."
+      "explanationMd": "0 = stdin (đầu vào), 1 = stdout (đầu ra chuẩn), 2 = stderr (đầu ra lỗi).",
+      "orderIndex": 1
     },
     {
       "type": "single",
@@ -268,14 +356,24 @@
         ],
         "correctIndex": 1
       },
-      "explanationMd": "`>` overwrite file; `>>` append vào cuối file."
+      "explanationMd": "`>` overwrite file; `>>` append vào cuối file.",
+      "orderIndex": 2
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Lệnh nào vừa hiển thị output lên màn hình vừa ghi đồng thời vào file `report.txt`?",
-      "payload": { "options": ["cat report.txt", "tee report.txt", "grep report.txt", "wc -l report.txt"], "correctIndex": 1 },
-      "explanationMd": "`tee` chia luồng dữ liệu thành 2 nhánh: ra `stdout` và ghi vào file."
+      "payload": {
+        "options": [
+          "cat report.txt",
+          "tee report.txt",
+          "grep report.txt",
+          "wc -l report.txt"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`tee` chia luồng dữ liệu thành 2 nhánh: ra `stdout` và ghi vào file.",
+      "orderIndex": 3
     },
     {
       "type": "single",
@@ -290,7 +388,8 @@
         ],
         "correctIndex": 1
       },
-      "explanationMd": "Phải mở file cho FD 1 trước (`> /tmp/all.log`), rồi mới trỏ FD 2 sang FD 1 (`2>&1`)."
+      "explanationMd": "Phải mở file cho FD 1 trước (`> /tmp/all.log`), rồi mới trỏ FD 2 sang FD 1 (`2>&1`).",
+      "orderIndex": 4
     },
     {
       "type": "single",
@@ -305,7 +404,8 @@
         ],
         "correctIndex": 1
       },
-      "explanationMd": "Mọi dữ liệu ghi vào `/dev/null` đều bị hủy bỏ ngay lập tức."
+      "explanationMd": "Mọi dữ liệu ghi vào `/dev/null` đều bị hủy bỏ ngay lập tức.",
+      "orderIndex": 5
     },
     {
       "type": "multi",
@@ -318,16 +418,31 @@
           "`-n`: hiển thị số dòng",
           "`-r`: tìm đệ quy trong thư mục"
         ],
-        "correctIndices": [0, 1, 2, 3]
+        "correctIndices": [
+          0,
+          1,
+          2,
+          3
+        ]
       },
-      "explanationMd": "Cả 4 cờ `-i`, `-v`, `-n`, `-r` đều là các cờ cốt lõi của `grep`."
+      "explanationMd": "Cả 4 cờ `-i`, `-v`, `-n`, `-r` đều là các cờ cốt lõi của `grep`.",
+      "orderIndex": 6
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Để lấy cột thứ 1 từ file `/etc/passwd` (phân tách bằng `:`), lệnh nào đúng?",
-      "payload": { "options": ["cut -d: -f1 /etc/passwd", "cut -f: -d1 /etc/passwd", "grep -d: -f1 /etc/passwd", "wc -l /etc/passwd"], "correctIndex": 0 },
-      "explanationMd": "`-d` là delimiter (`:`), `-f` là field number (`1`)."
+      "payload": {
+        "options": [
+          "cut -d: -f1 /etc/passwd",
+          "cut -f: -d1 /etc/passwd",
+          "grep -d: -f1 /etc/passwd",
+          "wc -l /etc/passwd"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`-d` là delimiter (`:`), `-f` là field number (`1`).",
+      "orderIndex": 7
     },
     {
       "type": "single",
@@ -342,52 +457,99 @@
         ],
         "correctIndex": 1
       },
-      "explanationMd": "`-i` (in-place) ghi trực tiếp thay đổi vào file; `s/.../.../g` thay toàn bộ."
+      "explanationMd": "`-i` (in-place) ghi trực tiếp thay đổi vào file; `s/.../.../g` thay toàn bộ.",
+      "orderIndex": 8
     },
     {
       "type": "fill",
       "level": "remember",
       "questionMd": "Điền tên lệnh dùng để trích xuất các chuỗi văn bản đọc được từ một file nhị phân (binary file):",
-      "payload": { "acceptedAnswers": ["strings"] },
-      "explanationMd": "Theo `Searching-in-Files-and-Pipes.pdf` Slide 6, lệnh `strings` đọc các chuỗi printable từ file binary."
+      "payload": {
+        "acceptedAnswers": [
+          "strings"
+        ]
+      },
+      "explanationMd": "Theo `Searching-in-Files-and-Pipes.pdf` Slide 6, lệnh `strings` đọc các chuỗi printable từ file binary.",
+      "orderIndex": 9
     },
     {
       "type": "single",
       "level": "remember",
       "questionMd": "Để so sánh hai file song song theo 2 cột trái-phải trên terminal, bạn dùng lệnh nào?",
-      "payload": { "options": ["diff", "sdiff", "grep", "sort"], "correctIndex": 1 },
-      "explanationMd": "`sdiff` hiển thị side-by-side 2 cột."
+      "payload": {
+        "options": [
+          "diff",
+          "sdiff",
+          "grep",
+          "sort"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`sdiff` hiển thị side-by-side 2 cột.",
+      "orderIndex": 10
     },
     {
       "type": "truefalse",
       "level": "understand",
       "questionMd": "Lệnh `alias cls='clear'` sẽ tự động được giữ lại vĩnh viễn sau khi bạn tắt terminal và đăng nhập lại.",
-      "payload": { "answer": false },
-      "explanationMd": "Sai. `alias` chạy trực tiếp chỉ tồn tại trong phiên shell hiện tại; muốn giữ lâu dài phải ghi vào `~/.bashrc` hoặc `~/.bash_profile`."
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. `alias` chạy trực tiếp chỉ tồn tại trong phiên shell hiện tại; muốn giữ lâu dài phải ghi vào `~/.bashrc` hoặc `~/.bash_profile`.",
+      "orderIndex": 11
     },
     {
       "type": "single",
       "level": "apply",
       "questionMd": "Lệnh nào đếm chính xác số dòng trong `/etc/passwd`?",
-      "payload": { "options": ["wc -w /etc/passwd", "wc -l /etc/passwd", "wc -c /etc/passwd", "ls -l /etc/passwd"], "correctIndex": 1 },
-      "explanationMd": "`wc -l` đếm số dòng (`lines`), `-w` đếm từ, `-c` đếm byte."
+      "payload": {
+        "options": [
+          "wc -w /etc/passwd",
+          "wc -l /etc/passwd",
+          "wc -c /etc/passwd",
+          "ls -l /etc/passwd"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`wc -l` đếm số dòng (`lines`), `-w` đếm từ, `-c` đếm byte.",
+      "orderIndex": 12
     },
     {
       "type": "order",
       "level": "apply",
       "questionMd": "Sắp xếp đúng thứ tự pipeline để đếm số lần xuất hiện của từng IP từ cột 1 của file `access.log` và xếp từ cao xuống thấp:",
       "payload": {
-        "items": ["uniq -c", "sort -nr", "awk '{print $1}' access.log", "sort"],
-        "correctOrder": ["awk '{print $1}' access.log", "sort", "uniq -c", "sort -nr"]
+        "items": [
+          "uniq -c",
+          "sort -nr",
+          "awk '{print $1}' access.log",
+          "sort"
+        ],
+        "correctOrder": [
+          "awk '{print $1}' access.log",
+          "sort",
+          "uniq -c",
+          "sort -nr"
+        ]
       },
-      "explanationMd": "Trích xuất cột 1 → `sort` gom dòng giống nhau lại gần → `uniq -c` đếm → `sort -nr` xếp giảm dần."
+      "explanationMd": "Trích xuất cột 1 → `sort` gom dòng giống nhau lại gần → `uniq -c` đếm → `sort -nr` xếp giảm dần.",
+      "orderIndex": 13
     },
     {
       "type": "single",
       "level": "understand",
       "questionMd": "Trong `awk -F':' '{print $1}' /etc/passwd`, tham số `-F':'` có tác dụng gì?",
-      "payload": { "options": ["Đọc file từ cuối lên", "Chỉ định dấu phân tách cột (Field Separator) là dấu hai chấm", "Bỏ qua dòng lỗi", "In ra 1 dòng duy nhất"], "correctIndex": 1 },
-      "explanationMd": "`-F` đặt Field Separator (mặc định là khoảng trắng/tab)."
+      "payload": {
+        "options": [
+          "Đọc file từ cuối lên",
+          "Chỉ định dấu phân tách cột (Field Separator) là dấu hai chấm",
+          "Bỏ qua dòng lỗi",
+          "In ra 1 dòng duy nhất"
+        ],
+        "correctIndex": 1
+      },
+      "explanationMd": "`-F` đặt Field Separator (mặc định là khoảng trắng/tab).",
+      "orderIndex": 14
     },
     {
       "type": "single",
@@ -402,7 +564,8 @@
         ],
         "correctIndex": 1
       },
-      "explanationMd": "`^#` là dòng bắt đầu bằng `#`, `^$` là dòng trống; `grep -v` loại bỏ cả hai để đọc nhanh cấu hình thực tế."
+      "explanationMd": "`^#` là dòng bắt đầu bằng `#`, `^$` là dòng trống; `grep -v` loại bỏ cả hai để đọc nhanh cấu hình thực tế.",
+      "orderIndex": 15
     },
     {
       "type": "single",
@@ -417,42 +580,173 @@
         ],
         "correctIndex": 0
       },
-      "explanationMd": "`awk` tự động gộp nhiều khoảng trắng/tab liên tiếp làm 1 delimiter, còn `cut` tách từng ký tự delimiter đơn lẻ."
+      "explanationMd": "`awk` tự động gộp nhiều khoảng trắng/tab liên tiếp làm 1 delimiter, còn `cut` tách từng ký tự delimiter đơn lẻ.",
+      "orderIndex": 16
+    },
+    {
+      "orderIndex": 17,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "Vì sao lệnh `ls /khong_ton_tai 2>&1 > out.log` vẫn in thông báo lỗi ra màn hình thay vì ghi vào `out.log`?",
+      "payload": {
+        "options": [
+          "Vì `2>&1` thực hiện trước nên `stderr` trỏ vào màn hình cũ trước khi `stdout` được chuyển sang `out.log`",
+          "Vì `ls` không hỗ trợ `2>&1`",
+          "Vì thiếu dấu `|` giữa `2>&1` và `>`",
+          "Vì `out.log` chỉ nhận dữ liệu từ `stdin`"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Bash xử lý chuyển hướng từ trái sang phải; phải viết `> out.log 2>&1`."
+    },
+    {
+      "orderIndex": 18,
+      "type": "fill",
+      "level": "remember",
+      "questionMd": "Thiết bị đặc biệt trên Linux hoạt động như 'hố đen' dùng để vứt bỏ hoàn toàn dữ liệu `stdout` hoặc `stderr` không muốn hiển thị là `____`.",
+      "payload": {
+        "acceptedAnswers": [
+          "/dev/null"
+        ]
+      },
+      "explanationMd": "`/dev/null` nhận mọi dữ liệu ghi vào và hủy bỏ ngay lập tức."
+    },
+    {
+      "orderIndex": 19,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "Khi chuỗi thay thế trong `sed` chứa nhiều dấu `/` (ví dụ đường dẫn URL `https://example.com`), cách viết nào gọn và tránh lỗi nhất?",
+      "payload": {
+        "options": [
+          "Đổi ký tự phân cách sau chữ `s` thành `|` hoặc `#`, ví dụ `sed 's|http://a|https://b|g'`",
+          "Xóa bỏ chữ `s` ở đầu biểu thức",
+          "Thay `sed` bằng `mkdir`",
+          "Không thể dùng `sed` với URL"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "`sed` cho phép chọn delimiter linh hoạt sau `s` như `|`, `#`, `@`."
+    },
+    {
+      "orderIndex": 20,
+      "type": "truefalse",
+      "level": "understand",
+      "questionMd": "Lệnh `uniq` tự động tìm và gộp các dòng trùng nhau nằm rải rác ở bất kỳ vị trí nào trong file mà không cần chạy `sort` trước.",
+      "payload": {
+        "answer": false
+      },
+      "explanationMd": "Sai. `uniq` chỉ lọc các dòng trùng **nằm liền kề nhau**, nên luôn phải đi cùng `sort | uniq`."
     }
   ],
   "flashcards": [
-    { "frontMd": "3 Standard Streams & FD tương ứng?", "backMd": "`stdin (0)`, `stdout (1)`, `stderr (2)`.", "tags": ["M02", "IO"] },
-    { "frontMd": "Cách gộp cả stdout và stderr vào `out.log`?", "backMd": "`cmd > out.log 2>&1` hoặc `cmd &> out.log`.", "tags": ["M02", "IO"] },
-    { "frontMd": "Công dụng của `tee`?", "backMd": "Vừa hiển thị dữ liệu ra `stdout` vừa ghi vào file (`cmd | tee file.txt`).", "tags": ["M02", "Pipes"] },
-    { "frontMd": "Cú pháp `sed -i` sửa trực tiếp kèm backup?", "backMd": "`sed -i.bak 's/old/new/g' file`.", "tags": ["M02", "Sed"] },
-    { "frontMd": "`grep -i`, `-v`, `-r`, `-n`, `-c`?", "backMd": "`-i` bỏ hoa thường, `-v` đảo ngược, `-r` đệ quy, `-n` số dòng, `-c` đếm.", "tags": ["M02", "Grep"] },
-    { "frontMd": "Lệnh so sánh 2 file song song 2 cột?", "backMd": "`sdiff file1 file2` (hoặc `vimdiff` trực quan, `diff -u` dạng patch).", "tags": ["M02", "Diff"] }
+    {
+      "frontMd": "3 Standard Streams & FD tương ứng?",
+      "backMd": "`stdin (0)`, `stdout (1)`, `stderr (2)`.",
+      "tags": [
+        "M02",
+        "IO"
+      ]
+    },
+    {
+      "frontMd": "Cách gộp cả stdout và stderr vào `out.log`?",
+      "backMd": "`cmd > out.log 2>&1` hoặc `cmd &> out.log`.",
+      "tags": [
+        "M02",
+        "IO"
+      ]
+    },
+    {
+      "frontMd": "Công dụng của `tee`?",
+      "backMd": "Vừa hiển thị dữ liệu ra `stdout` vừa ghi vào file (`cmd | tee file.txt`).",
+      "tags": [
+        "M02",
+        "Pipes"
+      ]
+    },
+    {
+      "frontMd": "Cú pháp `sed -i` sửa trực tiếp kèm backup?",
+      "backMd": "`sed -i.bak 's/old/new/g' file`.",
+      "tags": [
+        "M02",
+        "Sed"
+      ]
+    },
+    {
+      "frontMd": "`grep -i`, `-v`, `-r`, `-n`, `-c`?",
+      "backMd": "`-i` bỏ hoa thường, `-v` đảo ngược, `-r` đệ quy, `-n` số dòng, `-c` đếm.",
+      "tags": [
+        "M02",
+        "Grep"
+      ]
+    },
+    {
+      "frontMd": "Lệnh so sánh 2 file song song 2 cột?",
+      "backMd": "`sdiff file1 file2` (hoặc `vimdiff` trực quan, `diff -u` dạng patch).",
+      "tags": [
+        "M02",
+        "Diff"
+      ]
+    }
   ],
   "interviewQuestions": [
     {
       "questionMd": "Giải thích ý nghĩa của `> /dev/null 2>&1` và tại sao thứ tự viết `2>&1 > /dev/null` lại sai?",
       "answerMd": "Shell xử lý chuyển hướng từ trái sang phải. `> /dev/null 2>&1` chuyển stdout (FD 1) vào `/dev/null`, sau đó trỏ stderr (FD 2) tới nơi FD 1 đang trỏ (cũng là `/dev/null`). Nếu viết `2>&1 > /dev/null`, FD 2 bị trỏ ra màn hình trước khi FD 1 đổi sang `/dev/null`, nên lỗi vẫn in ra màn hình.",
       "difficulty": "medium",
-      "tags": ["M02", "IO"]
+      "tags": [
+        "M02",
+        "IO"
+      ]
     },
     {
       "questionMd": "Khi nào bạn chọn `awk` thay vì `cut` để xử lý văn bản trên Linux?",
       "answerMd": "`cut` chỉ hợp khi ký tự phân tách xuất hiện chính xác 1 lần giữa các cột (như dấu `:` trong `/etc/passwd` hoặc CSV đơn giản). Khi output có nhiều khoảng trắng/tab không đều để căn lề (như `ps aux`, `df -h`, `ls -l`), `awk` tự động coi chuỗi khoảng trắng là một dấu phân tách duy nhất và hỗ trợ lọc điều kiện (`$3 > 80`).",
       "difficulty": "easy",
-      "tags": ["M02", "TextProcessing"]
+      "tags": [
+        "M02",
+        "TextProcessing"
+      ]
     },
     {
       "questionMd": "Làm thế nào để lọc bỏ tất cả dòng comment (`#`) và dòng trống khi đọc một file cấu hình dài như `/etc/ssh/sshd_config`?",
       "answerMd": "Dùng `grep -Ev '^\\s*#|^$' /etc/ssh/sshd_config` (hoặc `sed -e '/^#/d' -e '/^$/d'`).",
       "difficulty": "easy",
-      "tags": ["M02", "Grep"]
+      "tags": [
+        "M02",
+        "Grep"
+      ]
     }
   ],
   "resources": [
-    { "title": "Input, Output and Redirection", "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/04_cp_remove/Input-Output-and-Redirection.pdf", "resourceType": "slides", "note": "7 slides" },
-    { "title": "Searching in Files and Pipes", "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/04_cp_remove/Searching-in-Files-and-Pipes.pdf", "resourceType": "slides", "note": "13 slides + Bài tập Slide 10" },
-    { "title": "Comparing Files", "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/04_cp_remove/Comparing-Files.pdf", "resourceType": "slides", "note": "diff, sdiff, vimdiff" },
-    { "title": "Working with Aliases", "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/04_cp_remove/Working-with-Aliases.pdf", "resourceType": "slides", "note": "8 slides" },
-    { "title": "Linux Commands Lab 4 & 5", "sourcePath": "Lesson 4. Vagrant/LinuxCommands/4. linux commands.txt", "resourceType": "lab", "note": "grep, awk, sed, redirection, find" }
+    {
+      "title": "Input, Output and Redirection",
+      "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/04_cp_remove/Input-Output-and-Redirection.pdf",
+      "resourceType": "slides",
+      "note": "7 slides"
+    },
+    {
+      "title": "Searching in Files and Pipes",
+      "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/04_cp_remove/Searching-in-Files-and-Pipes.pdf",
+      "resourceType": "slides",
+      "note": "13 slides + Bài tập Slide 10"
+    },
+    {
+      "title": "Comparing Files",
+      "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/04_cp_remove/Comparing-Files.pdf",
+      "resourceType": "slides",
+      "note": "diff, sdiff, vimdiff"
+    },
+    {
+      "title": "Working with Aliases",
+      "sourcePath": "Lesson 2. Do Lab Everything/Linux_Training/04_cp_remove/Working-with-Aliases.pdf",
+      "resourceType": "slides",
+      "note": "8 slides"
+    },
+    {
+      "title": "Linux Commands Lab 4 & 5",
+      "sourcePath": "Lesson 4. Vagrant/LinuxCommands/4. linux commands.txt",
+      "resourceType": "lab",
+      "note": "grep, awk, sed, redirection, find"
+    }
   ]
 }

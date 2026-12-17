@@ -14,7 +14,7 @@
     "Hoàn thành Ngày 29-32: nắm vững Multi-stage Dockerfile và Build Tools Java (Maven/Gradle)."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Package Managers & Build Tools cho JavaScript (`npm`, `yarn`, `webpack`)\nTrong hệ sinh thái Node.js / React / Vue:\n- **`package.json`:** Khai báo tên app, scripts (`start`, `test`, `build`) và `dependencies` (lúc chạy) vs `devDependencies` (chỉ dùng lúc build/test như ESLint, Webpack).\n- **`package-lock.json` / `yarn.lock`:** Ghim chính xác cây phiên bản từng gói con (transitive dependencies) — **bắt buộc phải commit lên Git**!\n- **`npm install` vs `npm ci` (Clean Install):**\n  - `npm install`: dùng lúc dev khi thêm gói mới, có thể tự cập nhật `package-lock.json`.\n  - **`npm ci`:** Dùng trong **CI/CD và Dockerfile** — xóa `node_modules` cũ và cài **chính xác 100%** theo `package-lock.json`, nhanh hơn và không làm thay đổi lockfile.\n- **Webpack / Vite (Bundling & Transpiling):** Trình duyệt không hiểu trực tiếp JSX/TypeScript/SCSS. Công cụ bundler sẽ transpile (chuyển sang JS chuẩn), gộp các file thành bundle tối ưu và **minify** (nén nhỏ) vào thư mục `dist/` hoặc `build/`.\n\n---\n\n## 2. Bản đồ Build Tools & Package Managers đa ngôn ngữ (`04 - Build Tools Handout`)\n| Ngôn ngữ | Package Manager / Build Tool | File khai báo | Artifact / Đầu ra |\n| --- | --- | --- | --- |\n| **Java** | Maven, Gradle | `pom.xml`, `build.gradle` | `.jar`, `.war` |\n| **JavaScript / TS** | `npm`, `yarn`, `pnpm` + Webpack/Vite | `package.json` + lockfile | `dist/` (HTML/JS/CSS) hoặc Node app |\n| **Python** | `pip`, `poetry`, `uv` | `requirements.txt` / `pyproject.toml` | `.whl` (Wheel) / source dist |\n| **Go** | `go build`, `go mod` | `go.mod`, `go.sum` | 1 file binary tĩnh duy nhất |\n| **C# / .NET** | `dotnet CLI`, NuGet | `*.csproj` | `.dll` / binary |\n| **C / C++** | Conan, CMake | `conanfile.txt` / `CMakeLists.txt` | binary / `.so` / `.a` |\n| **Ruby** | RubyGems, Bundler | `Gemfile` | `.gem` |\n\n---\n\n## 3. Dockerized Artifacts — Chuẩn đóng gói thống nhất\n```mermaid\nflowchart LR\n    J[\"Java (.jar) + JRE 17\"] --> DI[\"Docker Image (Artifact thống nhất)\"]\n    N[\"React (dist/) + Nginx\"] --> DI\n    P[\"Python (app.py + venv)\"] --> DI\n    DI -->|\"Cùng 1 lệnh triển khai\"| Run[\"docker run / Kubernetes\"]\n```\nTrước đây, team Ops phải cài riêng JRE 17 cho Java, Node 20 cho Frontend, Python 3.11 cho AI service lên từng server. Khi dùng **Dockerized Artifact**, mọi ngôn ngữ đều được đóng gói cùng đúng runtime của nó thành một **Docker Image**, giúp quy trình lưu trữ (Nexus/ECR) và triển khai (Compose/K8s) hoàn toàn đồng nhất.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/04 - Build Tools Handout.pdf` | Phần 2 (npm, pip & Python/JS Build) | `package.json`, `package-lock.json`, `npm ci` vs `npm install`, `requirements.txt`, `pip`/`venv` |\n| 2 | `NEW handouts + checklists/04 - Build Tools Checklist.pdf` | Toàn bộ | Checklist Build Tools đa ngôn ngữ (Java, Node.js, Python) |\n\n---\n\n## 1. Package Managers & Build Tools cho JavaScript (`npm`, `yarn`, `webpack`)\nTrong hệ sinh thái Node.js / React / Vue:\n- **`package.json`:** Khai báo tên app, scripts (`start`, `test`, `build`) và `dependencies` (lúc chạy) vs `devDependencies` (chỉ dùng lúc build/test như ESLint, Webpack).\n- **`package-lock.json` / `yarn.lock`:** Ghim chính xác cây phiên bản từng gói con (transitive dependencies) — **bắt buộc phải commit lên Git**!\n- **`npm install` vs `npm ci` (Clean Install):**\n  - `npm install`: dùng lúc dev khi thêm gói mới, có thể tự cập nhật `package-lock.json`.\n  - **`npm ci`:** Dùng trong **CI/CD và Dockerfile** — xóa `node_modules` cũ và cài **chính xác 100%** theo `package-lock.json`, nhanh hơn và không làm thay đổi lockfile.\n- **Webpack / Vite (Bundling & Transpiling):** Trình duyệt không hiểu trực tiếp JSX/TypeScript/SCSS. Công cụ bundler sẽ transpile (chuyển sang JS chuẩn), gộp các file thành bundle tối ưu và **minify** (nén nhỏ) vào thư mục `dist/` hoặc `build/`.\n\n---\n\n## 2. Bản đồ Build Tools & Package Managers đa ngôn ngữ (`04 - Build Tools Handout`)\n| Ngôn ngữ | Package Manager / Build Tool | File khai báo | Artifact / Đầu ra |\n| --- | --- | --- | --- |\n| **Java** | Maven, Gradle | `pom.xml`, `build.gradle` | `.jar`, `.war` |\n| **JavaScript / TS** | `npm`, `yarn`, `pnpm` + Webpack/Vite | `package.json` + lockfile | `dist/` (HTML/JS/CSS) hoặc Node app |\n| **Python** | `pip`, `poetry`, `uv` | `requirements.txt` / `pyproject.toml` | `.whl` (Wheel) / source dist |\n| **Go** | `go build`, `go mod` | `go.mod`, `go.sum` | 1 file binary tĩnh duy nhất |\n| **C# / .NET** | `dotnet CLI`, NuGet | `*.csproj` | `.dll` / binary |\n| **C / C++** | Conan, CMake | `conanfile.txt` / `CMakeLists.txt` | binary / `.so` / `.a` |\n| **Ruby** | RubyGems, Bundler | `Gemfile` | `.gem` |\n\n---\n\n## 3. Dockerized Artifacts — Chuẩn đóng gói thống nhất\n```mermaid\nflowchart LR\n    J[\"Java (.jar) + JRE 17\"] --> DI[\"Docker Image (Artifact thống nhất)\"]\n    N[\"React (dist/) + Nginx\"] --> DI\n    P[\"Python (app.py + venv)\"] --> DI\n    DI -->|\"Cùng 1 lệnh triển khai\"| Run[\"docker run / Kubernetes\"]\n```\nTrước đây, team Ops phải cài riêng JRE 17 cho Java, Node 20 cho Frontend, Python 3.11 cho AI service lên từng server. Khi dùng **Dockerized Artifact**, mọi ngôn ngữ đều được đóng gói cùng đúng runtime của nó thành một **Docker Image**, giúp quy trình lưu trữ (Nexus/ECR) và triển khai (Compose/K8s) hoàn toàn đồng nhất.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`mvn` hoặc `gradle` build chậm do tải lại dependency mỗi lần CI chạy:** Mount cache `~/.m2` / `~/.gradle` hoặc cấu hình Nexus Proxy Repository.\n- **Lỗi `401 Unauthorized` khi deploy artifact lên Nexus:** Kiểm tra `<id>` của `<server>` trong `~/.m2/settings.xml` phải khớp chính xác với `<id>` trong `<distributionManagement>` của `pom.xml`.\n- **`npm install` cài sai version gây lỗi trên CI:** Chuyển sang dùng `npm ci` để tuân thủ tuyệt đối `package-lock.json`.",
   "walkthroughMd": "## Walkthrough: Build Node.js/JS Artifact với `npm ci`, Test & Đóng gói Dockerized Artifact\n\n### Bước 1: Tạo ứng dụng Node.js có unit test và `package-lock.json`\n```bash\nmkdir -p ~/build-day33 && cd ~/build-day33\ncat <<'EOF' > package.json\n{\n  \"name\": \"day33-api\",\n  \"version\": \"1.0.0\",\n  \"scripts\": {\n    \"start\": \"node server.js\",\n    \"test\": \"node test.js\"\n  }\n}\nEOF\n\ncat <<'EOF' > server.js\nconst http = require('http');\nhttp.createServer((req, res) => {\n  res.writeHead(200, { 'Content-Type': 'application/json' });\n  res.end(JSON.stringify({ service: 'day33-api', status: 'ok' }));\n}).listen(3000, '0.0.0.0', () => console.log('Listening on 3000'));\nEOF\n\ncat <<'EOF' > test.js\nconst assert = require('assert');\nassert.strictEqual(1 + 1, 2);\nconsole.log('All JS unit tests passed!');\nEOF\n```\n\n### Bước 2: Chạy `npm test` và đóng gói Dockerized Artifact bằng `node:20-alpine`\n```bash\ndocker run --rm -v \"$(pwd):/app\" -w /app node:20-alpine npm test\n```",
   "summaryMd": "## Tóm tắt Ngày 33\n- **JS Build:** Hiểu `package.json` (`dependencies` vs `devDependencies`), luôn commit `package-lock.json`, dùng **`npm ci`** trong CI/CD, và bundler (`webpack`/`vite`) tạo `dist/`.\n- **Đa ngôn ngữ:** Nắm bản đồ Maven/Gradle (Java), npm/yarn (JS), pip (Python), go mod (Go), NuGet (C#), Conan (C/C++), RubyGems (Ruby).\n- **Dockerized Artifacts:** Đóng gói cả artifact + runtime thành 1 Docker Image thống nhất mọi ngôn ngữ.",
   "nextDayNoteMd": "Ngày mai (Ngày 34) chúng ta sẽ học **Sonatype Nexus Repository Manager** — dựng kho lưu trữ artifact nội bộ cho Maven, npm, Docker và hoàn thành **Mini-Project Module 9**.",
@@ -265,6 +265,46 @@
       ],
       "verifyMd": "`curl http://localhost:8098/api/health` trả về `{\"service\":\"node-api\",\"url\":\"/health\",\"status\":\"healthy\"}`.",
       "pitfallsMd": "Quên dấu `/` ở cuối `proxy_pass http://api:3000/;` làm đường dẫn bị giữ nguyên `/api/health` thay vì `/health` (tùy thiết kế API)."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "So sánh `npm ci` vs `npm install` và `pip freeze` vs `requirements.txt` ghim phiên bản",
+      "promptMd": "Thực hành chuyên sâu (So sánh `npm ci` vs `npm install` và `pip freeze` vs `requirements.txt` ghim phiên bản): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 33.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "```bash\n# Trên CI: dùng npm ci (đọc chặt package-lock.json, xóa node_modules cũ, không tự sửa lockfile)\nnpm ci && npm run build\n# Python: xuất danh sách phiên bản chính xác\npip freeze > requirements.txt\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 33 (So sánh `npm ci` vs `npm install` và `pip freeze` vs `requirements.txt` ghim phiên bản), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 33.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `npm run build` thành công trên máy Dev nhưng lỗi trên CI do lệch phiên bản Node/Lockfile",
+      "promptMd": "Thực hành chuyên sâu (Debug lỗi `npm run build` thành công trên máy Dev nhưng lỗi trên CI do lệch phiên bản Node/Lockfile): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 33.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Nguyên nhân gốc:**\n- Lỗi thường xuất phát từ việc nhầm lẫn ngữ cảnh chạy (ví dụ dùng `localhost` bên trong container thay vì tên service Docker, lệch version lockfile/cache, thiếu quyền `docker.sock`, hoặc ghi đè release bất biến trên Nexus).\n\n**Cách sửa chuẩn cho \"Debug lỗi `npm run build` thành công trên máy Dev nhưng lỗi trên CI do lệch phiên bản Node/Lockfile\":**\n```bash\n# Kiểm tra ngữ cảnh, cấu hình và log lỗi chi tiết\n# 1. Đảm bảo dùng tên service DNS trong mạng Docker (không dùng localhost giữa 2 container)\n# 2. Dùng cờ bất biến trên CI: npm ci, mvn -B package, docker build --pull\n# 3. Kiểm tra quyền user/credentials bằng biến môi trường hoặc withCredentials\necho \"Verified fix pattern for Day 33: Debug lỗi `npm run build` thành công trên máy Dev nhưng lỗi trên CI do lệch phiên bản Node/Lockfile\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 33 (Debug lỗi `npm run build` thành công trên máy Dev nhưng lỗi trên CI do lệch phiên bản Node/Lockfile), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 33.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -518,6 +558,84 @@
       "explanationMd": "`try_files $uri $uri/ /index.html;` là cấu hình chuẩn cho mọi SPA trên Nginx.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 33] Khi kiểm tra cấu hình thực tế trên môi trường CI/Container, nguyên tắc nào đảm bảo kết quả build và chạy luôn nhất quán giữa máy Dev và Production?",
+      "payload": {
+        "options": [
+          "Ghim phiên bản phụ thuộc/image cụ thể (lockfile, tag bất biến) và dùng biến môi trường",
+          "Dùng tag `:latest` ở mọi nơi và cài gói thủ công",
+          "Chạy mọi dịch vụ dưới quyền `root`",
+          "Tắt toàn bộ log để chạy nhanh hơn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ghim phiên bản (immutable tag, `package-lock.json`, `pom.xml`) là nền tảng của reproducible build."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 33] Trong môi trường Container/CI hiện đại, thông tin nhạy cảm (mật khẩu DB, token Registry) nên được truyền qua biến môi trường/Credentials Store lúc chạy thay vì ghi cứng vào Dockerfile hoặc mã nguồn Git.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Ghi cứng vào Dockerfile sẽ lưu vĩnh viễn secret trong lịch sử image layer (`docker history`)."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 33] Hành động nào giúp phát hiện sớm lỗi cú pháp/bảo mật (Shift-Left) trước khi triển khai lên môi trường chính thức?",
+      "payload": {
+        "options": [
+          "Chạy bước kiểm tra tự động (lint, unit test, security scan) ngay trong pipeline CI",
+          "Đợi người dùng báo lỗi rồi mới kiểm tra log",
+          "Bỏ qua bước test để deploy nhanh hơn",
+          "Chỉ kiểm tra bằng mắt thường"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Shift-Left đưa kiểm thử và bảo mật về giai đoạn sớm nhất của quy trình CI/CD."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 33] Chọn các thực hành tốt (Best Practices) khi vận hành Container & Pipeline CI/CD:",
+      "payload": {
+        "options": [
+          "Tận dụng cache hợp lý nhưng không làm sai lệch phiên bản phụ thuộc",
+          "Chạy tiến trình ứng dụng với user non-root (Least Privilege)",
+          "Kiểm tra mã thoát (exit code) và log khi bước tự động thất bại",
+          "Lưu mật khẩu dạng plaintext trong file cấu hình công khai"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bao giờ lưu mật khẩu plaintext công khai; các ý còn lại là chuẩn DevOps."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 33] Khi một bước trong chuỗi tự động hóa bị lỗi, thông tin đầu tiên cần kiểm tra để chẩn đoán nguyên nhân gốc là gì?",
+      "payload": {
+        "options": [
+          "Output lỗi/stderr, mã thoát (exit code) và log gần nhất của bước bị fail",
+          "Thử chạy lại ngẫu nhiên 10 lần mà không đọc log",
+          "Xóa toàn bộ hệ thống cài lại từ đầu",
+          "Đổi tên nhánh Git"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Đọc log và exit code giúp khoanh vùng đúng lỗi (mạng, quyền, cú pháp hay thiếu biến)."
     }
   ],
   "flashcards": [

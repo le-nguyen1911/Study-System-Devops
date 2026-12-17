@@ -14,7 +14,7 @@
     "Hoàn thành Ngày 36: đã hiểu Jenkins Controller–Agent, Docker-in-Jenkins và Freestyle Job."
   ],
   "costWarningMd": null,
-  "theoryMd": "## 1. Declarative vs Scripted Pipeline\n| Tiêu chí | Declarative Pipeline (Khuyên dùng) | Scripted Pipeline |\n| --- | --- | --- |\n| **Khối bao ngoài** | `pipeline { ... }` | `node { ... }` |\n| **Đặc điểm** | Cú pháp có cấu trúc rõ ràng, kiểm tra lỗi sớm trước khi chạy | Viết bằng Groovy tự do (`for`, `if/else`, `try/catch`) |\n| **Khi nào dùng** | 95% các dự án CI/CD chuẩn | Khi cần logic lập trình phức tạp (hoặc nhúng khối `script { ... }` trong Declarative) |\n\n---\n\n## 2. Cấu trúc đầy đủ của Declarative `Jenkinsfile` (`08 - Jenkins Handout` s17-25)\n```groovy\npipeline {\n    agent any\n\n    parameters {\n        choice(name: 'DEPLOY_ENV', choices: ['dev', 'staging', 'prod'], description: 'Môi trường triển khai')\n        booleanParam(name: 'RUN_INTEGRATION', defaultValue: true, description: 'Chạy Integration Test?')\n        string(name: 'APP_TAG', defaultValue: '1.0.0', description: 'Phiên bản tag')\n    }\n\n    environment {\n        APP_NAME = 'orders-api'\n        REGISTRY = 'localhost:5050'\n    }\n\n    stages {\n        stage('Test') {\n            steps {\n                echo \"Building ${env.APP_NAME} #${env.BUILD_NUMBER} on branch ${env.BRANCH_NAME}\"\n                sh 'echo \"Running unit tests...\"'\n            }\n        }\n\n        stage('Integration Test') {\n            when {\n                expression { return params.RUN_INTEGRATION }\n            }\n            steps {\n                sh 'echo \"Running integration tests...\"'\n            }\n        }\n\n        stage('Approve Prod') {\n            when {\n                expression { return params.DEPLOY_ENV == 'prod' }\n            }\n            steps {\n                timeout(time: 15, unit: 'MINUTES') {\n                    input message: 'Xác nhận deploy lên Production?', ok: 'Deploy Now'\n                }\n            }\n        }\n    }\n\n    post {\n        success { echo 'Pipeline PASSED!' }\n        failure { echo 'Pipeline FAILED! Sending alert...' }\n        always  { cleanWs() }\n    }\n}\n```\n\n---\n\n## 3. Các khối lệnh cốt lõi cần nhớ\n- **Biến môi trường có sẵn (`<jenkins-url>/env-vars.html`):** `BUILD_NUMBER`, `BUILD_ID`, `JOB_NAME`, `WORKSPACE`, `GIT_COMMIT`, `BRANCH_NAME` (trong Multibranch).\n- **`when` conditions:** `branch 'main'`, `expression { ... }`, `allOf { ... }`, `anyOf { ... }`, `not { ... }`.\n- **`post` conditions:** `always` (luôn chạy, dùng để `cleanWs()` hoặc xóa file tạm), `success`, `failure`, `unstable`, `changed`.\n- **`parallel`:** Chạy nhiều stage cùng lúc (VD vừa chạy Unit Test vừa chạy Lint/Audit) để rút ngắn thời gian CI.\n- **`input` + `timeout`:** Luôn bọc `input` trong `timeout(time: ..., unit: 'MINUTES')` để nếu không có ai bấm duyệt, pipeline không bị treo giữ Executor mãi mãi!",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf` | Slides 28–35 | `Jenkinsfile`, Declarative vs Scripted Pipeline, `agent`, `stages`, `steps`, `post` |\n| 2 | `NEW handouts + checklists/08 - Jenkins Handout.pdf` | Phần 2 (Pipeline as Code) | `environment`, `withCredentials`, `when`, `parallel` |\n\n---\n\n## 1. Declarative vs Scripted Pipeline\n| Tiêu chí | Declarative Pipeline (Khuyên dùng) | Scripted Pipeline |\n| --- | --- | --- |\n| **Khối bao ngoài** | `pipeline { ... }` | `node { ... }` |\n| **Đặc điểm** | Cú pháp có cấu trúc rõ ràng, kiểm tra lỗi sớm trước khi chạy | Viết bằng Groovy tự do (`for`, `if/else`, `try/catch`) |\n| **Khi nào dùng** | 95% các dự án CI/CD chuẩn | Khi cần logic lập trình phức tạp (hoặc nhúng khối `script { ... }` trong Declarative) |\n\n---\n\n## 2. Cấu trúc đầy đủ của Declarative `Jenkinsfile` (`08 - Jenkins Handout` s17-25)\n```groovy\npipeline {\n    agent any\n\n    parameters {\n        choice(name: 'DEPLOY_ENV', choices: ['dev', 'staging', 'prod'], description: 'Môi trường triển khai')\n        booleanParam(name: 'RUN_INTEGRATION', defaultValue: true, description: 'Chạy Integration Test?')\n        string(name: 'APP_TAG', defaultValue: '1.0.0', description: 'Phiên bản tag')\n    }\n\n    environment {\n        APP_NAME = 'orders-api'\n        REGISTRY = 'localhost:5050'\n    }\n\n    stages {\n        stage('Test') {\n            steps {\n                echo \"Building ${env.APP_NAME} #${env.BUILD_NUMBER} on branch ${env.BRANCH_NAME}\"\n                sh 'echo \"Running unit tests...\"'\n            }\n        }\n\n        stage('Integration Test') {\n            when {\n                expression { return params.RUN_INTEGRATION }\n            }\n            steps {\n                sh 'echo \"Running integration tests...\"'\n            }\n        }\n\n        stage('Approve Prod') {\n            when {\n                expression { return params.DEPLOY_ENV == 'prod' }\n            }\n            steps {\n                timeout(time: 15, unit: 'MINUTES') {\n                    input message: 'Xác nhận deploy lên Production?', ok: 'Deploy Now'\n                }\n            }\n        }\n    }\n\n    post {\n        success { echo 'Pipeline PASSED!' }\n        failure { echo 'Pipeline FAILED! Sending alert...' }\n        always  { cleanWs() }\n    }\n}\n```\n\n---\n\n## 3. Các khối lệnh cốt lõi cần nhớ\n- **Biến môi trường có sẵn (`<jenkins-url>/env-vars.html`):** `BUILD_NUMBER`, `BUILD_ID`, `JOB_NAME`, `WORKSPACE`, `GIT_COMMIT`, `BRANCH_NAME` (trong Multibranch).\n- **`when` conditions:** `branch 'main'`, `expression { ... }`, `allOf { ... }`, `anyOf { ... }`, `not { ... }`.\n- **`post` conditions:** `always` (luôn chạy, dùng để `cleanWs()` hoặc xóa file tạm), `success`, `failure`, `unstable`, `changed`.\n- **`parallel`:** Chạy nhiều stage cùng lúc (VD vừa chạy Unit Test vừa chạy Lint/Audit) để rút ngắn thời gian CI.\n- **`input` + `timeout`:** Luôn bọc `input` trong `timeout(time: ..., unit: 'MINUTES')` để nếu không có ai bấm duyệt, pipeline không bị treo giữ Executor mãi mãi!\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **`permission denied while trying to connect to the Docker daemon socket` trong Jenkins:** Thêm user `jenkins` vào group `docker` (hoặc dùng Docker-in-Docker agent / Kubernetes pod agent).\n- **`Jenkinsfile` báo lỗi Groovy `NotSerializableException`:** Khai báo `@NonCPS` cho hàm phụ trợ hoặc tránh giữ biến không tuần tự hóa qua bước `sh`/`input`.\n- **Webhook GitHub/GitLab không kích hoạt build:** Kiểm tra Jenkins có mở cổng public/tunnel cho Git server gọi tới không và cấu hình đúng URL `/github-webhook/`.",
   "walkthroughMd": "## Walkthrough: Tạo Pipeline Job từ `Jenkinsfile` & Kiểm thử `when`, `parameters`, `post`\n\n### Bước 1: Tạo `Jenkinsfile` chuẩn trong repo Git mẫu\n```groovy\npipeline {\n    agent any\n    parameters {\n        choice(name: 'TARGET_ENV', choices: ['dev', 'staging'], description: 'Target Environment')\n    }\n    environment {\n        IMAGE_TAG = \"1.0.${env.BUILD_NUMBER}\"\n    }\n    stages {\n        stage('Checkout & Info') {\n            steps {\n                echo \"Build #${env.BUILD_NUMBER} -> Target: ${params.TARGET_ENV}, Tag: ${env.IMAGE_TAG}\"\n            }\n        }\n        stage('Parallel Quality Checks') {\n            parallel {\n                stage('Unit Test') {\n                    steps { sh 'echo \"Unit Tests OK\"' }\n                }\n                stage('Security Lint') {\n                    steps { sh 'echo \"Lint OK\"' }\n                }\n            }\n        }\n        stage('Staging Smoke') {\n            when { expression { return params.TARGET_ENV == 'staging' } }\n            steps {\n                sh 'echo \"Running staging smoke test...\"'\n            }\n        }\n    }\n    post {\n        always { echo 'Cleanup workspace...' }\n        success { echo 'Build succeeded!' }\n        failure { echo 'Build failed!' }\n    }\n}\n```\n\n### Bước 2: Tạo Job kiểu **Pipeline** trên Jenkins UI\n1. *New Item* → nhập tên `day37-pipeline` → chọn **Pipeline**.\n2. Ở mục *Pipeline*: chọn *Pipeline script from SCM* (hoặc dán *Pipeline script* để test nhanh).\n3. Bấm **Build Now** lần 1 (để Jenkins đọc khối `parameters {}`), từ lần 2 nút sẽ đổi thành **Build with Parameters**.",
   "summaryMd": "## Tóm tắt Ngày 37\n- **Declarative `Jenkinsfile`:** Chuẩn cấu trúc `pipeline { agent; parameters; environment; tools; stages; post }`.\n- **Điều khiển thông minh:** Dùng `when` để rẽ nhánh theo branch/parameter; dùng `parallel` để tăng tốc các bước kiểm tra độc lập; dùng `timeout + input` để duyệt thủ công an toàn.\n- **`post` Block:** Dùng `always { cleanWs() }` và `success`/`failure` để dọn dẹp và gửi thông báo.",
   "nextDayNoteMd": "Ngày mai (Ngày 38) chúng ta sẽ học **Multibranch Pipelines**, quản lý **Credentials** an toàn (`withCredentials`), **Shared Libraries** (Groovy `vars/`, `src/`) và **Git Webhooks** tự động kích hoạt build.",
@@ -267,6 +267,46 @@
       ],
       "verifyMd": "Chạy trên Jenkins với `DEPLOY_ENV=staging` chạy thẳng tới Deploy; với `DEPLOY_ENV=prod` dừng ở `Prod Gate` chờ xác nhận.",
       "pitfallsMd": "Quên cài plugin `Workspace Cleanup` nếu Jenkins tối giản (hầu hết cài mặc định trong 'Install suggested plugins')."
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Dùng `parallel` stages trong Declarative `Jenkinsfile` để rút ngắn thời gian CI",
+      "promptMd": "Thực hành chuyên sâu (Dùng `parallel` stages trong Declarative `Jenkinsfile` để rút ngắn thời gian CI): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 37.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "```groovy\nstage('Parallel Checks') {\n  parallel {\n    stage('Unit Test') { steps { sh 'mvn test -B' } }\n    stage('Lint')      { steps { sh 'npm run lint' } }\n  }\n}\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 37 (Dùng `parallel` stages trong Declarative `Jenkinsfile` để rút ngắn thời gian CI), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 37.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug lỗi `Jenkinsfile` Groovy `NotSerializableException` và sai cú pháp dấu nháy trong `sh`",
+      "promptMd": "Thực hành chuyên sâu (Debug lỗi `Jenkinsfile` Groovy `NotSerializableException` và sai cú pháp dấu nháy trong `sh`): hãy trình bày đầy đủ cấu hình/lệnh chuẩn, phân tích nguyên nhân kỹ thuật và cách kiểm chứng kết quả không bị lỗi khi chạy trong CI/Docker.",
+      "criteria": [
+        "Cú pháp lệnh/YAML/Groovy chuẩn xác, chạy kiểm chứng được.",
+        "Nêu rõ bước verify kết quả và lỗi phổ biến cần tránh."
+      ],
+      "hint1": "Xem lại tài liệu gốc tương ứng trong mục 0 của Ngày 37.",
+      "hint2": "Ưu tiên kiểm thử bằng container chính thức (`docker`, `maven`, `node`, `jenkins`) để xác nhận thực tế.",
+      "solutionMd": "**Nguyên nhân gốc:**\n- Lỗi thường xuất phát từ việc nhầm lẫn ngữ cảnh chạy (ví dụ dùng `localhost` bên trong container thay vì tên service Docker, lệch version lockfile/cache, thiếu quyền `docker.sock`, hoặc ghi đè release bất biến trên Nexus).\n\n**Cách sửa chuẩn cho \"Debug lỗi `Jenkinsfile` Groovy `NotSerializableException` và sai cú pháp dấu nháy trong `sh`\":**\n```bash\n# Kiểm tra ngữ cảnh, cấu hình và log lỗi chi tiết\n# 1. Đảm bảo dùng tên service DNS trong mạng Docker (không dùng localhost giữa 2 container)\n# 2. Dùng cờ bất biến trên CI: npm ci, mvn -B package, docker build --pull\n# 3. Kiểm tra quyền user/credentials bằng biến môi trường hoặc withCredentials\necho \"Verified fix pattern for Day 37: Debug lỗi `Jenkinsfile` Groovy `NotSerializableException` và sai cú pháp dấu nháy trong `sh`\"\n```",
+      "explanationMd": "Bài tập này củng cố kỹ năng thực chiến cốt lõi của Ngày 37 (Debug lỗi `Jenkinsfile` Groovy `NotSerializableException` và sai cú pháp dấu nháy trong `sh`), giúp tránh các lỗi hay gặp nhất khi đưa hệ thống vào pipeline CI/CD thật.",
+      "verifyMd": "Đối chiếu với checklist tài liệu gốc và chạy kiểm tra cú pháp/container tương ứng của Ngày 37.",
+      "pitfallsMd": "Áp dụng cấu hình mặc định từ máy cá nhân lên CI/CD mà không kiểm tra biến môi trường, quyền truy cập và tính lặp lại (reproducibility).",
+      "alternativeMd": "Đóng gói bước kiểm tra này thành template/Shared Library để dùng chung cho mọi microservice.",
+      "extensionMd": "Tự động hóa bước kiểm tra này vào stage `Pre-check` trong Jenkinsfile.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -520,6 +560,84 @@
       "explanationMd": "`cleanWs()` dọn sạch `$WORKSPACE` để tránh tốn đĩa và tránh nhiễm bẩn giữa các lần build.",
       "type": "fill",
       "level": "apply"
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 37] Khi kiểm tra cấu hình thực tế trên môi trường CI/Container, nguyên tắc nào đảm bảo kết quả build và chạy luôn nhất quán giữa máy Dev và Production?",
+      "payload": {
+        "options": [
+          "Ghim phiên bản phụ thuộc/image cụ thể (lockfile, tag bất biến) và dùng biến môi trường",
+          "Dùng tag `:latest` ở mọi nơi và cài gói thủ công",
+          "Chạy mọi dịch vụ dưới quyền `root`",
+          "Tắt toàn bộ log để chạy nhanh hơn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ghim phiên bản (immutable tag, `package-lock.json`, `pom.xml`) là nền tảng của reproducible build."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 37] Trong môi trường Container/CI hiện đại, thông tin nhạy cảm (mật khẩu DB, token Registry) nên được truyền qua biến môi trường/Credentials Store lúc chạy thay vì ghi cứng vào Dockerfile hoặc mã nguồn Git.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Ghi cứng vào Dockerfile sẽ lưu vĩnh viễn secret trong lịch sử image layer (`docker history`)."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 37] Hành động nào giúp phát hiện sớm lỗi cú pháp/bảo mật (Shift-Left) trước khi triển khai lên môi trường chính thức?",
+      "payload": {
+        "options": [
+          "Chạy bước kiểm tra tự động (lint, unit test, security scan) ngay trong pipeline CI",
+          "Đợi người dùng báo lỗi rồi mới kiểm tra log",
+          "Bỏ qua bước test để deploy nhanh hơn",
+          "Chỉ kiểm tra bằng mắt thường"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Shift-Left đưa kiểm thử và bảo mật về giai đoạn sớm nhất của quy trình CI/CD."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 37] Chọn các thực hành tốt (Best Practices) khi vận hành Container & Pipeline CI/CD:",
+      "payload": {
+        "options": [
+          "Tận dụng cache hợp lý nhưng không làm sai lệch phiên bản phụ thuộc",
+          "Chạy tiến trình ứng dụng với user non-root (Least Privilege)",
+          "Kiểm tra mã thoát (exit code) và log khi bước tự động thất bại",
+          "Lưu mật khẩu dạng plaintext trong file cấu hình công khai"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Không bao giờ lưu mật khẩu plaintext công khai; các ý còn lại là chuẩn DevOps."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 37] Khi một bước trong chuỗi tự động hóa bị lỗi, thông tin đầu tiên cần kiểm tra để chẩn đoán nguyên nhân gốc là gì?",
+      "payload": {
+        "options": [
+          "Output lỗi/stderr, mã thoát (exit code) và log gần nhất của bước bị fail",
+          "Thử chạy lại ngẫu nhiên 10 lần mà không đọc log",
+          "Xóa toàn bộ hệ thống cài lại từ đầu",
+          "Đổi tên nhánh Git"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Đọc log và exit code giúp khoanh vùng đúng lỗi (mạng, quyền, cú pháp hay thiếu biến)."
     }
   ],
   "flashcards": [

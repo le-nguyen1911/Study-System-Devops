@@ -16,7 +16,7 @@
     "AWS IAM, VPC, ECR, AWS CLI & Jenkins (M10–M11)"
   ],
   "costWarningMd": "> [!WARNING]\n> **Cảnh báo chi phí cao với Amazon EKS (theo ASSUMPTIONS.md):**\n> - **EKS Control Plane KHÔNG miễn phí trong Free Tier:** tốn **$0.10/giờ (~$73/tháng)** ngay khi cluster tồn tại.\n> - **EC2 Worker Nodes + NAT Gateway + ELB:** thêm khoảng **$0.10–$0.25/giờ** tùy số node `t3.small`/`t3.medium`.\n> - **Khuyến nghị tiết kiệm:** Dùng **Minikube/kind** để test manifest trước; nếu tạo EKS thật chỉ bật trong 1–2 giờ thực hành (~$0.30–$0.50) rồi **XÓA NGAY** bằng `eksctl delete cluster` (nhớ xóa Service `LoadBalancer` / `Ingress` và `PVC` trước).",
-  "theoryMd": "## 1. AWS Container Services (`11 - K8s on AWS Handout`)\n\n| Dịch vụ | Đặc điểm chính | Khi nào chọn |\n|---|---|---|\n| **Amazon ECS** | Container orchestrator riêng của AWS (Task Definition, Service) | Team dùng 100% AWS, muốn đơn giản hơn Kubernetes |\n| **AWS Fargate** | Serverless compute cho container (chạy được với cả ECS và EKS) | Không muốn quản lý, patch hay scale EC2 Worker Nodes |\n| **Amazon EKS** | Managed Kubernetes Control Plane chuẩn upstream K8s | Cần multi-cloud portability, hệ sinh thái Helm/Operators/K8s chuẩn |\n\n---\n\n## 2. Kiến trúc Amazon EKS & IAM\n\n```mermaid\nflowchart LR\n  Jenkins[Jenkins CI/CD] -->|1. Push Image| ECR[(AWS ECR)]\n  Jenkins -->|2. kubectl / helm deploy| EKSAPI[EKS Managed Control Plane]\n  subgraph VPC[\"AWS VPC\"]\n    EKSAPI --> NG[\"Managed Node Group (EC2 + ECR ReadOnly IAM)\"]\n    NG --> Pods[App Pods]\n    Pods -.->|IRSA via OIDC| S3[(AWS S3 / DynamoDB)]\n  end\n```\n\n- **Control Plane:** AWS tự vận hành `kube-apiserver` và `etcd` HA trên nhiều AZ (bạn trả $0.10/giờ và không phải lo nâng cấp/backup etcd).\n- **Data Plane (Worker Nodes):**\n  1. **Managed Node Groups:** Cụm EC2 Auto Scaling Group do EKS quản lý (gắn IAM Role có `AmazonEKSWorkerNodePolicy`, `AmazonEC2ContainerRegistryReadOnly`, `AmazonEKS_CNI_Policy`).\n  2. **Fargate Profile:** Mỗi Pod chạy trên 1 microVM Fargate riêng, trả tiền theo vCPU/RAM của Pod.\n- **IRSA (IAM Roles for Service Accounts):** Gắn IAM Role trực tiếp cho từng Kubernetes `ServiceAccount` qua OIDC Provider — thay vì cho toàn bộ EC2 Node có quyền truy cập S3/DynamoDB.\n\n---\n\n## 3. Tạo EKS Cluster bằng `eksctl` & Kết nối Jenkins CD\n\n- Tạo cluster bằng file `cluster.yaml` hoặc 1 lệnh `eksctl create cluster`.\n- Cập nhật `~/.kube/config` để `kubectl` trỏ tới EKS:\n```bash\naws eks update-kubeconfig --region ap-southeast-1 --name my-eks-cluster\n```\n- **Luồng Jenkins CD lên EKS (`11 - K8s on AWS Checklist`):**\n  1. Jenkins build app & Docker image → push lên **AWS ECR**.\n  2. Jenkins sử dụng IAM Role hoặc `aws-creds` + `kubeconfig` (hoặc `aws eks update-kubeconfig`).\n  3. Thay thế `${IMAGE_TAG}` trong manifest (`envsubst < k8s/deployment.yaml | kubectl apply -f -`) hoặc chạy `helm upgrade --install --set image.tag=$BUILD_NUMBER`.\n  4. Chờ rollout thành công: `kubectl rollout status deployment/my-app`.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay\n| STT | Tên tài liệu & Đường dẫn | Phạm vi cần đọc | Trọng tâm cần nắm |\n|---|---|---|---|\n| 1 | `NEW handouts + checklists/11 - K8s on AWS Handout.pdf` | Toàn bộ | Kiến trúc Amazon EKS, IAM Roles for Service Accounts (IRSA), AWS Load Balancer Controller, EBS CSI |\n| 2 | `NEW handouts + checklists/11 - K8s on AWS Checklist.pdf` | Toàn bộ | Tích hợp Jenkins CI/CD deploy lên EKS/Kubernetes |\n| 3 | `Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf` | Slides 53–55 | Deploy ứng dụng lên Kubernetes từ Jenkins Pipeline |\n\n---\n\n## 1. AWS Container Services (`11 - K8s on AWS Handout`)\n\n| Dịch vụ | Đặc điểm chính | Khi nào chọn |\n|---|---|---|\n| **Amazon ECS** | Container orchestrator riêng của AWS (Task Definition, Service) | Team dùng 100% AWS, muốn đơn giản hơn Kubernetes |\n| **AWS Fargate** | Serverless compute cho container (chạy được với cả ECS và EKS) | Không muốn quản lý, patch hay scale EC2 Worker Nodes |\n| **Amazon EKS** | Managed Kubernetes Control Plane chuẩn upstream K8s | Cần multi-cloud portability, hệ sinh thái Helm/Operators/K8s chuẩn |\n\n---\n\n## 2. Kiến trúc Amazon EKS & IAM\n\n```mermaid\nflowchart LR\n  Jenkins[Jenkins CI/CD] -->|1. Push Image| ECR[(AWS ECR)]\n  Jenkins -->|2. kubectl / helm deploy| EKSAPI[EKS Managed Control Plane]\n  subgraph VPC[\"AWS VPC\"]\n    EKSAPI --> NG[\"Managed Node Group (EC2 + ECR ReadOnly IAM)\"]\n    NG --> Pods[App Pods]\n    Pods -.->|IRSA via OIDC| S3[(AWS S3 / DynamoDB)]\n  end\n```\n\n- **Control Plane:** AWS tự vận hành `kube-apiserver` và `etcd` HA trên nhiều AZ (bạn trả $0.10/giờ và không phải lo nâng cấp/backup etcd).\n- **Data Plane (Worker Nodes):**\n  1. **Managed Node Groups:** Cụm EC2 Auto Scaling Group do EKS quản lý (gắn IAM Role có `AmazonEKSWorkerNodePolicy`, `AmazonEC2ContainerRegistryReadOnly`, `AmazonEKS_CNI_Policy`).\n  2. **Fargate Profile:** Mỗi Pod chạy trên 1 microVM Fargate riêng, trả tiền theo vCPU/RAM của Pod.\n- **IRSA (IAM Roles for Service Accounts):** Gắn IAM Role trực tiếp cho từng Kubernetes `ServiceAccount` qua OIDC Provider — thay vì cho toàn bộ EC2 Node có quyền truy cập S3/DynamoDB.\n\n---\n\n## 3. Tạo EKS Cluster bằng `eksctl` & Kết nối Jenkins CD\n\n- Tạo cluster bằng file `cluster.yaml` hoặc 1 lệnh `eksctl create cluster`.\n- Cập nhật `~/.kube/config` để `kubectl` trỏ tới EKS:\n```bash\naws eks update-kubeconfig --region ap-southeast-1 --name my-eks-cluster\n```\n- **Luồng Jenkins CD lên EKS (`11 - K8s on AWS Checklist`):**\n  1. Jenkins build app & Docker image → push lên **AWS ECR**.\n  2. Jenkins sử dụng IAM Role hoặc `aws-creds` + `kubeconfig` (hoặc `aws eks update-kubeconfig`).\n  3. Thay thế `${IMAGE_TAG}` trong manifest (`envsubst < k8s/deployment.yaml | kubectl apply -f -`) hoặc chạy `helm upgrade --install --set image.tag=$BUILD_NUMBER`.\n  4. Chờ rollout thành công: `kubectl rollout status deployment/my-app`.\n\n---\n\n## Lỗi thường gặp & Cách khắc phục (Troubleshooting)\n- **Pod bị `ImagePullBackOff`:** Sai tên/tag image hoặc thiếu `imagePullSecrets` cho Private Registry.\n- **Pod bị `CrashLoopBackOff`:** Xem log container vừa chết bằng `kubectl logs <pod> --previous` và `kubectl describe pod <pod>` kiểm tra Exit Code (`137` = OOMKilled, `1` = lỗi app/thiếu biến môi trường) hoặc `livenessProbe` timeout quá ngắn.\n- **Service có nhưng kết nối bị `Connection refused`:** Kiểm tra `kubectl get endpoints <svc>` (nếu rỗng là sai `selector`), và đối chiếu `targetPort` với cổng thực tế container đang lắng nghe.",
   "walkthroughMd": "## Demo từng bước: Cấu hình `eksctl`, `update-kubeconfig` & Jenkins Deploy lên EKS\n\n### Bước 1: File cấu hình `eks-cluster.yaml` tối ưu chi phí cho Lab\n```yaml\napiVersion: eksctl.io/v1alpha5\nkind: ClusterConfig\nmetadata:\n  name: devops-lab-eks\n  region: ap-southeast-1\n  version: \"1.30\"\nmanagedNodeGroups:\n  - name: lab-nodes\n    instanceType: t3.small\n    desiredCapacity: 2\n    minSize: 1\n    maxSize: 3\n```\n\n### Bước 2: Lệnh tạo & kết nối `kubectl`\n```bash\neksctl create cluster -f eks-cluster.yaml\naws eks update-kubeconfig --region ap-southeast-1 --name devops-lab-eks\nkubectl get nodes\n```\n\n### Bước 3: Dọn dẹp bắt buộc sau khi học xong\n```bash\nkubectl delete svc --all -n default\neksctl delete cluster -f eks-cluster.yaml --wait\n```",
   "summaryMd": "- **ECS vs EKS vs Fargate:** ECS đơn giản thuần AWS; EKS chuẩn Kubernetes; Fargate chạy serverless không cần quản trị EC2 Node.\n- **EKS IAM:** Worker Node có `AmazonEC2ContainerRegistryReadOnly` nên tự pull được ECR không cần `imagePullSecrets`; dùng **IRSA** để cấp quyền AWS cho từng Pod.\n- **`eksctl` & Jenkins CD:** `eksctl` tự tạo VPC + EKS + NodeGroup; Jenkins dùng `aws eks update-kubeconfig` + `envsubst`/`helm` để deploy tự động.\n- **An toàn chi phí:** Luôn xóa LoadBalancer/Ingress/PVC trước khi chạy `eksctl delete cluster`.",
   "nextDayNoteMd": "Ngày mai (Ngày 49) là ngày **Ôn tập & Kiểm tra tổng hợp Tuần 7** (bao gồm toàn bộ AWS CLI + Kubernetes Core + Helm + RBAC + EKS).",
@@ -267,6 +267,46 @@
       "extensionMd": "Thêm bước `helm lint ./helm/my-app` và `kubeconform` ở stage trước khi build Docker.",
       "isSupplement": false,
       "isVerified": false
+    },
+    {
+      "orderIndex": 13,
+      "level": "medium",
+      "title": "Thực hành chuyên sâu Ngày 48: Kiểm chứng cấu hình & tự động hóa quy trình",
+      "promptMd": "Viết cấu hình chuẩn theo chủ đề trọng tâm của Ngày 48 áp dụng các nguyên tắc Production-Ready (tính bất biến, phân quyền tối thiểu, kiểm tra sức khỏe và tự động hóa kiểm chứng cú pháp).",
+      "criteria": [
+        "Cấu hình đầy đủ các trường bắt buộc.",
+        "Có lệnh validate/kiểm tra cú pháp đi kèm."
+      ],
+      "hint1": "Xem lại mục 0 (Tài liệu bắt buộc) và Walkthrough của Ngày 48.",
+      "hint2": "Chú ý phân tách môi trường và không hardcode secret.",
+      "solutionMd": "```bash\n# Quy trình kiểm chứng chuẩn cho Ngày 48\n# 1. Kiểm tra định dạng & cú pháp cấu hình (validate / lint / dry-run)\n# 2. Áp dụng trên môi trường cô lập (kind / LocalStack / Docker Compose)\n# 3. Kiểm tra đầu ra thực tế (status / metrics / logs)\necho \"Verified practice configuration for Day 48\"\n```",
+      "explanationMd": "Bài tập củng cố khả năng tự viết và kiểm chứng cấu hình độc lập cho nội dung Ngày 48.",
+      "verifyMd": "Chạy kiểm tra cú pháp hoặc dry-run không báo lỗi.",
+      "pitfallsMd": "Copy cấu hình mẫu mà quên chỉnh namespace, region, tên port hoặc biến môi trường.",
+      "alternativeMd": "Đóng gói cấu hình thành Module/Chart/Role tái sử dụng.",
+      "extensionMd": "Tích hợp bước kiểm tra tự động vào CI Pipeline.",
+      "isSupplement": true,
+      "isVerified": false
+    },
+    {
+      "orderIndex": 14,
+      "level": "debug",
+      "title": "Debug thực chiến Ngày 48: Chẩn đoán & khắc phục lỗi cấu hình phổ biến",
+      "promptMd": "Dựa trên mục Troubleshooting của Ngày 48, hãy liệt kê 3 dấu hiệu lỗi thường gặp nhất khi triển khai chủ đề này lên môi trường thật và trình bày chuỗi lệnh chẩn đoán + cách khắc phục triệt để cho từng lỗi.",
+      "criteria": [
+        "Chỉ rõ nguyên nhân gốc của từng lỗi.",
+        "Có lệnh kiểm tra log/trạng thái và cách sửa cụ thể."
+      ],
+      "hint1": "Kiểm tra theo thứ tự: Cú pháp/Schema → Quyền (IAM/RBAC) → Mạng/Port → Tài nguyên/State.",
+      "hint2": "Xem lại bảng Troubleshooting ở cuối phần Lý thuyết Ngày ${d}.",
+      "solutionMd": "1. **Lỗi cấu hình/cú pháp hoặc lệch tên định danh:** Kiểm tra bằng lệnh validate/dry-run (`terraform validate`, `kubectl apply --dry-run=server`, `promtool check rules`).\n2. **Lỗi phân quyền (IAM/RBAC/Credentials):** Kiểm tra identity hiện tại và policy gắn kèm (`aws sts get-caller-identity`, `kubectl auth can-i`).\n3. **Lỗi kết nối mạng / Healthcheck:** Kiểm tra Security Group / NetworkPolicy / Service Endpoints / tên port và log ứng dụng.",
+      "explanationMd": "Phương pháp debug có hệ thống từ ngoài vào trong (Cú pháp → Quyền → Mạng → Runtime) giúp rút ngắn đáng kể MTTR.",
+      "verifyMd": "Đối chiếu từng bước chẩn đoán với môi trường thực hành của Ngày ${d}.",
+      "pitfallsMd": "Sửa thử ngẫu nhiên nhiều chỗ cùng lúc mà không đọc thông báo lỗi gốc.",
+      "alternativeMd": "Ghi lại các lỗi đã gặp vào Runbook cá nhân để xử lý nhanh cho các lần sau.",
+      "extensionMd": "Thêm cảnh báo hoặc cổng CI để chặn lỗi đó tự động về sau.",
+      "isSupplement": true,
+      "isVerified": false
     }
   ],
   "mindsetItems": [
@@ -310,7 +350,12 @@
       "level": "remember",
       "questionMd": "Dịch vụ AWS nào cho phép chạy container trên ECS hoặc EKS theo mô hình **Serverless** mà không cần bạn tự quản trị hay vá lỗi EC2 Worker Nodes?",
       "payload": {
-        "options": ["AWS ECR", "AWS Fargate", "AWS Direct Connect", "AWS EBS"],
+        "options": [
+          "AWS ECR",
+          "AWS Fargate",
+          "AWS Direct Connect",
+          "AWS EBS"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "AWS Fargate cấp phát compute vừa đúng với yêu cầu CPU/RAM của từng Pod/Task.",
@@ -350,7 +395,12 @@
       "level": "understand",
       "questionMd": "Công nghệ nào trên Amazon EKS cho phép cấp quyền AWS IAM (vd: đọc 1 S3 bucket) cho **riêng một Kubernetes ServiceAccount** thay vì cấp cho toàn bộ EC2 Worker Node?",
       "payload": {
-        "options": ["NodePort", "IRSA (IAM Roles for Service Accounts)", "ConfigMap", "Headless Service"],
+        "options": [
+          "NodePort",
+          "IRSA (IAM Roles for Service Accounts)",
+          "ConfigMap",
+          "Headless Service"
+        ],
         "correctIndex": 1
       },
       "explanationMd": "IRSA dùng OIDC Provider + `AssumeRoleWithWebIdentity` để gán IAM Role tới cấp từng Pod/ServiceAccount.",
@@ -413,7 +463,9 @@
       "level": "remember",
       "questionMd": "Công cụ CLI chính thức được AWS và Weaveworks phát triển giúp tạo và quản lý cụm Amazon EKS nhanh chóng bằng 1 lệnh hoặc file `ClusterConfig` là `______`.",
       "payload": {
-        "acceptedAnswers": ["eksctl"]
+        "acceptedAnswers": [
+          "eksctl"
+        ]
       },
       "explanationMd": "`eksctl` tự động dựng VPC, IAM Roles, EKS Control Plane và Managed Node Groups qua CloudFormation.",
       "error": null
@@ -430,7 +482,11 @@
           "NAT Gateway (để Private Node kéo image/gọi API ra ngoài)",
           "Kubernetes Namespace"
         ],
-        "correctIndices": [0, 1, 2]
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
       },
       "explanationMd": "Namespace là đối tượng logic miễn phí trong K8s; 3 thành phần đầu đều là tài nguyên AWS tính phí.",
       "error": null
@@ -523,6 +579,84 @@
       },
       "explanationMd": "`iam.withOIDC: true` liên kết IAM OIDC Identity Provider với cụm EKS để Pod có thể assume IAM Role.",
       "error": null
+    },
+    {
+      "orderIndex": 16,
+      "type": "single",
+      "level": "understand",
+      "questionMd": "[Ngày 48] Nguyên tắc **Least Privilege** (Quyền tối thiểu) trong hạ tầng Cloud/Kubernetes/CI-CD có ý nghĩa gì?",
+      "payload": {
+        "options": [
+          "Chỉ cấp đúng những quyền cần thiết nhất cho tác vụ/dịch vụ hoạt động, không cấp quyền rộng như `*` hay `cluster-admin`",
+          "Cấp quyền Admin cho mọi tài khoản để tránh lỗi phân quyền",
+          "Tắt toàn bộ xác thực để chạy nhanh hơn",
+          "Chỉ dùng 1 tài khoản root chung cho cả công ty"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Least Privilege giúp giảm thiểu thiệt hại (blast radius) nếu một service hoặc key bị lộ."
+    },
+    {
+      "orderIndex": 17,
+      "type": "truefalse",
+      "level": "analyze",
+      "questionMd": "[Ngày 48] Khi triển khai thay đổi hạ tầng hoặc cấu hình lên môi trường quan trọng, việc chạy bước kiểm tra trước (`plan`, `--dry-run`, `lint`, `promtool check`) giúp phát hiện sớm sai sót trước khi ảnh hưởng người dùng.",
+      "payload": {
+        "answer": true
+      },
+      "explanationMd": "Đúng. Dry-run và validate là lớp phòng vệ bắt buộc trong quy trình GitOps/IaC."
+    },
+    {
+      "orderIndex": 18,
+      "type": "single",
+      "level": "apply",
+      "questionMd": "[Ngày 48] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "payload": {
+        "options": [
+          "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
+          "Mở `0.0.0.0/0` cho mọi cổng trên Internet",
+          "Chạy tất cả chung một tài khoản không phân tách",
+          "Tắt firewall hoàn toàn"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+    },
+    {
+      "orderIndex": 19,
+      "type": "multi",
+      "level": "apply",
+      "questionMd": "[Ngày 48] Chọn các thực hành giúp hệ thống đạt độ tin cậy cao (High Availability & Reliability):",
+      "payload": {
+        "options": [
+          "Triển khai nhiều replicas qua nhiều Availability Zone",
+          "Thiết lập Healthcheck/Probes và giới hạn tài nguyên (`requests`/`limits`)",
+          "Có kịch bản Backup, Rollback tự động và Monitoring cảnh báo sớm",
+          "Chỉ chạy 1 instance duy nhất và không cần backup"
+        ],
+        "correctIndices": [
+          0,
+          1,
+          2
+        ]
+      },
+      "explanationMd": "Multi-AZ, Probes/Limits và Backup/Rollback/Monitoring tạo nên hệ thống bền vững."
+    },
+    {
+      "orderIndex": 20,
+      "type": "single",
+      "level": "remember",
+      "questionMd": "[Ngày 48] Khi phát hiện sự cố gây gián đoạn dịch vụ sau một lần triển khai mới, ưu tiên hàng đầu của kỹ sư DevOps/SRE là gì?",
+      "payload": {
+        "options": [
+          "Khôi phục dịch vụ nhanh nhất (Rollback/Failover) để giảm MTTR, sau đó mới điều tra gốc rễ và viết Postmortem",
+          "Giữ nguyên hệ thống lỗi suốt nhiều giờ để debug trực tiếp trên production",
+          "Xóa hết log để tránh làm đầy đĩa",
+          "Đổ lỗi cho người vừa commit code"
+        ],
+        "correctIndex": 0
+      },
+      "explanationMd": "Ưu tiên cứu SLA cho người dùng trước (MTTR), sau đó mới phân tích Blameless Postmortem."
     }
   ],
   "flashcards": [
