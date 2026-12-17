@@ -106,3 +106,30 @@ Get-Content studysystem.dump -Raw | docker exec -i studysystem-db pg_restore -U 
   cd "Study System\frontend"
   npm run build
   ```
+
+---
+
+## 6. Triển khai lên môi trường Production (VPS / Cloud Server)
+
+Hệ thống đã cấu hình sẵn `docker-compose.prod.yml` (non-root container, Docker `HEALTHCHECK`, Nginx `gzip` + cache tĩnh + security headers, log rotation, giới hạn RAM, và tùy chọn **Caddy HTTPS tự động**):
+
+1. **Chuẩn bị biến môi trường Production**:
+   ```bash
+   cd "Study System"
+   cp .env.prod.example .env.prod
+   # Sửa POSTGRES_PASSWORD, DOMAIN_NAME, CORS_ALLOWED_ORIGINS trong .env.prod
+   ```
+2. **Chạy Production Stack (HTTP cổng 80 hoặc `HTTP_PORT` trong `.env.prod`)**:
+   ```bash
+   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+   ```
+3. **Nếu có Domain riêng và muốn bật HTTPS tự động (Let's Encrypt qua Caddy)**:
+   - Trỏ DNS bản ghi `A` của domain về IP VPS.
+   - Đặt `HTTP_PORT=8081` trong `.env.prod` (hoặc chạy trực tiếp Caddy ở `80/443`):
+   ```bash
+   docker compose -f docker-compose.prod.yml --env-file .env.prod --profile https up -d --build
+   ```
+4. **Cập nhật & Backup định kỳ trên Production**:
+   - Deploy/cập nhật không mất dữ liệu: `bash scripts/prod-deploy.sh`
+   - Backup PostgreSQL (tự giữ 7 ngày gần nhất): `bash scripts/prod-backup.sh`
+

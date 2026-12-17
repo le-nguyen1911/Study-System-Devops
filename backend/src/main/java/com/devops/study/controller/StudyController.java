@@ -62,6 +62,11 @@ public class StudyController {
         return studyService.getInterviews(dayNumber);
     }
 
+    @GetMapping("/health")
+    public Map<String, String> health() {
+        return Map.of("status", "UP");
+    }
+
     @PostMapping("/admin/reseed")
     public Map<String, String> reseed() {
         contentSeeder.seedAll();
