@@ -60,7 +60,7 @@ Bạn có thể chọn **Blueprint (tự động đọc `render.yaml`)** hoặc 
    - `SPRING_DATASOURCE_URL` = `jdbc:postgresql://<neon-host>:5432/neondb?sslmode=require`
    - `SPRING_DATASOURCE_USERNAME` = `<neon-user>`
    - `SPRING_DATASOURCE_PASSWORD` = `<neon-password>`
-   - `APP_CORS_ALLOWED_ORIGINS` = `http://localhost:5173,https://*.vercel.app`
+   - `APP_CORS_ALLOWED_ORIGINS` = `https://study-system-devops.vercel.app,https://*.vercel.app,http://localhost:5173`
    - `SWAGGER_ENABLED` = `false`
 4. Sau khi deploy xong, kiểm tra URL backend (ví dụ `https://devops-study-backend.onrender.com/api/health`) trả về `{"status":"UP"}` và `/api/roadmap` trả về `totalDays: 70`.
 

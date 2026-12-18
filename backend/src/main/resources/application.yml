@@ -19,7 +19,7 @@ spring:
 app:
   content-dir: ${APP_CONTENT_DIR:../content}
   cors:
-    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000,https://study-system-devops.vercel.app,https://*.vercel.app}
 
 server:
   port: ${PORT:${SERVER_PORT:8088}}
