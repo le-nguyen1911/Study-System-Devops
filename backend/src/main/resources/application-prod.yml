@@ -6,9 +6,11 @@ spring:
         show_sql: false
   datasource:
     hikari:
-      maximum-pool-size: 15
-      minimum-idle: 3
-      connection-timeout: 10000
+      maximum-pool-size: 5
+      minimum-idle: 0
+      connection-timeout: 20000
+      idle-timeout: 120000
+      max-lifetime: 300000
 
 server:
   compression:

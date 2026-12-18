@@ -20,7 +20,7 @@ public class CorsConfig implements WebMvcConfigurer {
                 ? appProperties.cors().allowedOrigins()
                 : java.util.List.of("http://localhost:5173");
         registry.addMapping("/api/**")
-                .allowedOrigins(origins.toArray(String[]::new))
+                .allowedOriginPatterns(origins.toArray(String[]::new))
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*");
     }

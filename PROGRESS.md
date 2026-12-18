@@ -15,7 +15,7 @@
 - [x] `docker-compose.yml` & `.env.example` (PostgreSQL 16 + profile `full` cho backend & frontend)
 - [x] Dữ liệu mẫu Ngày 1–2 (`content/modules.json`, `glossary.json`, `cheatsheet.json`, `days/day-01.json`, `days/day-02.json`)
 
-## Giai đoạn 4: Sinh nội dung chi tiết 70 ngày — ĐANG LÀM
+## Giai đoạn 4: Sinh nội dung chi tiết 70 ngày — HOÀN THÀNH (100%)
 - [x] **M01 — DevOps Fundamentals & Lab Setup** (Ngày 1, 2): **HOÀN THÀNH (2/2 ngày)** — 24 bài tập (24 lời giải), 2 lab, 32 câu trắc nghiệm, 14 flashcards, 6 câu phỏng vấn, đã seed & kiểm tra SQL.
 - [x] **M02 — Linux Server Administration & Shell Scripting** (Ngày 3, 4, 5, 6, 8, 9, 10 + Ôn Tuần 1 Ngày 7): **HOÀN THÀNH NỘI DUNG JSON (8/8 ngày)** — 94 bài tập (94 lời giải), 8 lab, 129 câu trắc nghiệm, 46 flashcards, 23 câu phỏng vấn (chờ seed DB khi Docker chạy).
 - [x] **M03 — Vagrant & Multi-VM Lab Automation** (Ngày 11, 12): **HOÀN THÀNH NỘI DUNG JSON (2/2 ngày)** — 24 bài tập (24 lời giải), 2 lab, 30 câu trắc nghiệm, 10 flashcards, 6 câu phỏng vấn (chờ seed DB khi Docker chạy).
@@ -44,3 +44,4 @@
 - [x] `node "Study System/scripts/validate_content.mjs"`: **70/70 file PASS (0 lỗi)**.
 - [x] **SQL Audit toàn khóa (Ngày 1–70 trên `studysystem-db`)**: `total_days = 70`, `days_all_9_sec_ok = 70`, `total_labs = 70`, `total_exercises = 962` (`ex_missing_sol = 0`), `total_quizzes = 1410`, `total_flashcards = 352`, `total_mindset = 201`, `total_interview = 201`.
 - [x] `mvn verify` (Testcontainers `postgres:16`) & `npm run build`: **PASS 100%**.
+- [x] **Production Deployment Setup (`docker-compose.prod.yml`)**: Đã cấu hình và chạy thành công 3 container `healthy` (`studysystem-prod-db`, `studysystem-prod-backend` chạy non-root `appuser`, `studysystem-prod-frontend` cổng `80`), kiểm tra `GET http://localhost/api/health` (`UP`), `GET /api/roadmap` (`70` ngày, `16` module), `GET /api/days/70` (`30` câu hỏi), và SQL trên `studysystem-prod-db` đủ `70` ngày / `962` bài tập / `1410` câu trắc nghiệm / `352` flashcards.

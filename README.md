@@ -133,3 +133,8 @@ Hệ thống đã cấu hình sẵn `docker-compose.prod.yml` (non-root containe
    - Deploy/cập nhật không mất dữ liệu: `bash scripts/prod-deploy.sh`
    - Backup PostgreSQL (tự giữ 7 ngày gần nhất): `bash scripts/prod-backup.sh`
 
+---
+
+## 7. Deploy Cloud Miễn phí (Neon + Render + Vercel)
+Xem hướng dẫn chi tiết từng bước tại [DEPLOY_CLOUD.md](DEPLOY_CLOUD.md) (sử dụng `render.yaml`, `Dockerfile.render`, `frontend/vercel.json`, và `VITE_API_URL`).
+
