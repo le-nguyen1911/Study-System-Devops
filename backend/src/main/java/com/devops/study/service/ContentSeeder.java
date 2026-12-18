@@ -43,9 +43,9 @@ public class ContentSeeder implements ApplicationRunner {
 
     @Transactional
     public void seedAll() {
-        Path root = Path.of(appProperties.contentDir() != null ? appProperties.contentDir() : "../content").toAbsolutePath().normalize();
-        if (!Files.exists(root)) {
-            log.warn("Content directory does not exist: {}", root);
+        Path root = resolveContentDir();
+        if (root == null) {
+            log.warn("Content directory does not exist (configured: {}). Days will not be seeded.", appProperties.contentDir());
             return;
         }
         try {
@@ -57,6 +57,21 @@ public class ContentSeeder implements ApplicationRunner {
         } catch (IOException e) {
             throw new RuntimeException("Failed to seed content from " + root, e);
         }
+    }
+
+    private Path resolveContentDir() {
+        List<String> candidates = new java.util.ArrayList<>();
+        if (appProperties.contentDir() != null && !appProperties.contentDir().isBlank()) {
+            candidates.add(appProperties.contentDir());
+        }
+        candidates.addAll(List.of("/app/content", "./content", "../content"));
+        for (String c : candidates) {
+            Path p = Path.of(c).toAbsolutePath().normalize();
+            if (Files.exists(p.resolve("days"))) {
+                return p;
+            }
+        }
+        return null;
     }
 
     private void seedModules(Path file) throws IOException {

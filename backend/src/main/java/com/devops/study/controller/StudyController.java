@@ -63,8 +63,12 @@ public class StudyController {
     }
 
     @GetMapping("/health")
-    public Map<String, String> health() {
-        return Map.of("status", "UP");
+    public Map<String, Object> health() {
+        var roadmap = studyService.getRoadmap();
+        return Map.of(
+                "status", "UP",
+                "totalDays", roadmap.getOrDefault("totalDays", 0)
+        );
     }
 
     @PostMapping("/admin/reseed")
