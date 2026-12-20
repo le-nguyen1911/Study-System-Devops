@@ -1,5 +1,11 @@
+# Block all env files
 .env
-.env.prod
+.env.*
+*.env
+**/.env
+**/.env.*
+**/*.env
+
 backups/
 node_modules/
 dist/
@@ -7,5 +13,3 @@ target/
 .idea/
 .vscode/
 *.log
-.env.example
-.env.example
