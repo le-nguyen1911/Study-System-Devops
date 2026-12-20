@@ -1,3 +1,6 @@
+> Một số công cụ trong phần này (`Trivy`, `HPA`, `PDB`, `NetworkPolicy`, `helmfile`, probes, `IRSA`) là phần mở rộng ngoài nội dung Ngày 1–56; hãy tra tài liệu chính thức khi cần:
+> [Trivy](https://trivy.dev/latest/docs/) · [K8s HPA](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/) · [K8s PDB](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/) · [K8s NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) · [K8s Probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/) · [Helmfile](https://helmfile.readthedocs.io/en/latest/) · [AWS EKS IRSA](https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html)
+
 ## Bảng nguồn tổng hợp cho Ngày 64 (Capstone — Phần 1/6)
 
 Ngày 64 **không có PDF riêng**, chỉ tổng hợp và liên kết kiến thức đã học từ **Ngày 40–52**:
@@ -18,9 +21,9 @@ Ngày 64 **không có PDF riêng**, chỉ tổng hợp và liên kết kiến th
 - Thiết kế kiến trúc tổng thể **Capstone Project (Ngày 64–69)** tích hợp toàn bộ 14 Module đã học.
 - Cấp phát (hoặc kiểm chứng offline 0đ) tầng hạ tầng AWS bằng **Terraform Modules**: S3 + DynamoDB Remote State, VPC, ECR, EKS và EC2 CI/CD node.
 
-> **CẢNH BÁO CHI PHÍ CLOUD:** Toàn bộ hạ tầng Capstone trên AWS thật (**EKS + EC2 + VPC NAT + ECR + RDS + Load Balancer**) tính phí theo giờ rất nhanh! Ưu tiên kiểm chứng offline bằng `hashicorp/terraform:1.9` (`fmt`, `validate`) hoặc LocalStack. Nếu chạy thật:
+> **CẢNH BÁO CHI PHÍ CLOUD:** Toàn bộ hạ tầng Capstone trên AWS thật (**EKS + EC2 + VPC NAT Gateway + Elastic IP + ECR + RDS + Load Balancer**) tính phí theo giờ — **đặc biệt NAT Gateway và Elastic IP vẫn tính phí dù không dùng**! Ưu tiên kiểm chứng offline bằng `hashicorp/terraform:1.9` (`fmt`, `validate`) hoặc LocalStack. Nếu chạy thật:
 > - Luôn dùng IAM Profile / env vars (`<AWS_ACCESS_KEY_ID>`, `<AWS_SECRET_ACCESS_KEY>`), **KHÔNG hardcode key**.
-> - Trước khi kết thúc lab: xóa toàn bộ Helm release & `Service` type `LoadBalancer`, sau đó chạy **`terraform destroy`** và xóa S3 bucket/DynamoDB table lab (vì `terraform destroy` không xóa chính backend state).
+> - Dọn tài nguyên **đúng thứ tự**: (1) **workload & `LoadBalancer` Service / Helm release** → (2) **cluster (EKS) & RDS** (chạy **`terraform destroy`**) → (3) **NAT Gateway & Elastic IP** còn sót + S3 bucket/DynamoDB table lab (vì `terraform destroy` không xóa chính backend state).
 
 ---
 

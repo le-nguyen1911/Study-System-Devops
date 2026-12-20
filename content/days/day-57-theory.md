@@ -1,3 +1,6 @@
+> Một số công cụ trong phần này (`Trivy`, `HPA`, `PDB`, `NetworkPolicy`, `helmfile`, probes, `IRSA`) là phần mở rộng ngoài nội dung Ngày 1–56; hãy tra tài liệu chính thức khi cần:
+> [Trivy](https://trivy.dev/latest/docs/) · [K8s HPA](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/) · [K8s PDB](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/) · [K8s NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) · [K8s Probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/) · [Helmfile](https://helmfile.readthedocs.io/en/latest/) · [AWS EKS IRSA](https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html)
+
 ## Bảng nguồn tổng hợp cho Ngày 57 (Mini-Project 1 — Phần 1/3)
 
 Ngày 57 **không có PDF riêng**, chỉ tổng hợp và liên kết kiến thức đã học từ **Ngày 1–21**:

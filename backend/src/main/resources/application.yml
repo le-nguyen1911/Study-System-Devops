@@ -43,6 +43,10 @@ app:
 
 server:
   port: ${PORT:${SERVER_PORT:8088}}
+  compression:
+    enabled: true
+    mime-types: application/json
+    min-response-size: 1024
 
 springdoc:
   swagger-ui:

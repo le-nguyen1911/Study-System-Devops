@@ -19,7 +19,7 @@ Ngày 67 **không có PDF riêng**, chỉ tổng hợp và liên kết kiến th
 - Triển khai đồng bộ tầng ứng dụng Capstone (`shop-api`, `shop-web`, `redis`) lên Kubernetes/EKS bằng Helm Charts.
 - Áp dụng đúng chuẩn lưu trữ bền vững (`PV`/`PVC`/`StatefulSet`), bảo mật RBAC và tách cấu hình DB (RDS/ConfigMap/Secret).
 
-> **CẢNH BÁO CHI PHÍ:** **AWS RDS**, **EKS** và **AWS Load Balancer** phát sinh phí theo giờ. Luôn kiểm chứng Helm Chart offline bằng `alpine/helm:3.16.2` (`helm lint` & `helm template`) hoặc trên cụm `kind`/`minikube` trước; nếu chạy AWS thật, xóa toàn bộ Helm release & `Service` `LoadBalancer` trước khi hủy cluster/RDS.
+> **CẢNH BÁO CHI PHÍ:** **AWS RDS**, **EKS**, **Load Balancer**, **NAT Gateway** và **Elastic IP** đều tính phí theo giờ (NAT Gateway và Elastic IP vẫn tính phí dù không dùng). Luôn kiểm chứng Helm Chart offline bằng `alpine/helm:3.16.2` (`helm lint` & `helm template`) hoặc trên cụm `kind`/`minikube` trước; nếu chạy AWS thật, dọn đúng thứ tự: **(1) workload & `LoadBalancer` Service / Helm release → (2) cluster/RDS → (3) NAT Gateway/Elastic IP**.
 
 ---
 

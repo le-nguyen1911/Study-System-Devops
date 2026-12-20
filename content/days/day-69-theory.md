@@ -19,10 +19,10 @@ Ngày 69 **không có PDF riêng**, chỉ tổng hợp và liên kết kiến th
 - Hoàn tất diễn tập vận hành hệ thống Capstone (Stress Test, Chaos Simulation, viết Runbook SOP) trên môi trường lab.
 - Thực hiện nghiệm thu tổng thể Capstone theo Rubric 100 điểm và **dọn sạch tài nguyên cloud** sau khi hoàn thành.
 
-> **CẢNH BÁO AN TOÀN & CHI PHÍ:** Chỉ chạy **Stress Test** và **Chaos Simulation** (xóa Pod, ngắt Service tạm thời) trên **cụm lab** (`kind`/`minikube`/staging) — **KHÔNG** chạy trên production thật! Sau khi nghiệm thu xong trên AWS:
-> 1. Xóa toàn bộ workload & `Service` type `LoadBalancer` / `Ingress`.
-> 2. Chạy **`terraform destroy`** (hoặc `eksctl delete cluster --name <CLUSTER_NAME> --region <REGION>`).
-> 3. Xóa S3 backend bucket, DynamoDB lock table và EBS snapshot lab còn sót.
+> **CẢNH BÁO AN TOÀN & CHI PHÍ:** Chỉ chạy **Stress Test** và **Chaos Simulation** (xóa Pod, ngắt Service tạm thời) trên **cụm lab** (`kind`/`minikube`/staging) — **KHÔNG** chạy trên production thật! **NAT Gateway** và **Elastic IP** vẫn tính phí theo giờ dù không dùng — sau khi nghiệm thu xong trên AWS, dọn **đúng thứ tự**:
+> 1. Xóa toàn bộ **workload** & `Service` type **`LoadBalancer`** / `Ingress`.
+> 2. Xóa **cluster / RDS** (chạy **`terraform destroy`** hoặc `eksctl delete cluster --name <CLUSTER_NAME> --region <REGION>`).
+> 3. Xóa **NAT Gateway** & **Elastic IP** còn sót, cùng S3 backend bucket, DynamoDB lock table và EBS snapshot lab.
 
 ---
 

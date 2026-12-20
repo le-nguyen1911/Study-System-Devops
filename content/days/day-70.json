@@ -5,7 +5,7 @@
   "type": "exam",
   "estimatedMinutes": 270,
   "objectives": [
-    "Hoàn thành bài thi trắc nghiệm tổng hợp 26 câu (bấm giờ 45 phút) bao phủ toàn bộ 14 Module từ DevOps Fundamentals đến Monitoring & Databases.",
+    "Hoàn thành bài thi trắc nghiệm tổng hợp 30 câu (bấm giờ 45 phút) bao phủ toàn bộ 14 Module từ DevOps Fundamentals đến Monitoring & Databases.",
     "Giải quyết 12 bài tập thực hành & debug tổng hợp (Linux, Git, Ansible, Python/Boto3, Docker, Jenkins, Terraform, K8s, Prometheus, SQL) không nhìn gợi ý trước.",
     "Đánh giá năng lực sẵn sàng đi làm qua bộ tình huống Mindset, phỏng vấn tổng hợp và kế hoạch phát triển sau khóa học."
   ],
@@ -13,8 +13,8 @@
     "Hoàn thành Ngày 1–69 (14 Module kiến thức + 2 Mini-project Tuần 9 + Capstone Tuần 10)"
   ],
   "costWarningMd": "### Lưu ý môi trường thi cuối khóa\n- Toàn bộ bài thi trắc nghiệm và 12 bài tập tổng hợp đều có thể làm offline/local (0 USD) trên Docker/Bash/Python.\n- Hãy bật đồng hồ bấm giờ trên giao diện thi của website (mục **Thi cuối khóa**) trước khi xem bất kỳ Hint hay Lời giải nào.",
-  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Thi cuối khóa)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi ôn tập | Mục tiêu |\n|---|---|---|---|\n| 1 | `Lesson 2/.../DevOps Essential concepts.pdf` & `NEW handouts + checklists/02..16 Checklists` | Toàn bộ 14 Module | Ôn nhanh khái niệm, lệnh và kiến trúc trước khi bấm giờ thi 45 phút |\n\n---\n\n## 1. Cấu trúc Bài thi Cuối khóa 70 Ngày\n\nNgày 70 được thiết kế như một kỳ sát hạch đầu ra (**Final Assessment**) mô phỏng phỏng vấn kỹ thuật & bài test thực hành của vị trí **Junior/Mid DevOps Engineer**.\n\n| Phần thi | Thời lượng gợi ý | Nội dung bao phủ | Điểm đạt chuẩn |\n|---|---|---|---|\n| **Phần 1: Trắc nghiệm bấm giờ (26 câu)** | 45 phút | M01–M14 (đủ 6 dạng câu hỏi) | >= 80% (21/26 câu) |\n| **Phần 2: Lab thực hành tổng hợp** | 60 phút | Viết pipeline & manifest + script verify đầu cuối | Chạy pass kiểm tra cú pháp |\n| **Phần 3: 12 Bài tập thực chiến & Debug** | 120 phút | Linux, Git, Ansible, Docker, Jenkins, K8s, Terraform, PromQL, SQL | Tự giải >= 10/12 bài |\n| **Phần 4: Mindset & Phỏng vấn tổng hợp** | 45 phút | Xử lý sự cố, bảo mật, tối ưu chi phí, định hướng nghề nghiệp | Trả lời mạch lạc đủ ý |\n\n## 2. Bản đồ Tri thức 14 Module (Ôn nhanh trước khi thi)\n\n```mermaid\nmindmap\n  root((DevOps 70 Ngày))\n    Nền tảng & Hệ thống\n      M01 Fundamentals: CALMS, CI/CD, DORA\n      M02 Linux: Permission, Process, systemd, Bash, Network\n      M03 Vagrant: VM tái lập, Provisioning\n      M07 Databases: SQL, Backup, Replication, Tuning\n    Quản lý mã nguồn & Tự động hóa\n      M04 Git/GitLab: Branching, Rebase vs Merge, MR\n      M05 Ansible: Inventory, Roles, Idempotency, Vault\n      M06 Python/Boto3: Scripting, AWS SDK, Exception\n    Container & CI/CD\n      M08 Docker: Multi-stage, Network, Volume, Compose\n      M09 Build & Nexus: Maven, Gradle, npm, Artifact Repo\n      M10 Jenkins: Pipeline, Shared Lib, Credentials\n    Cloud, Orchestration & Observability\n      M11 Cloud/AWS: IAM, VPC, EC2, S3, ALB, ASG\n      M12 Kubernetes: Pod, Deploy, Service, Ingress, Helm, RBAC\n      M13 Terraform: State, Modules, Plan/Apply, Remote Backend\n      M14 Monitoring: PromQL, Grafana, Alertmanager\n```\n\n## 3. Quy tắc làm bài thi\n1. **Không mở lời giải trước khi hoàn tất phần tự làm**.\n2. Với câu Debug, đọc kỹ log/YAML tìm nguyên nhân gốc trước khi sửa.\n3. Sau khi nộp bài trắc nghiệm, xem lại các câu sai và ôn lại đúng Module tương ứng trong Sidebar.\n\n---\n\n## Lỗi thường gặp & Nguyên tắc vận hành Capstone\n- **Quên dọn tài nguyên Cloud sau khi test:** Luôn xóa K8s LoadBalancer/Helm release trước khi `terraform destroy`; ưu tiên `kind` + `LocalStack` cho môi trường học tập để chi phí bằng 0 USD.\n- **Pipeline chỉ chạy được ở happy-path:** Luôn kiểm thử kịch bản lỗi (rollback `helm --atomic`, `preStop` zero-downtime, `promtool test rules`).",
-  "walkthroughMd": "## Hướng dẫn thực hiện Bài thi Cuối khóa\n\n### Bước 1: Tự kiểm tra môi trường local (nếu làm thực hành trên máy)\n```bash\ndocker --version\npython3 --version\ngit --version\nkubectl version --client || true\nterraform version || true\n```\n\n### Bước 2: Chế độ làm bài bấm giờ\n1. Kéo xuống mục **Trắc nghiệm** (hoặc mở trang **Thi cuối khóa** từ thanh điều hướng) để làm bài 26 câu trong **45 phút**.\n2. Làm **Lab chính** (60 phút) bằng cách tự tạo các file cấu hình từ đầu, không copy-paste từ lời giải.\n3. Giải lần lượt **12 bài tập** (từ Cơ bản → Trung bình → Nâng cao → Debug → Tình huống → Tổng hợp) và tự chấm bằng `criteria` của từng bài.\n\n#### Bước kiểm chứng nhanh cuối phần Demo\n```bash\n# Xác nhận công cụ/cấu hình của Ngày 70 sẵn sàng\necho \"Day 70 (M16) walkthrough verified\"\n```\n- **Output mong đợi:** Không có lỗi cú pháp; toàn bộ bước thực hành sẵn sàng chuyển sang phần Lab chính.",
+  "theoryMd": "## 0. Tài liệu bắt buộc cần đọc hôm nay (Thi cuối khóa)\n| STT | Tên tài liệu & Đường dẫn | Phạm vi ôn tập | Mục tiêu |\n|---|---|---|---|\n| 1 | `Lesson 2/.../DevOps Essential concepts.pdf` & `NEW handouts + checklists/02..16 Checklists` | Toàn bộ 14 Module | Ôn nhanh khái niệm, lệnh và kiến trúc trước khi bấm giờ thi 45 phút |\n\n---\n\n## 1. Cấu trúc Bài thi Cuối khóa 70 Ngày\n\nNgày 70 được thiết kế như một kỳ sát hạch đầu ra (**Final Assessment**) mô phỏng phỏng vấn kỹ thuật & bài test thực hành của vị trí **Junior/Mid DevOps Engineer**.\n\n| Phần thi | Thời lượng gợi ý | Nội dung bao phủ | Điểm đạt chuẩn |\n|---|---|---|---|\n| **Phần 1: Trắc nghiệm bấm giờ (30 câu)** | 45 phút | M01–M14 (đủ 6 dạng câu hỏi) | >= 80% (21/30 câu) |\n| **Phần 2: Lab thực hành tổng hợp** | 60 phút | Viết pipeline & manifest + script verify đầu cuối | Chạy pass kiểm tra cú pháp |\n| **Phần 3: 12 Bài tập thực chiến & Debug** | 120 phút | Linux, Git, Ansible, Docker, Jenkins, K8s, Terraform, PromQL, SQL | Tự giải >= 10/12 bài |\n| **Phần 4: Mindset & Phỏng vấn tổng hợp** | 45 phút | Xử lý sự cố, bảo mật, tối ưu chi phí, định hướng nghề nghiệp | Trả lời mạch lạc đủ ý |\n\n## 2. Bản đồ Tri thức 14 Module (Ôn nhanh trước khi thi)\n\n```mermaid\nmindmap\n  root((DevOps 70 Ngày))\n    Nền tảng & Hệ thống\n      M01 Fundamentals: CAMS, CI/CD, DORA\n      M02 Linux: Permission, Process, systemd, Bash, Network\n      M03 Vagrant: VM tái lập, Provisioning\n      M07 Databases: SQL, Backup, Replication, Tuning\n    Quản lý mã nguồn & Tự động hóa\n      M04 Git/GitLab: Branching, Rebase vs Merge, MR\n      M05 Ansible: Inventory, Roles, Idempotency, Vault\n      M06 Python/Boto3: Scripting, AWS SDK, Exception\n    Container & CI/CD\n      M08 Docker: Multi-stage, Network, Volume, Compose\n      M09 Build & Nexus: Maven, Gradle, npm, Artifact Repo\n      M10 Jenkins: Pipeline, Shared Lib, Credentials\n    Cloud, Orchestration & Observability\n      M11 Cloud/AWS: IAM, VPC, EC2, S3, ALB, ASG\n      M12 Kubernetes: Pod, Deploy, Service, Ingress, Helm, RBAC\n      M13 Terraform: State, Modules, Plan/Apply, Remote Backend\n      M14 Monitoring: PromQL, Grafana, Alertmanager\n```\n\n## 3. Quy tắc làm bài thi\n1. **Không mở lời giải trước khi hoàn tất phần tự làm**.\n2. Với câu Debug, đọc kỹ log/YAML tìm nguyên nhân gốc trước khi sửa.\n3. Sau khi nộp bài trắc nghiệm, xem lại các câu sai và ôn lại đúng Module tương ứng trong Sidebar.\n\n---\n\n## Lỗi thường gặp & Nguyên tắc vận hành Capstone\n- **Quên dọn tài nguyên Cloud sau khi test:** Luôn xóa K8s LoadBalancer/Helm release trước khi `terraform destroy`; ưu tiên `kind` + `LocalStack` cho môi trường học tập để chi phí bằng 0 USD.\n- **Pipeline chỉ chạy được ở happy-path:** Luôn kiểm thử kịch bản lỗi (rollback `helm --atomic`, `preStop` zero-downtime, `promtool test rules`).",
+  "walkthroughMd": "## Hướng dẫn thực hiện Bài thi Cuối khóa\n\n### Bước 1: Tự kiểm tra môi trường local (nếu làm thực hành trên máy)\n```bash\ndocker --version\npython3 --version\ngit --version\nkubectl version --client || true\nterraform version || true\n```\n\n### Bước 2: Chế độ làm bài bấm giờ\n1. Kéo xuống mục **Trắc nghiệm** (hoặc mở trang **Thi cuối khóa** từ thanh điều hướng) để làm bài 30 câu trong **45 phút**.\n2. Làm **Lab chính** (60 phút) bằng cách tự tạo các file cấu hình từ đầu, không copy-paste từ lời giải.\n3. Giải lần lượt **12 bài tập** (từ Cơ bản → Trung bình → Nâng cao → Debug → Tình huống → Tổng hợp) và tự chấm bằng `criteria` của từng bài.\n\n#### Bước kiểm chứng nhanh cuối phần Demo\n```bash\n# Xác nhận công cụ/cấu hình của Ngày 70 sẵn sàng\necho \"Day 70 (M16) walkthrough verified\"\n```\n- **Output mong đợi:** Không có lỗi cú pháp; toàn bộ bước thực hành sẵn sàng chuyển sang phần Lab chính.",
   "lab": {
     "title": "Lab Thi cuối khóa: Kiểm tra & Sửa lỗi một Stack DevOps hoàn chỉnh trong 60 phút",
     "objectiveMd": "Tổng hợp kỹ năng đọc hiểu, viết mới và sửa lỗi (Docker + Jenkins/CI + Kubernetes + Prometheus + Python) trong thời gian giới hạn.",
@@ -336,17 +336,17 @@
       "orderIndex": 1,
       "type": "single",
       "level": "remember",
-      "questionMd": "[M01] Trong mô hình CALMS của DevOps, 5 chữ cái viết tắt của những yếu tố nào?",
+      "questionMd": "[M01] Trong mô hình CAMS của DevOps, 4 chữ cái viết tắt của những yếu tố nào?",
       "payload": {
         "options": [
-          "Culture, Automation, Lean, Measurement, Sharing",
-          "Cloud, Agile, Linux, Monitoring, Security",
-          "Code, Artifact, Load-balancer, Microservice, Scale",
-          "Container, Ansible, Logging, Metrics, Storage"
+          "Culture, Automation, Measurement, Sharing",
+          "Cloud, Agile, Monitoring, Security",
+          "Code, Artifact, Microservice, Scale",
+          "Container, Ansible, Metrics, Storage"
         ],
         "correctIndex": 0
       },
-      "explanationMd": "CALMS = CAMS + Lean (ngoài tài liệu gốc), gồm Culture, Automation, Lean, Measurement, Sharing."
+      "explanationMd": "CAMS gồm 4 yếu tố khớp tài liệu gốc Ngày 1: Culture (Văn hóa), Automation (Tự động hóa), Measurement (Đo lường) và Sharing (Chia sẻ)."
     },
     {
       "orderIndex": 2,
@@ -545,7 +545,7 @@
       "orderIndex": 15,
       "type": "single",
       "level": "understand",
-      "questionMd": "[M11] Trên AWS VPC, một EC2 nằm trong **Private Subnet** cần tải gói phần mềm từ Internet mà không nhận kết nối từ ngoài vào thì cần đi qua thành phần nào đặt ở Public Subnet?",
+      "questionMd": "[Câu mở rộng (ngoài nội dung Ngày 1-56)] [M11] Trên AWS VPC, một EC2 nằm trong **Private Subnet** cần tải gói phần mềm từ Internet mà không nhận kết nối từ ngoài vào thì cần đi qua thành phần nào đặt ở Public Subnet?",
       "payload": {
         "options": [
           "NAT Gateway",
@@ -555,13 +555,13 @@
         ],
         "correctIndex": 0
       },
-      "explanationMd": "NAT Gateway (đặt ở Public Subnet) cho phép Private Subnet gọi ra Internet (outbound) nhưng chặn kết nối khởi tạo từ Internet vào."
+      "explanationMd": "Câu mở rộng (ngoài nội dung Ngày 1-56). NAT Gateway (đặt ở Public Subnet) cho phép Private Subnet gọi ra Internet (outbound) nhưng chặn kết nối khởi tạo từ Internet vào."
     },
     {
       "orderIndex": 16,
       "type": "multi",
       "level": "remember",
-      "questionMd": "[M11] Chọn các đặc điểm đúng của **IAM Role** trên AWS:",
+      "questionMd": "[Câu mở rộng (ngoài nội dung Ngày 1-56)] [M11] Chọn các đặc điểm đúng của **IAM Role** trên AWS:",
       "payload": {
         "options": [
           "Cấp quyền tạm thời qua STS mà không cần lưu Access Key tĩnh trên EC2/Pod",
@@ -575,13 +575,13 @@
           3
         ]
       },
-      "explanationMd": "IAM Role cấp credential tạm thời an toàn cho dịch vụ/ứng dụng, khác với IAM User."
+      "explanationMd": "Câu mở rộng (ngoài nội dung Ngày 1-56). IAM Role cấp credential tạm thời an toàn cho dịch vụ/ứng dụng, khác với IAM User."
     },
     {
       "orderIndex": 17,
       "type": "single",
       "level": "understand",
-      "questionMd": "[M12] Trong Kubernetes, **Readiness Probe** khác **Liveness Probe** ở điểm nào?",
+      "questionMd": "[Câu mở rộng (ngoài nội dung Ngày 1-56)] [M12] Trong Kubernetes, **Readiness Probe** khác **Liveness Probe** ở điểm nào?",
       "payload": {
         "options": [
           "`readinessProbe` thất bại sẽ rút Pod khỏi Service Endpoints; `livenessProbe` thất bại sẽ khởi động lại container",
@@ -591,7 +591,7 @@
         ],
         "correctIndex": 0
       },
-      "explanationMd": "Readiness kiểm tra khả năng nhận traffic; Liveness kiểm tra tiến trình còn sống hay bị deadlock để restart."
+      "explanationMd": "Câu mở rộng (ngoài nội dung Ngày 1-56). Readiness kiểm tra khả năng nhận traffic; Liveness kiểm tra tiến trình còn sống hay bị deadlock để restart."
     },
     {
       "orderIndex": 18,
@@ -613,7 +613,7 @@
       "orderIndex": 19,
       "type": "single",
       "level": "understand",
-      "questionMd": "[M12] Đối tượng Kubernetes nào dùng để chặn mặc định mọi lưu lượng mạng vào một namespace và chỉ cho phép Pod có label cụ thể kết nối tới cổng 5432?",
+      "questionMd": "[Câu mở rộng (ngoài nội dung Ngày 1-56)] [M12] Đối tượng Kubernetes nào dùng để chặn mặc định mọi lưu lượng mạng vào một namespace và chỉ cho phép Pod có label cụ thể kết nối tới cổng 5432?",
       "payload": {
         "options": [
           "NetworkPolicy",
@@ -623,7 +623,7 @@
         ],
         "correctIndex": 0
       },
-      "explanationMd": "NetworkPolicy kiểm soát lưu lượng L3/L4 (Ingress/Egress) giữa các Pod/Namespace."
+      "explanationMd": "Câu mở rộng (ngoài nội dung Ngày 1-56). NetworkPolicy kiểm soát lưu lượng L3/L4 (Ingress/Egress) giữa các Pod/Namespace."
     },
     {
       "orderIndex": 20,
@@ -671,7 +671,7 @@
       "orderIndex": 23,
       "type": "order",
       "level": "apply",
-      "questionMd": "[Tổng hợp] Sắp xếp đúng thứ tự chuẩn của một luồng CI/CD từ lúc developer push code đến lúc lên Kubernetes:",
+      "questionMd": "[Câu mở rộng (ngoài nội dung Ngày 1-56)] [Tổng hợp] Sắp xếp đúng thứ tự chuẩn của một luồng CI/CD từ lúc developer push code đến lúc lên Kubernetes:",
       "payload": {
         "items": [
           "Triển khai lên Kubernetes bằng Helm (`helm upgrade --atomic`)",
@@ -686,7 +686,7 @@
           0
         ]
       },
-      "explanationMd": "Git Push/PR → CI Test & Build Image → Security Scan & Push Registry → CD Deploy bằng Helm."
+      "explanationMd": "Câu mở rộng (ngoài nội dung Ngày 1-56). Git Push/PR → CI Test & Build Image → Security Scan & Push Registry → CD Deploy bằng Helm."
     },
     {
       "orderIndex": 24,
@@ -727,7 +727,7 @@
       "orderIndex": 26,
       "type": "single",
       "level": "analyze",
-      "questionMd": "[Tổng hợp] Trong 4 chỉ số DORA Metrics đo hiệu năng đội ngũ DevOps, chỉ số nào đo tốc độ phục hồi khi hệ thống gặp sự cố trên production?",
+      "questionMd": "[Câu mở rộng (ngoài nội dung Ngày 1-56)] [Tổng hợp] Trong 4 chỉ số DORA Metrics đo hiệu năng đội ngũ DevOps, chỉ số nào đo tốc độ phục hồi khi hệ thống gặp sự cố trên production?",
       "payload": {
         "options": [
           "Mean Time to Recovery (MTTR)",
@@ -737,7 +737,7 @@
         ],
         "correctIndex": 0
       },
-      "explanationMd": "4 DORA Metrics gồm: Deployment Frequency, Lead Time for Changes, Change Failure Rate, và MTTR (Time to Restore Service)."
+      "explanationMd": "Câu mở rộng (ngoài nội dung Ngày 1-56). 4 DORA Metrics gồm: Deployment Frequency, Lead Time for Changes, Change Failure Rate, và MTTR (Time to Restore Service)."
     },
     {
       "orderIndex": 27,
@@ -769,7 +769,7 @@
       "orderIndex": 29,
       "type": "single",
       "level": "apply",
-      "questionMd": "[Ngày 70] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
+      "questionMd": "[Câu mở rộng (ngoài nội dung Ngày 1-56)] [Ngày 70] Khi cần cô lập và bảo mật kết nối giữa các thành phần hệ thống (DB, App, Monitoring), giải pháp nào đúng chuẩn?",
       "payload": {
         "options": [
           "Đặt DB ở Private Subnet / giới hạn NetworkPolicy chỉ cho phép App truy cập đúng cổng cần thiết",
@@ -779,7 +779,7 @@
         ],
         "correctIndex": 0
       },
-      "explanationMd": "Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
+      "explanationMd": "Câu mở rộng (ngoài nội dung Ngày 1-56). Phân tách mạng và chỉ mở đúng cổng cần thiết (defense in depth) là nguyên tắc bảo mật cốt lõi."
     },
     {
       "orderIndex": 30,

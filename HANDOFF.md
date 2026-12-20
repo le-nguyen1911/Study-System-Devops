@@ -160,7 +160,9 @@ Các trường trong `day-XX.json` (`walkthroughMd`, `lab`, `exercises`, `quizQu
 - `day-01.json`: Walkthrough DORA metrics & Blameless Postmortem (đã gắn nhãn bổ sung).
 - `day-24.json`: Code Boto3 & `paramiko` (đã gắn nhãn bổ sung + cảnh báo `delete_snapshot`).
 - Các file `day-XX.json` có mở rộng thêm lệnh/tool ngoài PDF ngắn (ví dụ: `day-10.json` SSH hardening/`set -euo pipefail`, `day-15.json` `stash`/`reset`/`cherry-pick`/`--amend`, `day-23.json` `venv`, `day-29..31.json` ví dụ nâng cao).
-- `day-70.json`: tiêu đề/mục tiêu ghi "26 câu" nhưng thực tế có **30 câu**; một số câu kiểm tra nội dung bổ sung ngoài PDF gốc (Q1 CALMS, Q15 NAT Gateway, Q16 IRSA, Q17 Readiness/Liveness Probe, Q19 NetworkPolicy, Q23 Trivy & `helm upgrade --atomic`, Q26 DORA Metrics, Q29 NetworkPolicy). Đáp án đúng của 30/30 câu đều chính xác về mặt kỹ thuật.
+- `day-70.json`: đã sửa tiêu đề/mục tiêu `"26 câu"` → **`"30 câu"`**, sửa Q1 `CALMS` → **`CAMS`**, gắn nhãn `"Câu mở rộng (ngoài nội dung Ngày 1-56)"` cho Q15, 16, 17, 19, 23, 26, 29. Đáp án đúng của 30/30 câu đều chính xác về mặt kỹ thuật.
+- Đã bật `server.compression` (gzip) cho `application/json` (≥ 1024 bytes) ở cả `application.yml` và `application-prod.yml`; `frontend/nginx.conf` cũng đã bật `gzip on` + `gzip_proxied any`.
+- Đã thêm blockquote công cụ mở rộng kèm link tài liệu chính thức ở đầu `day-57-theory.md` & `day-64-theory.md`, và chuẩn hóa cảnh báo chi phí **NAT Gateway / Elastic IP** + thứ tự dọn tài nguyên ở `day-60`, `day-64`, `day-67`, `day-69`.
 - Chưa sửa hàng loạt các file JSON này để tránh ảnh hưởng tiến độ học (`order_index` / `ON DELETE CASCADE` khi reseed).
 
 ---

@@ -17,10 +17,11 @@ Ngày 60 **không có PDF riêng**, chỉ tổng hợp và liên kết kiến th
 - Kết nối **M11–M13** để thiết kế tầng hạ tầng Cloud-Native (VPC, ECR, EKS) cho Mini-Project 2 bằng Terraform Modules.
 - Biết cách kiểm thử **0đ** trên LocalStack / Docker (`hashicorp/terraform:1.9`) trước khi quyết định chạy trên AWS thật.
 
-> **CẢNH BÁO CHI PHÍ CLOUD:** Cụm **AWS EKS**, **NAT Gateway**, **Load Balancer** và **EC2 worker nodes** đều tính phí theo giờ ngay cả khi rỗng! Ưu tiên chạy `terraform fmt` / `validate` offline hoặc trên **LocalStack**. Nếu chạy trên AWS thật:
-> 1. Xóa toàn bộ workload và Kubernetes `Service` type `LoadBalancer` trước.
-> 2. Chạy **`terraform destroy`** ngay sau khi hoàn tất bài lab.
-> 3. Dùng IAM Profile/biến môi trường (`<AWS_ACCESS_KEY_ID>`, `<AWS_SECRET_ACCESS_KEY>`) — **KHÔNG hardcode credentials**.
+> **CẢNH BÁO CHI PHÍ CLOUD:** Cụm **AWS EKS**, **NAT Gateway**, **Elastic IP**, **Load Balancer** và **EC2 worker nodes** đều **tính phí theo giờ dù không dùng**! Ưu tiên chạy `terraform fmt` / `validate` offline hoặc trên **LocalStack**. Nếu chạy trên AWS thật, dọn tài nguyên **đúng thứ tự**:
+> 1. Xóa toàn bộ **workload** và Kubernetes `Service` type **`LoadBalancer`**.
+> 2. Xóa **cluster (EKS) / RDS** (bằng **`terraform destroy`** hoặc `eksctl delete cluster`).
+> 3. Kiểm tra và xóa **NAT Gateway** cùng **Elastic IP** còn sót (chúng vẫn tính phí theo giờ dù không gắn traffic).
+> 4. Dùng IAM Profile/biến môi trường (`<AWS_ACCESS_KEY_ID>`, `<AWS_SECRET_ACCESS_KEY>`) — **KHÔNG hardcode credentials**.
 
 ---
 
