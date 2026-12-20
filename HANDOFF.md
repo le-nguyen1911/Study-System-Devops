@@ -89,22 +89,29 @@
   - `day-37-theory.md` (Pipeline as Code, Declarative vs Scripted, `pipeline`/`agent`/`stages`/`stage`/`steps`, `post`, `tools`, `parameters`, best practices).
   - `day-38-theory.md` (Multibranch Pipeline, Credentials 2 scopes & 6 types, Shared Library, 3 triggers & Webhooks).
   - `day-39-theory.md` (Semantic Versioning `1.1.0-SNAPSHOT`, dynamic version increment, CI/CD end-to-end).
-- **M11 — Cloud & AWS (HOÀN THÀNH Ngày 40–43):**
+- **M11 — Cloud & AWS (HOÀN THÀNH Ngày 40–43):** commit `a67a526`
   - `day-40-theory.md` (Cloud/IaaS, DigitalOcean best practice, AWS IAM, VPC/Subnet/IGW/NACL vs SG).
   - `day-41-theory.md` (EC2 6 bước launch, Docker deploy, `.pem` `chmod 400`, Jenkins CD SSH Agent).
   - `day-42-theory.md` (Ôn tập Tuần 6 — tổng hợp Ngày 36–41, không thêm kiến thức mới).
   - `day-43-theory.md` (AWS CLI `aws <command> <subcommand>`, Terraform preview).
+- **M12 — Kubernetes & EKS (HOÀN THÀNH Ngày 44–49):** (`content/coverage/kubernetes-slide-map.md`)
+  - `day-44-theory.md` (8 core components, Control Plane & Worker Node, Minikube, `kubectl`, YAML manifest, ports).
+  - `day-45-theory.md` (Namespaces, Services `ClusterIP`/Headless/Multi-Port/`NodePort`/`LoadBalancer`, Ingress).
+  - `day-46-theory.md` (`PV`/`PVC`/`StorageClass`, `StatefulSet` vs `Deployment`, Helm Charts).
+  - `day-47-theory.md` (`imagePullSecrets`, Operators/CRDs, RBAC/`ServiceAccount`, Microservices, Best Practices).
+  - `day-48-theory.md` (`ECR`/`ECS`/`Fargate`/`EKS`, các bước tạo EKS, Jenkins CD → EKS, `AWS KMS`).
+  - `day-49-theory.md` (Ôn tập Tuần 7 — tổng hợp Ngày 44–48, không thêm kiến thức mới).
 
 ---
 
 ## 4. Đang làm
-- **M12 — Kubernetes & EKS (Ngày 44–49):** đang viết tiếp ngay sau commit M11.
+- Chờ người dùng duyệt **M11 (Ngày 40–43)** và **M12 (Ngày 44–49)** trước khi bắt đầu **M13 — Terraform (Ngày 50–52)**.
 
 ---
 
 ## 5. Chưa làm (theo thứ tự ưu tiên)
-1. **M12 — Kubernetes & EKS:** Ngày 44–49 (Ngày 49 ôn tập).
-2. **M13 — Terraform:** Ngày 50–52.
+1. **M13 — Terraform:** Ngày 50–52.
+2. **M14 — Prometheus & Grafana:** Ngày 53–56 (Ngày 56 ôn tập).
 5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
 6. **M06 — Python & Automation:** Ngày 22–24.
 7. **M07 — Databases:** Ngày 25–26.
@@ -152,6 +159,6 @@ Các trường trong `day-XX.json` (`walkthroughMd`, `lab`, `exercises`, `quizQu
 ---
 
 ## 9. Việc chờ người dùng duyệt / tự làm thủ công
-- Chờ người dùng xem & duyệt **M09 (Ngày 32–35)** và **M10 (Ngày 36–39)** trước khi bắt đầu **M11 — Cloud & AWS (Ngày 40–43)**.
+- Chờ người dùng xem & duyệt **M11 (Ngày 40–43)** và **M12 (Ngày 44–49)** trước khi bắt đầu **M13 — Terraform (Ngày 50–52)**.
 - Khi sẵn sàng cập nhật production: tự push các commit lên GitHub và gọi reseed trên Render (chỉ khi cần; kiểm tra `GET /api/health` trả `totalDays: 70`).
 - *(Tùy chọn)* Cài monitor UptimeRobot/Cron-job.org ping `GET /actuator/health` mỗi 10–14 phút để Render Free không ngủ.
