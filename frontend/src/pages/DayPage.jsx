@@ -6,7 +6,7 @@ import ExerciseCard from '../components/ExerciseCard';
 import QuizPanel from '../components/QuizPanel';
 import { CheckCircle2, Circle, Printer, Eye, EyeOff, ArrowLeft, ArrowRight } from 'lucide-react';
 
-export default function DayPage({ onProgressChange }) {
+export default function DayPage({ onProgressChange, onDayRendered }) {
   const { dayNumber } = useParams();
   const [day, setDay] = useState(null);
   const [error, setError] = useState('');
@@ -22,6 +22,12 @@ export default function DayPage({ onProgressChange }) {
   };
 
   useEffect(() => { loadDay(); }, [dayNumber]);
+
+  useEffect(() => {
+    if (day && Number(day.dayNumber) === Number(dayNumber) && onDayRendered) {
+      onDayRendered(Number(day.dayNumber));
+    }
+  }, [day, dayNumber, onDayRendered]);
 
   const toggleComplete = async () => {
     const next = !day.completed;
