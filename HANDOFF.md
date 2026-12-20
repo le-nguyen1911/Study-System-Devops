@@ -43,19 +43,26 @@
   - Ngày 1 (`day-01-theory.md` + 7 ảnh WebP, 214,8 KB) — đã duyệt & chỉnh sửa CAMS, Package Management, ghi chú bổ sung Walkthrough, click-to-zoom lightbox.
   - Ngày 2 (`day-02-theory.md` + 3 ảnh WebP, 60,3 KB) — chờ người dùng xem trước khi sang M02.
 - **Lightbox ảnh trong `MarkdownView.jsx`:** Bấm vào ảnh bất kỳ để phóng to toàn màn hình (cuộn xem rõ ảnh nhiều chữ trên mobile 390px, đóng bằng nút X / overlay / `Escape`, không cài thư viện mới).
-- **M02 — Ngày 3 (mẫu chuẩn):** `content/days/day-03-theory.md` + 3 ảnh WebP tại `frontend/public/images/days/day-03/` (64,2 KB).
+- **M02 — Linux Server Administration & Shell Scripting (HOÀN THÀNH Ngày 3–10):**
+  - Ngày 3 (mẫu chuẩn): `content/days/day-03-theory.md` + 3 ảnh WebP tại `frontend/public/images/days/day-03/` (64,2 KB).
+  - Ngày 4: `day-04-theory.md` (Editors `vi`/`nano`/`emacs`, file ops, `tar`/`gzip`, `find`/`locate`).
+  - Ngày 5: `day-05-theory.md` (I/O redirection, pipes, `grep`/`cut`/`sed`/`awk`/`diff`, `alias`).
+  - Ngày 6: `day-06-theory.md` + 2 ảnh WebP tại `frontend/public/images/days/day-06/` (70,7 KB) (Permissions `rwx`/`chmod`/`chown`/`chgrp`, `umask`, special modes).
+  - Ngày 7: `day-07-theory.md` (Ôn tập Tuần 1 — tổng hợp Ngày 1–6, không thêm kiến thức mới).
+  - Ngày 8: `day-08-theory.md` (`rpm`/`yum` vs `dpkg`/`apt`/`apt-get`/`snap`, kiểm tra đĩa/RAM, tổng quan LVM).
+  - Ngày 9: `day-09-theory.md` (Process, `systemd`/`systemctl`, `cron`, Linux Networking, `scp`/`sftp`).
+  - Ngày 10: `day-10-theory.md` (Env vars/`$PATH`, Bash scripting, quy trình SSH Key + `scp`, Mini-Project M02 & `02 - Linux Checklist.pdf`).
 
 ---
 
 ## 4. Đang làm
-- **M02 — Linux Server Administration & Shell Scripting:** Ngày 4, 5, 6, 7 (ôn tập), 8, 9, 10 (chờ người dùng xem Ngày 2 rồi mới bắt đầu).
+- Chờ người dùng duyệt **M02 (Ngày 4–10)** trước khi bắt đầu **M03 — Vagrant (Ngày 11–12)**.
 
 ---
 
 ## 5. Chưa làm (theo thứ tự ưu tiên)
-1. **M02 — Linux Server Administration & Shell Scripting:** Ngày 4, 5, 6, 7 (ôn tập), 8, 9, 10 (commit M02; Ngày 3 đã xong làm mẫu).
-2. **M03 — Vagrant:** Ngày 11–12.
-4. **M04 — Git & GitLab:** Ngày 13–15 (Ngày 14 ôn tập).
+1. **M03 — Vagrant:** Ngày 11–12.
+2. **M04 — Git & GitLab:** Ngày 13–15 (Ngày 14 ôn tập).
 5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
 6. **M06 — Python & Automation:** Ngày 22–24.
 7. **M07 — Databases:** Ngày 25–26.
@@ -94,6 +101,6 @@
 ---
 
 ## 8. Việc chờ người dùng duyệt / tự làm thủ công
-- Chờ người dùng xem **Ngày 2 (`day-02-theory.md`)** trước khi bắt đầu các ngày còn lại của **M02**.
+- Chờ người dùng xem & duyệt **M02 (Ngày 4–10)** trước khi bắt đầu **M03 (Ngày 11–12)**.
 - Khi sẵn sàng cập nhật production: tự push các commit lên GitHub và gọi reseed trên Render (chỉ khi cần; kiểm tra `GET /api/health` trả `totalDays: 70`).
 - *(Tùy chọn)* Cài monitor UptimeRobot/Cron-job.org ping `GET /actuator/health` mỗi 10–14 phút để Render Free không ngủ.
