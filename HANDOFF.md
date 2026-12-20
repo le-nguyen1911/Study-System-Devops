@@ -101,21 +101,26 @@
   - `day-47-theory.md` (`imagePullSecrets`, Operators/CRDs, RBAC/`ServiceAccount`, Microservices, Best Practices).
   - `day-48-theory.md` (`ECR`/`ECS`/`Fargate`/`EKS`, các bước tạo EKS, Jenkins CD → EKS, `AWS KMS`).
   - `day-49-theory.md` (Ôn tập Tuần 7 — tổng hợp Ngày 44–48, không thêm kiến thức mới).
-- **M13 — Terraform (HOÀN THÀNH Ngày 50–52):**
+- **M13 — Terraform (HOÀN THÀNH Ngày 50–52):** commit `1b8b5f3` (`content/coverage/terraform-prometheus-slide-map.md`)
   - `day-50-theory.md` (Terraform vs Ansible, state, workflow `Write→Plan→Apply`, commands, providers, data sources, variables).
   - `day-51-theory.md` (`user_data` vs Provisioners, Terraform Modules).
   - `day-52-theory.md` (Terraform + EKS, Remote State S3, State & Code Best Practices).
+- **M14 — Prometheus & Grafana (HOÀN THÀNH Ngày 53–56):**
+  - `day-53-theory.md` (Architecture, Pull vs Push, Exporters, Pushgateway, Alertmanager, TSDB, PromQL, `prometheus.yml`, Federation).
+  - `day-54-theory.md` (Helm + Prometheus Operator stack, Grafana `Dashboard`/`Row`/`Panel`, Alerting 2 phần).
+  - `day-55-theory.md` (`redis-exporter` + `ServiceMonitor`, Node.js Client Library 4 metric types, Best Practices).
+  - `day-56-theory.md` (Ôn tập Tuần 8 — tổng hợp Ngày 50–55, không thêm kiến thức mới).
 
 ---
 
 ## 4. Đang làm
-- **M14 — Prometheus & Grafana (Ngày 53–56):** đang viết tiếp ngay sau commit M13.
+- Chờ người dùng duyệt **M13 (Ngày 50–52)** và **M14 (Ngày 53–56)** trước khi bắt đầu **Tuần 9–10 (M15–M16: Mini-Projects, Capstone & Thi cuối khóa)**.
 
 ---
 
 ## 5. Chưa làm (theo thứ tự ưu tiên)
-1. **M14 — Prometheus & Grafana:** Ngày 53–56 (Ngày 56 ôn tập).
-2. **M15 — Mini-Projects Tuần 9:** Ngày 57–63 (Ngày 63 ôn tập).
+1. **M15 — Mini-Projects Tuần 9:** Ngày 57–63 (Ngày 63 ôn tập).
+2. **M16 — Capstone & Thi cuối khóa Tuần 10:** Ngày 64–70.
 5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
 6. **M06 — Python & Automation:** Ngày 22–24.
 7. **M07 — Databases:** Ngày 25–26.
@@ -163,6 +168,6 @@ Các trường trong `day-XX.json` (`walkthroughMd`, `lab`, `exercises`, `quizQu
 ---
 
 ## 9. Việc chờ người dùng duyệt / tự làm thủ công
-- Chờ người dùng xem & duyệt **M11 (Ngày 40–43)** và **M12 (Ngày 44–49)** trước khi bắt đầu **M13 — Terraform (Ngày 50–52)**.
+- Chờ người dùng xem & duyệt **M13 (Ngày 50–52)** và **M14 (Ngày 53–56)** trước khi sang **M15–M16 (Ngày 57–70)**.
 - Khi sẵn sàng cập nhật production: tự push các commit lên GitHub và gọi reseed trên Render (chỉ khi cần; kiểm tra `GET /api/health` trả `totalDays: 70`).
 - *(Tùy chọn)* Cài monitor UptimeRobot/Cron-job.org ping `GET /actuator/health` mỗi 10–14 phút để Render Free không ngủ.
