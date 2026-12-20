@@ -65,10 +65,10 @@
   - `day-19-theory.md` (Jinja2 `template1.yml/.j2`, filter `filter1.yml`, Vault `create_user_with_vault.yml` gốc + cảnh báo `no_log`).
   - `day-20-theory.md` (Roles, Galaxy, Dynamic Inventory, Terraform + Ansible).
   - `day-21-theory.md` (Ôn tập Tuần 3 — tổng hợp Ngày 16–20, không thêm kiến thức mới).
-- **M06 — Python & Automation (HOÀN THÀNH Ngày 22–24):**
-  - `day-22-theory.md` (Cú pháp Python, functions, collections `list`/`set`/`dict`, OOP, PEP 8, DRY).
+- **M06 — Python & Automation (HOÀN THÀNH Ngày 22–24):** commit `080808b` (+ source labels & safety callouts).
+  - `day-22-theory.md` (Cú pháp Python, functions, collections `list`/`set`/`dict`, OOP, PEP 8, DRY; cảnh báo `[]` vs `{}` ở Slide 10).
   - `day-23-theory.md` (Modules, packages/`__init__.py`, PyPI/`pip`, REST APIs/`requests`, Boto3, Terraform vs Python).
-  - `day-24-theory.md` (7 demo automation AWS/monitoring, error handling & rollback/cleanup).
+  - `day-24-theory.md` (7 demo automation AWS/monitoring, error handling & rollback/cleanup; gắn nhãn bổ sung & cảnh báo xóa thật cho Boto3 code trong `day-24.json`).
 
 ---
 

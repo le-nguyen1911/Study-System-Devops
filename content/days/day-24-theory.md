@@ -51,7 +51,8 @@ Các lỗi thường gặp cần chủ động bắt trong script AWS/Boto3:
 - **CẦN KIỂM TRA:**
   - `14 - Automation Handout.pdf` trình bày kiến trúc/luồng 7 demo project ở mức khái niệm; phần code Python Boto3 cụ thể và Mini-Project M06 nằm trong `day-24.json`.
   - **Cảnh báo chi phí:** Khi thực hành thật trên AWS (EC2/EBS Snapshot/EKS), nhớ xóa tài nguyên ngay sau khi hoàn tất để tránh phát sinh phí.
-- **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài tài liệu.
+- **Bổ sung (ngoài tài liệu gốc):**
+  - Toàn bộ đoạn code Python Boto3 & `paramiko` trong `day-24.json` (Walkthrough & Lab) là mã bổ sung có sẵn từ giai đoạn tạo nội dung JSON trước đây — **không có trong `14 - Automation Handout.pdf`**. Các thao tác `delete_snapshot` / restore đã được gắn cảnh báo chỉ chạy trên tài khoản lab / LocalStack / `moto`.
 
 ---
 

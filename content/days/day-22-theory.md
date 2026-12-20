@@ -45,6 +45,8 @@ friends = ["tim", "sara", "john"]
 studentIds = [3441, 1661, 7845]
 ```
 
+> **Lưu ý:** Tài liệu gốc (`13 - Programming Handout.pdf` Slide 10) ghi ví dụ `studentIds = [3441, 1661, 7845]` bằng ngoặc vuông `[]` trong mục **Sets**; thực tế trong Python `[]` là **`list`**, còn **`set`** dùng ngoặc nhọn **`{}`**. Ví dụ đúng nằm trong khối **Bổ sung** bên dưới.
+
 | Kiểu dữ liệu | Đặc điểm theo tài liệu gốc |
 |---|---|
 | **`list`** | Chứa nhiều phần tử (có thể khác kiểu), có thứ tự, đánh chỉ mục từ `[0]`, **cho phép trùng lặp**. |
@@ -72,9 +74,12 @@ studentIds = [3441, 1661, 7845]
 ## 4. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
 
 - **CẦN KIỂM TRA:**
-  - Slide 10 của `13 - Programming Handout.pdf` ghi ví dụ `studentIds = [3441, 1661, 7845]` bằng ngoặc vuông `[]` (trong Python đó là `list`; kiểu `set` dùng ngoặc nhọn `{3441, 1661, 7845}`).
   - Phần **Modules, PyPI, `pip`, REST API (`requests`)** nằm ở **Ngày 23** để giữ đúng phạm vi từng ngày.
-- **Bổ sung (ngoài tài liệu gốc):** Ghi chú phân biệt `[]` (`list`) vs `{}` (`set`).
+- **Bổ sung (ngoài tài liệu gốc):**
+  - Cú pháp đúng để tạo **`set`** trong Python:
+    ```python
+    student_ids = {3441, 1661, 7845}  # dùng dấu ngoặc nhọn {}, không phải []
+    ```
 
 ---
 

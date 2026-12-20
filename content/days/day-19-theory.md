@@ -97,7 +97,7 @@ Giữ nguyên 100% từ `Lesson 5. Ansible/playbooks-ansible/devops/create_user_
        state: present
 ```
 
-> **CẢNH BÁO BẢO MẬT (từ file gốc):** Task `display the encrypted variable` in thẳng giá trị biến `{{ secret }}` ra màn hình mà **không bật `no_log: true`**. Chỉ để minh họa trong lab; **TUYỆT ĐỐI KHÔNG dùng `debug` in secret trên production**! Ngoài ra, module `user` trong Linux yêu cầu `password` đã được băm (password hash), không truyền mật khẩu plain-text khi làm thật.
+> **CẢNH BÁO BẢO MẬT (từ file gốc):** Task `display the encrypted variable` in thẳng giá trị biến `{{ secret }}` ra màn hình mà **không bật `no_log: true`**. Mọi giá trị mật khẩu/vault password trong bài chỉ là **giá trị lab giả** — **TUYỆT ĐỐI KHÔNG dùng `debug` in secret hoặc dùng lại mật khẩu mẫu trên production**! Ngoài ra, module `user` trong Linux yêu cầu `password` đã được băm (password hash), không truyền mật khẩu plain-text khi làm thật.
 
 ---
 
