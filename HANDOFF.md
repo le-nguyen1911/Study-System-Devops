@@ -84,22 +84,27 @@
   - `day-33-theory.md` (`npm`/`yarn`/`webpack`, build tools 7 ngôn ngữ, Dockerized artifacts).
   - `day-34-theory.md` (Sonatype Nexus: Hosted/Proxy/Group, user `nexus`, port `8081`, REST API, Component vs Asset, Cleanup Policies).
   - `day-35-theory.md` (Ôn tập Tuần 5 — tổng hợp Ngày 29–34, không thêm kiến thức mới).
-- **M10 — Jenkins CI/CD (HOÀN THÀNH Ngày 36–39):**
+- **M10 — Jenkins CI/CD (HOÀN THÀNH Ngày 36–39):** commit `549457f` + `196e8dd` (`content/coverage/jenkins-slide-map.md`, cảnh báo mật khẩu khởi tạo Jenkins).
   - `day-36-theory.md` (Build Automation, Plugins, Admin vs User, 5 thuật ngữ, cài đặt, Build Tools, Docker-in-Jenkins, Freestyle vs Pipeline).
   - `day-37-theory.md` (Pipeline as Code, Declarative vs Scripted, `pipeline`/`agent`/`stages`/`stage`/`steps`, `post`, `tools`, `parameters`, best practices).
   - `day-38-theory.md` (Multibranch Pipeline, Credentials 2 scopes & 6 types, Shared Library, 3 triggers & Webhooks).
   - `day-39-theory.md` (Semantic Versioning `1.1.0-SNAPSHOT`, dynamic version increment, CI/CD end-to-end).
+- **M11 — Cloud & AWS (HOÀN THÀNH Ngày 40–43):**
+  - `day-40-theory.md` (Cloud/IaaS, DigitalOcean best practice, AWS IAM, VPC/Subnet/IGW/NACL vs SG).
+  - `day-41-theory.md` (EC2 6 bước launch, Docker deploy, `.pem` `chmod 400`, Jenkins CD SSH Agent).
+  - `day-42-theory.md` (Ôn tập Tuần 6 — tổng hợp Ngày 36–41, không thêm kiến thức mới).
+  - `day-43-theory.md` (AWS CLI `aws <command> <subcommand>`, Terraform preview).
 
 ---
 
 ## 4. Đang làm
-- Chờ người dùng duyệt **M09 (Ngày 32–35)** và **M10 (Ngày 36–39)** trước khi bắt đầu **M11 — Cloud & AWS (Ngày 40–43)**.
+- **M12 — Kubernetes & EKS (Ngày 44–49):** đang viết tiếp ngay sau commit M11.
 
 ---
 
 ## 5. Chưa làm (theo thứ tự ưu tiên)
-1. **M11 — Cloud & AWS:** Ngày 40–43 (Ngày 42 ôn tập).
-2. **M12 — Kubernetes & EKS:** Ngày 44–49 (Ngày 49 ôn tập).
+1. **M12 — Kubernetes & EKS:** Ngày 44–49 (Ngày 49 ôn tập).
+2. **M13 — Terraform:** Ngày 50–52.
 5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
 6. **M06 — Python & Automation:** Ngày 22–24.
 7. **M07 — Databases:** Ngày 25–26.
