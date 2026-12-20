@@ -191,6 +191,8 @@ flowchart TB
 
 ## 4. Checklist cài đặt công cụ Lab (`0 - Tools Installation.pdf`)
 
+> **Lưu ý về đường dẫn:** Các URL trong `0 - Tools Installation.pdf` được lấy nguyên gốc từ tài liệu cũ và **có thể đã thay đổi hoặc chuyển hướng theo thời gian**. Không tự ý đoán hay thay bằng link khác chưa kiểm chứng; nếu một link lỗi, hãy tìm trang chủ chính thức tương ứng của công cụ đó.
+
 Theo `NEW handouts + checklists/0 - Tools Installation.pdf` (Trang 2–5), khuyến nghị dùng **package manager** để cài đặt thay vì tải thủ công từng file:
 
 | Công cụ | Vai trò & Link chính thức | Khi nào cần |
