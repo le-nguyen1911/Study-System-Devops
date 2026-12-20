@@ -65,21 +65,24 @@
   - `day-19-theory.md` (Jinja2 `template1.yml/.j2`, filter `filter1.yml`, Vault `create_user_with_vault.yml` gốc + cảnh báo `no_log`).
   - `day-20-theory.md` (Roles, Galaxy, Dynamic Inventory, Terraform + Ansible).
   - `day-21-theory.md` (Ôn tập Tuần 3 — tổng hợp Ngày 16–20, không thêm kiến thức mới).
-- **M06 — Python & Automation (HOÀN THÀNH Ngày 22–24):** commit `080808b` (+ source labels & safety callouts).
+- **M06 — Python & Automation (HOÀN THÀNH Ngày 22–24):** commit `080808b` + `d32df91`.
   - `day-22-theory.md` (Cú pháp Python, functions, collections `list`/`set`/`dict`, OOP, PEP 8, DRY; cảnh báo `[]` vs `{}` ở Slide 10).
   - `day-23-theory.md` (Modules, packages/`__init__.py`, PyPI/`pip`, REST APIs/`requests`, Boto3, Terraform vs Python).
   - `day-24-theory.md` (7 demo automation AWS/monitoring, error handling & rollback/cleanup; gắn nhãn bổ sung & cảnh báo xóa thật cho Boto3 code trong `day-24.json`).
+- **M07 — Databases (HOÀN THÀNH Ngày 25–26):**
+  - `day-25-theory.md` (CRUD, Local vs Shared DB, externalize config/credentials, Production DB).
+  - `day-26-theory.md` (6 loại DB, ACID, SQL vs NoSQL, Polyglot Persistence).
 
 ---
 
 ## 4. Đang làm
-- Chờ người dùng duyệt **M05 (Ngày 16–21)** và **M06 (Ngày 22–24)** trước khi bắt đầu **M07 — Databases (Ngày 25–26)**.
+- **M08 — Docker (Ngày 27–31):** đang viết tiếp ngay sau commit M07.
 
 ---
 
 ## 5. Chưa làm (theo thứ tự ưu tiên)
-1. **M07 — Databases:** Ngày 25–26.
-2. **M08 — Docker:** Ngày 27–31 (Ngày 28 ôn tập).
+1. **M08 — Docker:** Ngày 27–31 (Ngày 28 ôn tập).
+2. **M09 — Build Tools & Nexus:** Ngày 32–35 (Ngày 35 ôn tập).
 5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
 6. **M06 — Python & Automation:** Ngày 22–24.
 7. **M07 — Databases:** Ngày 25–26.
