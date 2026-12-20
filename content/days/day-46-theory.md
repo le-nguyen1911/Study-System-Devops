@@ -43,6 +43,8 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 
 - **Helm:** package manager cho K8s; đóng gói các YAML manifests thành **Charts** và chia sẻ qua public/private repo (ví dụ Nexus).
 - Tìm chart: `helm search <keyword>`.
+
+> **Lưu ý:** Tài liệu gốc (`10 - Kubernetes Handout.pdf` Slide 58) nhắc ***"Helm Hub"***; hiện nay kho trung tâm đã chuyển sang **Artifact Hub**.
 - **Cấu trúc thư mục Chart (`mychart/`):**
   - `Chart.yaml`: tên & metadata của chart
   - `values.yaml`: giá trị truyền vào template files

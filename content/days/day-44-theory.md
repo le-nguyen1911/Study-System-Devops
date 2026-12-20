@@ -55,6 +55,8 @@ flowchart LR
 ```
 
 - **Worker Node (3 tiến trình):** **Container Runtime** (`containerd`, `CRI-O`, `Docker`), **`kubelet`** (agent đảm bảo container chạy trong Pod), **`kube-proxy`** (network proxy định tuyến request tới Pod).
+
+> **Lưu ý:** Tài liệu gốc (`10 - Kubernetes Handout.pdf` Slide 14) liệt kê `Docker` như container runtime; từ **Kubernetes v1.24+** đã loại bỏ `dockershim`, mặc định dùng `containerd` hoặc `CRI-O`.
 - **Control Plane (4 tiến trình):** **`API Server`** (gateway duy nhất xác thực & kiểm tra request), **`Scheduler`** (chọn Node đặt Pod), **`Controller Manager`** (phát hiện & khôi phục trạng thái lỗi), **`etcd`** (key-value store lưu trạng thái cluster — *KHÔNG lưu dữ liệu ứng dụng*).
 
 ---

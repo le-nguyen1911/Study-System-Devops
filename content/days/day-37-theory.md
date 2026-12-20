@@ -38,7 +38,58 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 
 ---
 
-## 3. Best Practices cho `Jenkinsfile` (Slides 41–42)
+## 3. Ví dụ `Jenkinsfile` Declarative hoàn chỉnh
+
+> **Bổ sung (ngoài tài liệu gốc):** `08 - Jenkins Handout.pdf` chỉ mô tả từng block bằng chữ (không có file `Jenkinsfile` đầy đủ). Ví dụ dưới đây được bổ sung để bạn có mẫu Declarative đầy đủ (`pipeline`, `agent`, `tools`, `parameters`, `stages`, `steps`, `post`) để thực hành:
+
+```groovy
+#!/usr/bin/env groovy
+pipeline {
+    agent any
+
+    tools {
+        maven 'Maven-3'
+    }
+
+    parameters {
+        string(name: 'BRANCH_NAME', defaultValue: 'main', description: 'Nhánh cần build')
+        choice(name: 'DEPLOY_ENV', choices: ['dev', 'staging', 'prod'], description: 'Môi trường đích')
+        booleanParam(name: 'RUN_TESTS', defaultValue: true, description: 'Chạy unit test')
+    }
+
+    stages {
+        stage('Build') {
+            steps {
+                echo "Building branch: ${params.BRANCH_NAME}"
+                sh 'mvn -version'
+            }
+        }
+        stage('Test') {
+            when {
+                expression { return params.RUN_TESTS }
+            }
+            steps {
+                echo "Running tests for ${params.DEPLOY_ENV}"
+                sh 'mvn test'
+            }
+        }
+    }
+
+    post {
+        always {
+            echo 'Pipeline finished'
+        }
+        success {
+            echo 'Build succeeded'
+        }
+        failure {
+            echo 'Build failed'
+        }
+    }
+}
+```
+
+## 4. Best Practices cho `Jenkinsfile` (Slides 41–42)
 1. Lưu **`Jenkinsfile`** (đúng tên mặc định) trong **Git repository** thay vì viết inline trên UI.
 2. Đặt mọi công việc không phải setup bên trong **`stage` block** để dễ trực quan & debug.
 3. Đặt dòng **`#!/usr/bin/env groovy`** ở đầu file để IDE/GitHub tô màu cú pháp chuẩn.
@@ -50,7 +101,7 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 
 - **CẦN KIỂM TRA:**
   - `DevOps_Introduction_Gradle_Jenkins.pdf` slides 28–35 là slide dạng ảnh; ví dụ code `Jenkinsfile` đầy đủ nằm trong `day-37.json`.
-- **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài tài liệu.
+- **Bổ sung (ngoài tài liệu gốc):** Ví dụ `Jenkinsfile` Declarative hoàn chỉnh ở mục 3 (đã kiểm tra cú pháp: ngoặc nhọn cân bằng, nháy đơn/kép khớp cặp, đúng block `pipeline`/`agent`/`tools`/`parameters`/`stages`/`post`).
 
 ---
 

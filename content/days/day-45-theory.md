@@ -53,6 +53,8 @@ flowchart LR
 - **Ingress** không phải là một loại `Service`, mà là **entry point** cho phép cấu hình routing nhiều path, nhiều domain/subdomain và **TLS (`https://`)** trên cùng một IP.
 - Bắt buộc cài **Ingress Controller** (ví dụ `K8s Nginx Ingress Controller`) để thực thi các rules.
 
+> **Lưu ý:** Slide 34 của `10 - Kubernetes Handout.pdf` gõ nhầm ví dụ tên Service là **`"miroservice-one-service"`** (tên đúng chính tả nên là `microservice-one-service`).
+
 ---
 
 ## 4. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu

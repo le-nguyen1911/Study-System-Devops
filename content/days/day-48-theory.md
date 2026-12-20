@@ -19,7 +19,11 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 
 ## 1. AWS Container Services: `ECR`, `ECS`, `Fargate` & `EKS` (`11 - K8s on AWS Handout.pdf` Slides 2–8)
 
-> **CẢNH BÁO CHI PHÍ:** Cụm **AWS EKS Control Plane** tính phí theo giờ ngay cả khi không chạy Pod (cộng thêm phí Worker Nodes EC2 / NAT Gateway / Load Balancer). **Bắt buộc xóa cụm ngay sau khi lab xong** (`eksctl delete cluster --name <ten-cum>` hoặc `terraform destroy`)!
+> **CẢNH BÁO CHI PHÍ & DỌN DẸP:** Cụm **AWS EKS Control Plane** tính phí theo giờ ngay cả khi không chạy Pod (cộng thêm phí Worker Nodes EC2 / NAT Gateway / Load Balancer). **Trước khi xóa cluster**, hãy xóa các workload và **`Service` type `LoadBalancer`** (hoặc Ingress tạo Load Balancer) để tránh để lại Load Balancer mồ côi tiếp tục tính phí, sau đó mới xóa cụm:
+> ```bash
+> kubectl delete svc --all -n <NAMESPACE>
+> eksctl delete cluster --name <CLUSTER_NAME> --region <REGION>
+> ```
 
 | Tiêu chí | **`ECS`** | **`EKS`** |
 |---|---|---|
@@ -48,6 +52,8 @@ flowchart LR
 - **5 bước triển khai từ Jenkins Pipeline lên EKS (Slide 20):**
   1. Cài `kubectl` CLI trong Jenkins container.
   2. Cài `aws-iam-authenticator` trong Jenkins container.
+
+> **Lưu ý:** Tài liệu gốc nhắc **`aws-iam-authenticator`**; với **AWS CLI v2** mới, bạn có thể xác thực trực tiếp qua `aws eks get-token` và `aws eks update-kubeconfig`.
   3. Tạo `kubeconfig` kết nối tới EKS cluster.
   4. Thêm AWS credentials (best practice: **IAM User quyền tối thiểu**) vào Jenkins.
   5. Cập nhật `Jenkinsfile` deploy lên EKS.

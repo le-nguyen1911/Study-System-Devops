@@ -19,7 +19,10 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 
 ## 1. EC2 Instance & Triển khai Docker (`09 - AWS Handout.pdf` Slides 18, 27)
 
-> **CẢNH BÁO CHI PHÍ & DỌN DẸP:** Máy ảo **EC2** (và EBS/Elastic IP đi kèm) **phát sinh phí thực tế** nếu chạy ngoài hạn mức Free Tier. Sau khi hoàn thành lab, hãy **Stop hoặc Terminate EC2 instance** (`aws ec2 terminate-instances --instance-ids <id>`) ngay lập tức!
+> **CẢNH BÁO CHI PHÍ & DỌN DẸP:** Máy ảo **EC2** (và EBS/Elastic IP đi kèm) **phát sinh phí thực tế** nếu chạy ngoài hạn mức Free Tier. Sau khi hoàn thành lab, hãy **Stop hoặc Terminate EC2 instance** ngay lập tức:
+> ```bash
+> aws ec2 terminate-instances --instance-ids <INSTANCE_ID> --region <REGION>
+> ```
 
 - **6 bước launch EC2 instance:** (1) Choose OS Image → (2) Choose capacity → (3) Network configurations → (4) Add storage → (5) Add tags → (6) Configure Security Group.
 - **5 bước deploy Docker web app lên EC2:** (1) Create EC2 → (2) SSH vào EC2 bằng private key → (3) Cài Docker → (4) `docker login`, `pull`, `run` từ private repo → (5) Cấu hình EC2 Security Group (firewall) mở cổng truy cập từ trình duyệt.
