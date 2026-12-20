@@ -28,13 +28,15 @@ Theo `Introduction_Source_Version_Control.pdf` (Slides 17, 20–21, 24):
 | Lệnh | Công dụng theo tài liệu gốc |
 |---|---|
 | `git tag -a <tagname> -m <message>` | Tạo **annotated tag** |
-| `git tag <tagname> -m <message>` | Tạo **lightweight tag** *(xem ghi chú `CẦN KIỂM TRA`)* |
+| `git tag <tagname> -m <message>` | Tạo **lightweight tag** *(trích nguyên gốc)* |
 | `git tag` | Liệt kê tất cả tags trong repo |
 | `git tag -d <tagname>` | Xóa một tag cụ thể |
 | `git rebase` | Chạy lại (*replay*) các commit của một nhánh lên trên đỉnh nhánh khác |
 | `git revert` | Hoàn tác thay đổi của một commit trong dự án (tạo commit mới) |
 | `git gc` | Dọn các object không còn được tham chiếu và nén nội dung trong `.git/` |
 | `git gc --prune` | Mặc định dọn các object cũ hơn **2 tuần** |
+
+> **Lưu ý:** Tài liệu gốc (`Introduction_Source_Version_Control.pdf` Slide 17) ghi `git tag <tagname> -m <message>` là *"lightweight tag"*, thực tế trong Git khi truyền **`-m`** sẽ tạo **annotated tag**; lightweight tag đúng cú pháp là `git tag <tagname>` (không dùng `-a` hay `-m`).
 
 ---
 
@@ -75,6 +77,8 @@ git push -u <remote> <local branch>   # Đẩy nhánh local lên upstream remote
 
 Theo `Introduction_Source_Version_Control.pdf` (Slide 30): GitLab có 2 bản **Enterprise Edition (EE)** và **Community Edition (CE — miễn phí)**; các thành phần tích hợp gồm `Git`, `PostgreSQL`, `Redis`, `NGINX`, `Chef`.
 
+> **CẢNH BÁO MÔI TRƯỜNG LAB:** Hướng dẫn gốc chạy trên **CentOS 7 (đã EOL — không còn bản vá bảo mật)** và nêu đăng nhập mặc định **`root` / `admin`**. Chỉ dùng thông tin này cho mục đích học/đối chiếu tài liệu lab — **TUYỆT ĐỐI KHÔNG dùng cho production** (trên GitLab bản mới, mật khẩu root khởi tạo nằm ở `/etc/gitlab/initial_root_password`).
+
 ```bash
 # 1. Cài gói phụ thuộc & mở firewall HTTP/HTTPS
 sudo yum install -y curl policycoreutils-python openssh-server openssh-clients
@@ -102,15 +106,18 @@ chmod 700 /etc/gitlab/ssl
 sudo gitlab-ctl reconfigure
 ```
 
+> **Lưu ý:** Tài liệu gốc (`8. GitLab-InstallationManual.md`) ghi tên file **`crs.csr`** (thực tế thường đặt **`csr.csr`**) và **`-days 356`** (thực tế một năm là **`-days 365`**). Hai lệnh trên vẫn chạy được vì tên file khớp nhau và số ngày hợp lệ, nhưng nên dùng `csr.csr` và `365` khi làm thật.
+
 ---
 
 ## 5. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
 
 - **CẦN KIỂM TRA:**
-  - `Introduction_Source_Version_Control.pdf` Slide 17 ghi `git tag <tagname> -m <message>` là *"lightweight tag"* — thực tế trong Git, truyền `-m` sẽ tạo **annotated tag**; lightweight tag không dùng `-m` hay `-a` (chỉ `git tag <tagname>`).
-  - `8. GitLab-InstallationManual.md` hướng dẫn trên **CentOS 7** (đã EOL), ghi `-days 356` (thay vì `365`), đặt tên file `crs.csr` (thay vì `csr.csr`) và đăng nhập mặc định `root` / `admin` (bản GitLab mới sinh mật khẩu ngẫu nhiên tại `/etc/gitlab/initial_root_password`). Giữ nguyên 100% lệnh theo tài liệu gốc.
   - Các chủ đề `git stash`, `git reset (--soft/--mixed/--hard)`, `git commit --amend`, `git cherry-pick` xuất hiện trong `03 - Git Checklist.pdf` và `Linux Command.pdf` (nhưng slide text `Introduction_Source_Version_Control.pdf` không có trang hướng dẫn chi tiết riêng — xem lab/bài tập trong `day-15.json`).
-- **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài tài liệu.
+- **Bổ sung (ngoài tài liệu gốc):**
+  - Ghi chú đính chính `git tag -m` tạo **annotated tag** (không phải lightweight tag như Slide 17 ghi).
+  - Cảnh báo **CentOS 7 đã EOL**, mật khẩu `root`/`admin` chỉ dùng cho lab (bản mới dùng `/etc/gitlab/initial_root_password`).
+  - Ghi chú lỗi gõ/số liệu trong `8. GitLab-InstallationManual.md`: `crs.csr` (thường dùng `csr.csr`) và `-days 356` (1 năm là `-days 365`).
 
 ---
 

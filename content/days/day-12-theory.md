@@ -60,6 +60,8 @@ end
 ![Ví dụ tái cấu trúc Vagrantfile cho nhiều máy ảo bằng config.vm.define từ Vagrant.pdf Slide 29](/images/days/day-12/vagrant-multi-vm.webp)
 
 ### 2.1. `8.MultiVM.zip` — Windows & Mac Intel (trích nguyên gốc)
+> **CẢNH BÁO TRÙNG IP (trong file gốc):** Trong cả bản Windows/Mac Intel và bản Mac M1/M2 của `8.MultiVM.zip`, hai máy **`web01` và `web02` đều khai báo cùng IP `192.168.56.41`**. Code dưới đây giữ nguyên 100% theo tài liệu gốc; khi chạy thực tế bạn **bắt buộc đổi IP của `web02`** (ví dụ sang `192.168.56.43`) để tránh xung đột mạng.
+
 ```ruby
 Vagrant.configure("2") do |config|
   config.vm.define "web01" do |web01|
@@ -109,11 +111,11 @@ Bám sát `8.MultiVM.zip` và `Lesson 4. Vagrant/Vagrant.pdf` (Slides 28–30, 3
 ## 4. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
 
 - **CẦN KIỂM TRA:**
-  - **Lỗi trùng IP trong file gốc `8.MultiVM.zip`:** cả `web01` lẫn `web02` đều khai báo `ip: "192.168.56.41"` ở cả bản Windows/Mac Intel và bản Mac M1/M2. Giữ nguyên để phản ánh đúng tài liệu gốc — khi chạy thực tế bạn **phải đổi IP `web02`** (ví dụ sang `.43`) để tránh xung đột mạng.
+  - **Phương pháp đọc `Lesson 4. Vagrant/Vagrant.pdf` (47 slide dạng ảnh):** Không chạy OCR toàn bộ 47 slide; chỉ trích tiêu đề text và **xem ảnh trực tiếp 2 slide** (Slide 20 → `vagrant-synced-folder.webp` ở Ngày 11; Slide 29 → `vagrant-multi-vm.webp` ở Ngày 12). Các `Vagrantfile` đầy đủ ở Ngày 11–12 được lấy trực tiếp từ text gốc trong `Lesson 5. Ansible/code/*.zip`. Các slide ảnh còn lại (đặc biệt Slides 46–47 *Packaging Existing VM*, *Create from base box*) chưa được đọc chữ bên trong ảnh — **CẦN KIỂM TRA** nếu cần đối chiếu từng lệnh.
+  - **Lỗi trùng IP trong file gốc `8.MultiVM.zip`:** cả `web01` lẫn `web02` đều khai báo `ip: "192.168.56.41"` ở cả bản Windows/Mac Intel và bản Mac M1/M2 (đã đặt cảnh báo ngay trên code block mục 2.1).
   - **Lỗi dư `end` trong `8.MultiVM.zip` (`MacM1M2/Vagrantfile`):** các khối `web01`, `web02`, `db01` có dòng `end` dư ngay trong đoạn trích gốc (khi chạy cần kiểm tra cú pháp Ruby).
   - Các box gốc **`centos/7`** (EOL), **`ubuntu/focal64`**, **`jacobw/fedora35-arm64`**, **`spox/ubuntu-arm` (1.0.0)** đã cũ; giữ nguyên theo tài liệu gốc, không tự đổi phiên bản.
-  - `Vagrant.pdf` Slides 46–47 (*Packaging Existing VM*, *Create from base box*) là slide dạng ảnh nên không trích text lệnh chi tiết.
-- **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài phạm vi `Vagrant.pdf` và `Lesson 5/code/*.zip`.
+- **Bổ sung (ngoài tài liệu gốc):** Ghi chú hướng dẫn sửa IP `web02` tránh trùng `192.168.56.41` khi chạy thực tế.
 
 ---
 

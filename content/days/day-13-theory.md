@@ -90,7 +90,7 @@ git --version
 | `git status` / `-s` / `-v` | Xem trạng thái file staged/unstaged (`-s` rút gọn, `-v` chi tiết thay đổi) |
 | `git commit` / `-m "msg"` / `-a -m "msg"` | Lưu thay đổi đã stage vào Local Repo |
 | `.gitignore` / `.git/info/exclude` | Bỏ qua file không theo dõi (editor config, thư mục build) |
-| `git check-ignore <pattern>` | Debug xem pattern có đang bị ignore hay không |
+| `git check-ignore <pattern>` | Debug xem pattern có đang bị ignore hay không *(đã sửa lỗi gõ `git check-ingore` của slide gốc)* |
 | `git diff` | Xem khác biệt giữa commits, files, blobs, hoặc working tree vs staging area |
 | `git log` / `--graph` / `--stat` / `--pretty=format:` | Xem lịch sử commit, đồ thị nhánh, thống kê file thay đổi |
 
@@ -116,10 +116,10 @@ git branch -d <branch-name>    # Xóa nhánh đã chỉ định
 ## 5. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
 
 - **CẦN KIỂM TRA:**
-  - `Introduction_Source_Version_Control.pdf` Slide 16 gõ nhầm `git check-ingore` (lệnh đúng là **`git check-ignore`**).
-  - `Introduction_Source_Version_Control.pdf` dùng dấu gạch ngang typographic (`–version`, `–list`, `–m`, `–d`) ở một số slide; đã chuẩn hóa thành `--` / `-` để chạy được trên CLI.
   - `Lesson 7.Git/Git.pdf` là PDF dạng ảnh gồm **24 trang nội dung** (trang 25–38 trắng đã bỏ qua).
-- **Bổ sung (ngoài tài liệu gốc):** Không bổ sung lệnh ngoài phạm vi tài liệu.
+- **Bổ sung (ngoài tài liệu gốc):**
+  - > **Lưu ý:** Tài liệu gốc (`Introduction_Source_Version_Control.pdf` Slide 16) ghi nhầm `git check-ingore <pattern>`, thực tế lệnh đúng là **`git check-ignore <pattern>`** (bảng lệnh phía trên đã dùng bản đúng chạy được).
+  - Chuẩn hóa dấu gạch ngang typographic (`–version`, `–list`, `–m`, `–d`) trong PDF gốc sang `-` / `--` để copy chạy được trên CLI.
 
 ---
 
