@@ -39,19 +39,22 @@
   - `MarkdownView.jsx` (heading IDs, `.table-scroll` cuộn ngang, `.md-img` responsive, Copy code).
   - `DayPage.jsx` (Mục lục TOC tự động từ `##`/`###`, thu gọn được trên mobile).
   - `styles.css` (CSS cho TOC, bảng cuộn ngang, ảnh responsive, `scroll-margin-top: 64px`).
+- **M01 — DevOps Fundamentals & Lab Setup:**
+  - Ngày 1 (`day-01-theory.md` + 7 ảnh WebP, 214,8 KB) — đã duyệt & chỉnh sửa CAMS, Package Management, ghi chú bổ sung Walkthrough, click-to-zoom lightbox.
+  - Ngày 2 (`day-02-theory.md` + 3 ảnh WebP, 60,3 KB) — chờ người dùng xem trước khi sang M02.
+- **Lightbox ảnh trong `MarkdownView.jsx`:** Bấm vào ảnh bất kỳ để phóng to toàn màn hình (cuộn xem rõ ảnh nhiều chữ trên mobile 390px, đóng bằng nút X / overlay / `Escape`, không cài thư viện mới).
 - **M02 — Ngày 3 (mẫu chuẩn):** `content/days/day-03-theory.md` + 3 ảnh WebP tại `frontend/public/images/days/day-03/` (64,2 KB).
 
 ---
 
 ## 4. Đang làm
-- **M01 — Ngày 1 (`day-01-theory.md`):** Chưa bắt đầu (sẽ làm ngay sau khi commit `HANDOFF.md`, xong dừng lại báo người dùng xem mẫu DevOps lý thuyết).
+- **M02 — Linux Server Administration & Shell Scripting:** Ngày 4, 5, 6, 7 (ôn tập), 8, 9, 10 (chờ người dùng xem Ngày 2 rồi mới bắt đầu).
 
 ---
 
 ## 5. Chưa làm (theo thứ tự ưu tiên)
-1. **M01 — DevOps Fundamentals & Lab Setup:** Ngày 1 (dừng duyệt), Ngày 2 (commit M01).
-2. **M02 — Linux Server Administration & Shell Scripting:** Ngày 4, 5, 6, 7 (ôn tập), 8, 9, 10 (commit M02; Ngày 3 đã xong làm mẫu).
-3. **M03 — Vagrant:** Ngày 11–12.
+1. **M02 — Linux Server Administration & Shell Scripting:** Ngày 4, 5, 6, 7 (ôn tập), 8, 9, 10 (commit M02; Ngày 3 đã xong làm mẫu).
+2. **M03 — Vagrant:** Ngày 11–12.
 4. **M04 — Git & GitLab:** Ngày 13–15 (Ngày 14 ôn tập).
 5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
 6. **M06 — Python & Automation:** Ngày 22–24.
@@ -91,6 +94,6 @@
 ---
 
 ## 8. Việc chờ người dùng duyệt / tự làm thủ công
-- Chờ duyệt mẫu **Ngày 1 (`day-01-theory.md`)** sau khi hoàn thành để xác nhận khuôn mẫu hợp với bài lý thuyết DevOps trước khi làm Ngày 2 và commit M01.
+- Chờ người dùng xem **Ngày 2 (`day-02-theory.md`)** trước khi bắt đầu các ngày còn lại của **M02**.
 - Khi sẵn sàng cập nhật production: tự push các commit lên GitHub và gọi reseed trên Render (chỉ khi cần; kiểm tra `GET /api/health` trả `totalDays: 70`).
 - *(Tùy chọn)* Cài monitor UptimeRobot/Cron-job.org ping `GET /actuator/health` mỗi 10–14 phút để Render Free không ngủ.

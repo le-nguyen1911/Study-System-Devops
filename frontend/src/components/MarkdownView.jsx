@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import mermaid from 'mermaid';
-import { Copy, Check } from 'lucide-react';
+import { Copy, Check, X } from 'lucide-react';
 
 mermaid.initialize({ startOnLoad: false, theme: 'default' });
 
@@ -113,6 +113,22 @@ function CodeBlock({ className, children, ...props }) {
 }
 
 export default function MarkdownView({ content }) {
+  const [zoomedImg, setZoomedImg] = useState(null);
+
+  useEffect(() => {
+    if (!zoomedImg) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setZoomedImg(null);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [zoomedImg]);
+
   if (!content) return null;
   const slugCounts = {};
   const makeHeading = (Tag) => ({ children, ...props }) => {
@@ -138,12 +154,43 @@ export default function MarkdownView({ content }) {
             </div>
           ),
           img: ({ src, alt, ...props }) => (
-            <img src={src} alt={alt || ''} loading="lazy" className="md-img" {...props} />
+            <img
+              src={src}
+              alt={alt || ''}
+              loading="lazy"
+              className="md-img"
+              title="Bấm để phóng to ảnh"
+              onClick={() => setZoomedImg({ src, alt: alt || '' })}
+              {...props}
+            />
           ),
         }}
       >
         {content}
       </ReactMarkdown>
+
+      {zoomedImg && (
+        <div
+          className="img-lightbox-overlay no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label={zoomedImg.alt || 'Ảnh phóng to'}
+          onClick={() => setZoomedImg(null)}
+        >
+          <button
+            type="button"
+            className="img-lightbox-close"
+            onClick={() => setZoomedImg(null)}
+            aria-label="Đóng ảnh phóng to"
+          >
+            <X size={22} />
+          </button>
+          <div className="img-lightbox-scroll" onClick={(e) => e.stopPropagation()}>
+            <img src={zoomedImg.src} alt={zoomedImg.alt} className="img-lightbox-img" />
+          </div>
+          {zoomedImg.alt && <p className="img-lightbox-caption">{zoomedImg.alt}</p>}
+        </div>
+      )}
     </div>
   );
 }
