@@ -89,27 +89,11 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
   docker -H=10.123.2.1:2375 run nginx
   ```
 
-## 5. Bảng đối chiếu `Docker+for+Beginners` (138 slides) → Ngày học
-
-| Phạm vi slide | Chủ đề chính | Đưa vào ngày / Lý do |
-|---|---|---|
-| 1–20 | Giới thiệu, Overview, Matrix from Hell, Container vs VM, Image vs Container, Editions | Ngày 27 (bỏ bìa/ngăn cách) |
-| 21–49 | CLI (`run`, `ps`, `stop`, `rm`, `images`, `rmi`, `pull`, `exec`, `attach`, `tag`, `-it`, `-p`, `-v`, `inspect`, `logs`, `-e`) | Ngày 27 |
-| 50–68 | `Dockerfile`, Layered Architecture, Build, `CMD` vs `ENTRYPOINT` | Ngày 29 |
-| 69–90 | Networking (`bridge`/`host`/`none`/custom/DNS `127.0.0.11`), Storage/CoW/Volumes/Drivers, `docker-compose.yml` (`v1/v2/v3`) | Ngày 30 |
-| 91–96 | Image naming, `docker login`, Private Registry, `registry:2` | Ngày 31 |
-| 97–102 | Remote Engine (`-H`), Namespaces (5 loại), `cgroups` (`--cpus`, `--memory`) | Ngày 27 |
-| 103–115 | Docker Toolbox / Desktop trên Windows & Mac (Windows Server 2016 / macOS 10.8–10.12) | Bỏ qua chi tiết cũ (chỉ tóm tắt ở Ngày 27) |
-| 116–125 | Container Orchestration & **Docker Swarm** (`swarm init`, `swarm join`, `service create --replicas`) | **Ngoài phạm vi trọng tâm K8s** (xem ghi chú ngắn ở Ngày 31) |
-| 126–138 | Giới thiệu **Kubernetes** (`kubectl`, Master/Worker, `etcd`) & kết thúc | Học sâu ở **M12 (Ngày 44–49)** |
-
----
-
-## 6. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
+## 5. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
 
 - **CẦN KIỂM TRA:**
   - `Docker+for+Beginners` dùng một số ví dụ/phiên bản cũ (`redis:4.0`, `postgres:9.4`, `PYTHON_VERSION=3.6.6`, Docker Toolbox, Windows Server 2016) và dấu gạch ngang typographic (`–d`, `–p`, `–v`, `–H`) — đã chuẩn hóa dấu `-` để copy chạy được trên CLI.
-  - 18 diagram trong `diagrams.zip` / `diagrams.xml` là file draw.io XML trùng chủ đề với các slide minh họa của `Docker+for+Beginners` (flow, CLI, kernel, namespaces, Dockerfile, layers).
+  - Bảng đối chiếu chi tiết 138 slide và 18 `diagrams.xml` được lưu riêng tại `content/coverage/docker-slide-map.md` (không hiển thị trên web).
 - **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài tài liệu.
 
 ---

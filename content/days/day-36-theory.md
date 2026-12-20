@@ -37,6 +37,8 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 ## 2. Cài đặt, Build Tools & Freestyle vs Pipeline (Slides 10–11, 14–17)
 
 - **2 cách cài Jenkins:** (1) Chạy như **Docker container**, hoặc (2) Cài trực tiếp lên **OS**.
+
+> **CẢNH BÁO BẢO MẬT:** Mật khẩu khởi tạo lần đầu (Slide 11) nằm trên server/container Jenkins — **chỉ dùng cho môi trường lab**; tuyệt đối không chia sẻ hoặc giữ mật khẩu mặc định khi đưa lên môi trường thật!
 - **2 cách cung cấp Build Tools (`Maven`, `npm`, `Gradle`) trong Jenkins:** (1) Cài qua **Jenkins Plugins** trên UI, hoặc (2) Cài trực tiếp trên server/bên trong container Jenkins.
 - **Docker trong Jenkins container:** mount Docker từ host vào Jenkins container để chạy lệnh Docker.
 - **Freestyle vs Pipeline:**

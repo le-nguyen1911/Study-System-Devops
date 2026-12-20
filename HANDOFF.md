@@ -27,6 +27,7 @@
     8. **Tóm tắt nhanh & Checklist tự đánh giá** (`- [ ]`).
 - **Quy tắc ôn tập:** Với ngày ôn tập (như Ngày 7, 14, 21...), chỉ tổng hợp lại từ các ngày trước, không bịa nội dung mới.
 - **Hạ tầng Production:** Backend trên Render free (512MB RAM, `JAVA_TOOL_OPTIONS=-Xmx350m -XX:+UseSerialGC -XX:TieredStopAtLevel=1`, `lazy-initialization=true`, Actuator `/actuator/health` không đánh thức Neon), DB trên Neon (host `-pooler`), Frontend trên Vercel (`https://study-system-devops.vercel.app`).
+- **Bảng đối chiếu slide:** Lưu riêng tại `Study System/content/coverage/*.md` (không render trên web): `docker-slide-map.md`, `jenkins-slide-map.md`, v.v.
 - **Không tự chạy reseed lên Neon/production** — chỉ test ở local.
 
 ---

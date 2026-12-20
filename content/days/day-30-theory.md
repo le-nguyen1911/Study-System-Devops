@@ -48,6 +48,8 @@ networks:
   front-end:
   back-end:
 ```
+> **Bổ sung (ngoài tài liệu gốc):** Dòng `version: 2` đã lỗi thời trong Docker Compose hiện đại (có thể bỏ qua trường `version:`), và lệnh mới được khuyến nghị là **`docker compose`** (thay cho `docker-compose`). YAML phía trên vẫn giữ nguyên 100% theo slide gốc.
+
 *(Ghi chú: Slide 88 có ví dụ dùng `build: ./vote` và `links:` — slide gốc đánh dấu **Deprecation Warning** cho `--link`.)*
 
 ## 2. Docker Networking (`Docker+for+Beginners` Slides 71–74)
@@ -81,7 +83,7 @@ flowchart LR
 
 - **CẦN KIỂM TRA:**
   - Các slide ví dụ `docker-compose.yaml` (`mongo-docker-compose.yaml`) ở Slide 21 và Slide 31 là ảnh minh họa trong PDF; chi tiết YAML đầy đủ nằm trong `day-30.json` và `Docker+for+Beginners-Mumshad+Mannambeth.pdf` (slides 69–90).
-- **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài tài liệu.
+- **Bổ sung (ngoài tài liệu gốc):** Ghi chú `version: 2` đã lỗi thời và lệnh mới là `docker compose` (đặt ngay dưới khối YAML).
 
 ---
 
