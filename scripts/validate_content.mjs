@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const DAY_TYPES = new Set(['learn', 'review', 'project', 'capstone', 'exam']);
 const EXERCISE_LEVELS = new Set(['basic', 'medium', 'advanced', 'debug', 'scenario', 'project', 'weekly']);
@@ -7,7 +8,8 @@ const QUIZ_TYPES = new Set(['single', 'multi', 'truefalse', 'fill', 'order', 'ma
 const QUIZ_LEVELS = new Set(['remember', 'understand', 'apply', 'analyze']);
 const BANNED_SOL_PHRASES = ['tương tự bài trước', 'như trên', 'làm tương tự'];
 
-const daysDir = path.resolve('Study System/content/days');
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const daysDir = path.resolve(scriptDir, '../content/days');
 const files = fs.readdirSync(daysDir)
   .filter(f => /^day-\d+\.json$/.test(f))
   .sort();
