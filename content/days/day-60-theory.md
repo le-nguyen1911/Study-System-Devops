@@ -46,7 +46,8 @@ flowchart TB
 
 ## 3. Bổ sung (ngoài tài liệu gốc)
 
-> **Bổ sung (ngoài tài liệu gốc):** Đề bài **Mini-Project 2**, Rubric 100 điểm, bộ module mẫu `01-backend` / `02-infra` và cấu hình LocalStack trong `day-60.json` là nội dung tự soạn để tổng hợp M11–M13 (không có PDF riêng cho Ngày 60). Khái niệm chi tiết về **IRSA** ngoài mức tổng quan `11 - K8s on AWS` cũng thuộc phần mở rộng thực chiến.
+> **Bổ sung (ngoài tài liệu gốc):** Đề bài **Mini-Project 2**, Rubric 100 điểm, bộ module mẫu `01-backend` / `02-infra` và cấu hình LocalStack trong `day-60.json` là nội dung tự soạn để tổng hợp M11–M13 (không có PDF riêng cho Ngày 60).
+> - **`IRSA` (IAM Roles for Service Accounts):** cơ chế gắn IAM Role cho Kubernetes `ServiceAccount` trên EKS qua OIDC, giúp Pod nhận credential tạm thời thay vì lưu AWS Access Key tĩnh.
 
 ---
 

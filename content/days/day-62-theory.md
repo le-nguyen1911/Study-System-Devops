@@ -46,7 +46,9 @@ flowchart LR
 
 ## 3. Bổ sung (ngoài tài liệu gốc)
 
-> **Bổ sung (ngoài tài liệu gốc):** Kịch bản nghiệm thu MP2, `inhibit_rules` nâng cao trong Alertmanager, mẫu cảnh báo theo khung **4 Golden Signals** và script Python kiểm tra sức khỏe tổng hợp trong `day-62.json` là phần hướng dẫn thực chiến tự soạn ngoài PDF gốc.
+> **Bổ sung (ngoài tài liệu gốc):** Kịch bản nghiệm thu MP2 và script Python kiểm tra sức khỏe tổng hợp trong `day-62.json` là phần hướng dẫn thực chiến tự soạn ngoài PDF gốc:
+> - **`inhibit_rules` (Alertmanager):** quy tắc tạm tắt cảnh báo mức thấp khi đã có cảnh báo gốc nghiêm trọng hơn đang bắn (giảm nhiễu alert).
+> - **4 Golden Signals:** khung đo sức khỏe hệ thống gồm *Latency* (độ trễ), *Traffic* (lưu lượng), *Errors* (tỷ lệ lỗi), và *Saturation* (mức bão hòa tài nguyên).
 
 ---
 

@@ -10,7 +10,7 @@ Ngày 70 **không có PDF riêng**, chỉ tổng hợp kiểm tra kiến thức 
 | **4. Ansible & Python/Boto3 & Databases** | Ngày 16–26 | M05–M07 |
 | **5. Docker, Build Tools/Nexus & Jenkins CI/CD** | Ngày 27–39 | M08–M10 |
 | **6. Cloud/AWS, Kubernetes/EKS, Terraform & Prometheus** | Ngày 40–55 | M11–M14 |
-| **7. Bộ đề 26 câu trắc nghiệm bấm giờ (45 phút) & 12 bài thực hành/debug** | `day-70.json` | **Bổ sung (ngoài tài liệu gốc)** |
+| **7. Bộ đề trắc nghiệm bấm giờ (45 phút) & 12 bài thực hành/debug** | `day-70.json` | **Bổ sung (ngoài tài liệu gốc)** *(thực tế trong JSON có **30 câu**, tiêu đề cũ ghi 26 câu)* |
 
 ---
 

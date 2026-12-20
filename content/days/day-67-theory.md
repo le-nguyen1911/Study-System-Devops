@@ -46,7 +46,12 @@ flowchart LR
 
 ## 3. Bổ sung (ngoài tài liệu gốc)
 
-> **Bổ sung (ngoài tài liệu gốc):** `helmfile.yaml`, cấu hình `HPA`, `PDB`, `NetworkPolicy`, `ExternalName` Service kết nối RDS và `startupProbe`/`readinessProbe`/`livenessProbe` chi tiết trong `day-67.json` là phần hướng dẫn thực chiến tự soạn ngoài phạm vi PDF gốc.
+> **Bổ sung (ngoài tài liệu gốc):** Các thành phần mở rộng trong `day-67.json` dưới đây là phần hướng dẫn thực chiến tự soạn ngoài phạm vi PDF gốc:
+> - **`helmfile`:** khai báo và triển khai đồng bộ nhiều Helm release trong 1 file YAML (xem thêm Ngày 61).
+> - **`HPA` / `PDB` (Pod Disruption Budget):** `HPA` tự động scale số replica; `PDB` giữ tối thiểu số Pod sẵn sàng khi bảo trì/drain node.
+> - **`NetworkPolicy`:** giới hạn lưu lượng mạng L3/L4 giữa các Pod/Namespace (xem thêm Ngày 61).
+> - **`ExternalName` Service:** ánh xạ tên Service nội bộ trong K8s sang DNS bên ngoài (ví dụ endpoint AWS RDS).
+> - **`startupProbe` / `readinessProbe` / `livenessProbe`:** kiểm tra Pod khởi động xong, sẵn sàng nhận traffic hay cần khởi động lại container.
 
 ---
 

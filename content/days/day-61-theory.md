@@ -44,7 +44,11 @@ flowchart LR
 
 ## 3. Bổ sung (ngoài tài liệu gốc)
 
-> **Bổ sung (ngoài tài liệu gốc):** Các công cụ/tài nguyên mở rộng trong `day-61.json` gồm **`helmfile.yaml`**, **`NetworkPolicy`** (Zero-Trust cô lập Redis), **`HPA`** và cấu hình `securityContext` chi tiết là phần thực hành tự soạn ngoài phạm vi chính của `10 - Kubernetes Handout.pdf`. Lưu ý tránh `Helm Hub` (đã ngừng hỗ trợ — xem cảnh báo Ngày 46).
+> **Bổ sung (ngoài tài liệu gốc):** Các công cụ/tài nguyên mở rộng trong `day-61.json` dưới đây nằm ngoài phạm vi chính của `10 - Kubernetes Handout.pdf` (lưu ý tránh `Helm Hub` đã ngừng hỗ trợ — xem cảnh báo Ngày 46):
+> - **`helmfile`:** công cụ khai báo nhiều Helm release (ingress, redis, app) trong 1 file YAML để triển khai đồng bộ theo môi trường (`dev`/`prod`).
+> - **`NetworkPolicy`:** tài nguyên K8s giới hạn lưu lượng mạng L3/L4 (Ingress/Egress) giữa các Pod/Namespace (ví dụ chỉ cho `shop-api` gọi vào Redis).
+> - **`HPA` (Horizontal Pod Autoscaler):** tự động tăng/giảm số lượng replica Pod theo mức CPU/RAM hoặc custom metrics.
+> - **`securityContext`:** cấu hình bảo mật runtime cho Pod/Container (ví dụ `runAsNonRoot: true`, bỏ quyền không cần thiết).
 
 ---
 

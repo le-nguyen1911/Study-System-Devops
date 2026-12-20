@@ -123,25 +123,13 @@
 ---
 
 ## 4. Đang làm
-- **Đã hoàn thành toàn bộ 70/70 file `day-XX-theory.md` (M01–M16)!** Chờ người dùng duyệt M15–M16 và quyết định rà soát JSON cũ / reseed lên production.
+- **70/70 nội dung xong, chờ duyệt thủ công và reseed production.**
 
 ---
 
 ## 5. Chưa làm (theo thứ tự ưu tiên)
-1. **M15 — Mini-Projects Tuần 9:** Ngày 57–63 (Ngày 63 ôn tập).
-2. **M16 — Capstone & Thi cuối khóa Tuần 10:** Ngày 64–70.
-5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
-6. **M06 — Python & Automation:** Ngày 22–24.
-7. **M07 — Databases:** Ngày 25–26.
-8. **M08 — Docker:** Ngày 27–31 (Ngày 28 ôn tập).
-9. **M09 — Build Tools & Nexus:** Ngày 32–35 (Ngày 35 ôn tập).
-10. **M10 — Jenkins CI/CD:** Ngày 36–39.
-11. **M11 — Cloud & AWS:** Ngày 40–43 (Ngày 42 ôn tập).
-12. **M12 — Kubernetes & EKS:** Ngày 44–49 (Ngày 49 ôn tập).
-13. **M13 — Terraform:** Ngày 50–52.
-14. **M14 — Prometheus & Grafana:** Ngày 53–56 (Ngày 56 ôn tập).
-15. **M15 — Mini-Projects Tuần 9:** Ngày 57–63 (Ngày 63 ôn tập).
-16. **M16 — Capstone & Thi cuối khóa Tuần 10:** Ngày 64–70.
+1. Duyệt thủ công nội dung M15–M16 & rà soát các mục `day-XX.json` cũ (mục 8) nếu cần.
+2. Triển khai production theo checklist ở mục 9 (chưa reseed lên Neon/production).
 
 ---
 
@@ -172,11 +160,15 @@ Các trường trong `day-XX.json` (`walkthroughMd`, `lab`, `exercises`, `quizQu
 - `day-01.json`: Walkthrough DORA metrics & Blameless Postmortem (đã gắn nhãn bổ sung).
 - `day-24.json`: Code Boto3 & `paramiko` (đã gắn nhãn bổ sung + cảnh báo `delete_snapshot`).
 - Các file `day-XX.json` có mở rộng thêm lệnh/tool ngoài PDF ngắn (ví dụ: `day-10.json` SSH hardening/`set -euo pipefail`, `day-15.json` `stash`/`reset`/`cherry-pick`/`--amend`, `day-23.json` `venv`, `day-29..31.json` ví dụ nâng cao).
+- `day-70.json`: tiêu đề/mục tiêu ghi "26 câu" nhưng thực tế có **30 câu**; một số câu kiểm tra nội dung bổ sung ngoài PDF gốc (Q1 CALMS, Q15 NAT Gateway, Q16 IRSA, Q17 Readiness/Liveness Probe, Q19 NetworkPolicy, Q23 Trivy & `helm upgrade --atomic`, Q26 DORA Metrics, Q29 NetworkPolicy). Đáp án đúng của 30/30 câu đều chính xác về mặt kỹ thuật.
 - Chưa sửa hàng loạt các file JSON này để tránh ảnh hưởng tiến độ học (`order_index` / `ON DELETE CASCADE` khi reseed).
 
 ---
 
-## 9. Việc chờ người dùng duyệt / tự làm thủ công
-- Chờ người dùng xem & duyệt **M13 (Ngày 50–52)** và **M14 (Ngày 53–56)** trước khi sang **M15–M16 (Ngày 57–70)**.
-- Khi sẵn sàng cập nhật production: tự push các commit lên GitHub và gọi reseed trên Render (chỉ khi cần; kiểm tra `GET /api/health` trả `totalDays: 70`).
-- *(Tùy chọn)* Cài monitor UptimeRobot/Cron-job.org ping `GET /actuator/health` mỗi 10–14 phút để Render Free không ngủ.
+## 9. Checklist triển khai Production (thủ công)
+- [ ] **1. Sao lưu Neon DB:** tạo snapshot/branch backup trên Neon Console (hoặc `pg_dump`) trước khi đụng dữ liệu production.
+- [ ] **2. Push code lên GitHub:** `git push origin main` để kích hoạt deploy tự động trên Render (backend) và Vercel (frontend).
+- [ ] **3. Kiểm tra health:** gọi `GET https://<render-url>/actuator/health` → `{"status":"UP"}` và `GET https://<render-url>/api/health` → `totalDays: 70`.
+- [ ] **4. Reseed production:** gọi `POST https://<render-url>/api/admin/reseed` (chỉ chạy sau khi đã backup Neon).
+- [ ] **5. Kiểm tra thử:** mở 1 số ngày đại diện (Ngày 1, 3, 27, 37, 50, 55, 64, 70) trên web để xác nhận TOC, ảnh WebP, bảng cuộn ngang, Mermaid và code block hiển thị đúng.
+- [ ] *(Tùy chọn)* Cài monitor UptimeRobot/Cron-job.org ping `GET /actuator/health` mỗi 10–14 phút để Render Free không ngủ.

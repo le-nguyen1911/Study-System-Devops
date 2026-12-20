@@ -42,7 +42,8 @@ flowchart LR
 
 ## 3. Bổ sung (ngoài tài liệu gốc)
 
-> **Bổ sung (ngoài tài liệu gốc):** Bước quét lỗ hổng image bằng **Trivy**, hàm Shared Library `vars/capstoneBuildAndPush.groovy` và `Jenkinsfile` tích hợp hoàn chỉnh trong `day-66.json` là phần tự soạn ngoài PDF gốc.
+> **Bổ sung (ngoài tài liệu gốc):** Hàm Shared Library `vars/capstoneBuildAndPush.groovy` và `Jenkinsfile` tích hợp hoàn chỉnh trong `day-66.json` là phần tự soạn ngoài PDF gốc.
+> - **`Trivy`:** công cụ mã nguồn mở quét lỗ hổng bảo mật (CVE) trong container image trước khi push lên registry.
 
 ---
 

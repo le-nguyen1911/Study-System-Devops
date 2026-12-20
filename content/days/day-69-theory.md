@@ -36,7 +36,11 @@ Ngày 69 **không có PDF riêng**, chỉ tổng hợp và liên kết kiến th
 
 ## 2. Bổ sung (ngoài tài liệu gốc)
 
-> **Bổ sung (ngoài tài liệu gốc):** Kịch bản **Stress Test**, **Chaos Simulation**, đo **MTTR** và mẫu **Runbook SOP** chi tiết trong `day-69.json` là phần hướng dẫn thực chiến tự soạn để hoàn thiện hành trình Capstone (không có PDF riêng cho Ngày 69).
+> **Bổ sung (ngoài tài liệu gốc):** Kịch bản nghiệm thu và tài liệu vận hành trong `day-69.json` là phần hướng dẫn thực chiến tự soạn (không có PDF riêng cho Ngày 69):
+> - **Stress Test:** bơm tải giả lập để kiểm tra giới hạn CPU/RAM và khả năng scale của hệ thống.
+> - **Chaos Simulation:** chủ động gây lỗi nhỏ trên môi trường lab (như xóa Pod) để kiểm chứng tự phục hồi.
+> - **`MTTR` (Mean Time to Recovery):** thời gian trung bình từ lúc xảy ra sự cố đến khi hệ thống phục hồi.
+> - **Runbook SOP:** tài liệu quy trình từng bước để xử lý nhanh sự cố quen thuộc (`OOMKill`, `CrashLoopBackOff`, rollback).
 
 ---
 

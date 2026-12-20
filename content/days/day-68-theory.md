@@ -45,7 +45,8 @@ flowchart LR
 
 ## 3. Bổ sung (ngoài tài liệu gốc)
 
-> **Bổ sung (ngoài tài liệu gốc):** Thiết kế dashboard theo khung **4 Golden Signals** (Latency, Traffic, Errors, Saturation) và kịch bản backup S3/DB tích hợp cho Capstone trong `day-68.json` là phần hướng dẫn tự soạn ngoài PDF gốc.
+> **Bổ sung (ngoài tài liệu gốc):** Kịch bản backup S3/DB tích hợp cho Capstone trong `day-68.json` là phần hướng dẫn tự soạn ngoài PDF gốc.
+> - **4 Golden Signals:** khung giám sát gồm *Latency*, *Traffic*, *Errors*, và *Saturation* (xem thêm Ngày 62).
 
 ---
 

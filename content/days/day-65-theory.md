@@ -42,7 +42,8 @@ flowchart LR
 
 ## 3. Bổ sung (ngoài tài liệu gốc)
 
-> **Bổ sung (ngoài tài liệu gốc):** Cấu trúc Role `jenkins_ci` tích hợp Docker/AWS CLI v2/`kubectl`/`helm` với `--group-add` cho `docker.sock` và script pre-commit hook trong `day-65.json` là phần tự soạn nhằm liên kết M04, M05, M10, M11 (không có PDF riêng).
+> **Bổ sung (ngoài tài liệu gốc):** Cấu trúc Role `jenkins_ci` tích hợp Docker/AWS CLI v2/`kubectl`/`helm` với `--group-add` cho `docker.sock` trong `day-65.json` là phần tự soạn nhằm liên kết M04, M05, M10, M11 (không có PDF riêng).
+> - **`pre-commit hook`:** script Git chạy tự động trước mỗi lệnh `git commit` nhằm chặn sớm việc commit nhầm secret, access key hoặc file `.pem`.
 
 ---
 
