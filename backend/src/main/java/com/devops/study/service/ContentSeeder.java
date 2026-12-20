@@ -160,6 +160,11 @@ public class ContentSeeder implements ApplicationRunner {
                     List<Long> ids = jdbc.queryForList("SELECT id FROM modules WHERE code = ?", Long.class, moduleCode);
                     if (!ids.isEmpty()) moduleId = ids.get(0);
                 }
+                String theoryMd = d.path("theoryMd").asText("");
+                Path theoryFile = daysDir.resolve(String.format("day-%02d-theory.md", dayNumber));
+                if (Files.exists(theoryFile)) {
+                    theoryMd = Files.readString(theoryFile);
+                }
                 Long dayId = jdbc.queryForObject("""
                     INSERT INTO days (module_id, day_number, title, type, week, duration_minutes, objectives, prerequisites, cost_warning_md, theory_md, walkthrough_md, summary_md, next_day_note_md)
                     VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?)
@@ -188,7 +193,7 @@ public class ContentSeeder implements ApplicationRunner {
                     objectMapper.writeValueAsString(d.path("objectives")),
                     objectMapper.writeValueAsString(d.path("prerequisites")),
                     d.hasNonNull("costWarningMd") ? d.get("costWarningMd").asText() : null,
-                    d.path("theoryMd").asText(""),
+                    theoryMd,
                     d.path("walkthroughMd").asText(""),
                     d.path("summaryMd").asText(""),
                     d.path("nextDayNoteMd").asText("")

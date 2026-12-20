@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { api } from '../api';
-import MarkdownView from '../components/MarkdownView';
+import MarkdownView, { extractHeadings } from '../components/MarkdownView';
 import ExerciseCard from '../components/ExerciseCard';
 import QuizPanel from '../components/QuizPanel';
-import { CheckCircle2, Circle, Printer, Eye, EyeOff, ArrowLeft, ArrowRight } from 'lucide-react';
+import { CheckCircle2, Circle, Printer, Eye, EyeOff, ArrowLeft, ArrowRight, List, ChevronDown, ChevronRight } from 'lucide-react';
 
 export default function DayPage({ onProgressChange, onDayRendered }) {
   const { dayNumber } = useParams();
@@ -12,6 +12,9 @@ export default function DayPage({ onProgressChange, onDayRendered }) {
   const [error, setError] = useState('');
   const [showLabSolution, setShowLabSolution] = useState(false);
   const [openAnswers, setOpenAnswers] = useState({});
+  const [tocOpen, setTocOpen] = useState(() =>
+    typeof window !== 'undefined' ? !window.matchMedia('(max-width: 768px)').matches : true
+  );
 
   const loadDay = () => {
     setError('');
@@ -85,6 +88,42 @@ export default function DayPage({ onProgressChange, onDayRendered }) {
       {/* 2. Lý thuyết chi tiết */}
       <div className="card">
         <h2>2. Lý thuyết chi tiết</h2>
+        {(() => {
+          const headings = extractHeadings(day.theoryMd);
+          if (headings.length < 2) return null;
+          return (
+            <nav className="day-toc no-print" aria-label="Mục lục bài học">
+              <button
+                type="button"
+                className="day-toc-toggle"
+                aria-expanded={tocOpen}
+                onClick={() => setTocOpen((v) => !v)}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <List size={15} /> Mục lục bài học ({headings.length} mục)
+                </span>
+                {tocOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+              </button>
+              {tocOpen && (
+                <ul className="day-toc-list">
+                  {headings.map((h) => (
+                    <li key={h.id} className={h.level === 3 ? 'toc-sub' : ''}>
+                      <a
+                        href={`#${h.id}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          document.getElementById(h.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                      >
+                        {h.text}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </nav>
+          );
+        })()}
         <MarkdownView content={day.theoryMd} />
       </div>
 
