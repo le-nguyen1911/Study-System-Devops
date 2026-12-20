@@ -69,20 +69,26 @@
   - `day-22-theory.md` (Cú pháp Python, functions, collections `list`/`set`/`dict`, OOP, PEP 8, DRY; cảnh báo `[]` vs `{}` ở Slide 10).
   - `day-23-theory.md` (Modules, packages/`__init__.py`, PyPI/`pip`, REST APIs/`requests`, Boto3, Terraform vs Python).
   - `day-24-theory.md` (7 demo automation AWS/monitoring, error handling & rollback/cleanup; gắn nhãn bổ sung & cảnh báo xóa thật cho Boto3 code trong `day-24.json`).
-- **M07 — Databases (HOÀN THÀNH Ngày 25–26):**
+- **M07 — Databases (HOÀN THÀNH Ngày 25–26):** commit `c9238fd`
   - `day-25-theory.md` (CRUD, Local vs Shared DB, externalize config/credentials, Production DB).
   - `day-26-theory.md` (6 loại DB, ACID, SQL vs NoSQL, Polyglot Persistence).
+- **M08 — Docker (HOÀN THÀNH Ngày 27–31):**
+  - `day-27-theory.md` + 2 ảnh WebP (`docker-architecture-1.webp` 71,8 KB, `docker-architecture-2.webp` 77,0 KB).
+  - `day-28-theory.md` (Ôn tập Tuần 4 — tổng hợp Ngày 22–27, không thêm kiến thức mới).
+  - `day-29-theory.md` (`Dockerfile`, Image Layers, Build Context, 9 Docker Best Practices).
+  - `day-30-theory.md` (Docker Compose & 3 loại Volumes: Host, Anonymous, Named).
+  - `day-31-theory.md` (Public vs Private Registry: DockerHub, AWS ECR, Nexus).
 
 ---
 
 ## 4. Đang làm
-- **M08 — Docker (Ngày 27–31):** đang viết tiếp ngay sau commit M07.
+- Chờ người dùng duyệt **M07 (Ngày 25–26)** và **M08 (Ngày 27–31)** trước khi bắt đầu **M09 — Build Tools & Nexus (Ngày 32–35)**.
 
 ---
 
 ## 5. Chưa làm (theo thứ tự ưu tiên)
-1. **M08 — Docker:** Ngày 27–31 (Ngày 28 ôn tập).
-2. **M09 — Build Tools & Nexus:** Ngày 32–35 (Ngày 35 ôn tập).
+1. **M09 — Build Tools & Nexus:** Ngày 32–35 (Ngày 35 ôn tập).
+2. **M10 — Jenkins CI/CD:** Ngày 36–39.
 5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
 6. **M06 — Python & Automation:** Ngày 22–24.
 7. **M07 — Databases:** Ngày 25–26.
@@ -121,6 +127,6 @@
 ---
 
 ## 8. Việc chờ người dùng duyệt / tự làm thủ công
-- Chờ người dùng xem & duyệt **M05 (Ngày 16–21)** và **M06 (Ngày 22–24)** trước khi bắt đầu **M07 — Databases (Ngày 25–26)**.
+- Chờ người dùng xem & duyệt **M07 (Ngày 25–26)** và **M08 (Ngày 27–31)** trước khi bắt đầu **M09 — Build Tools & Nexus (Ngày 32–35)**.
 - Khi sẵn sàng cập nhật production: tự push các commit lên GitHub và gọi reseed trên Render (chỉ khi cần; kiểm tra `GET /api/health` trả `totalDays: 70`).
 - *(Tùy chọn)* Cài monitor UptimeRobot/Cron-job.org ping `GET /actuator/health` mỗi 10–14 phút để Render Free không ngủ.

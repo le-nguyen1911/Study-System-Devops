@@ -1,0 +1,59 @@
+## Bảng nguồn tài liệu cho Ngày 30
+
+Ngày 30 tổng hợp kiến thức từ **`07 - Docker Handout.pdf`** (Slides 20–21, 28–31) và **`07 -Docker Checklist.pdf`** (p.5):
+
+| Mục kiến thức trên Web | Nguồn chính được chọn | Trang / Slide | Ghi chú |
+|---|---|---|---|
+| **1. Docker Compose (`docker-compose.yaml`)** | `NEW handouts + checklists/07 - Docker Handout.pdf` | Slides 20–21 | Định nghĩa & chạy nhiều container; tự tạo network chung (`--net`). |
+| **2. Docker Volumes (Host, Anonymous, Named)** | `07 - Docker Handout.pdf` | Slides 28–31 | Giữ nguyên 100% 3 lệnh `docker run -v ...` gốc. |
+
+---
+
+## Mục tiêu buổi học
+
+Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
+- Giải thích được vai trò của **Docker Compose** và cách nó tự động tạo network chung cho các service.
+- Hiểu vì sao dữ liệu mặc định bị mất khi xóa container và cách **Docker Volumes** giúp lưu trữ bền vững (*persist data*) cho databases / stateful apps.
+- Phân biệt rõ **3 loại Volume**: **Host Volume**, **Anonymous Volume**, và **Named Volume** *(nên dùng ở production)*.
+
+---
+
+## 1. Docker Compose (`07 - Docker Handout.pdf` Slides 20–21)
+
+- **Docker Compose:** công cụ định nghĩa và chạy **nhiều Docker container** cùng lúc bằng 1 file YAML (`docker-compose.yaml`).
+- **Tự động tạo Network:** Compose tự tạo một **common docker network** cho mọi container khai báo bên trong (tương đương cờ `--net` khi dùng `docker run`).
+- Dễ bảo trì và cập nhật cấu hình hơn nhiều so với hàng loạt lệnh `docker run` rời rạc.
+- Ví dụ trong `07 -Docker Checklist.pdf` (p.5): thay vì tạo thủ công `mongo-network` rồi `docker run` cho `mongodb` và `mongo-express`, gom cả hai service vào 1 file `docker-compose`.
+
+---
+
+## 2. Docker Volumes — 3 loại lưu trữ bền vững (Slides 28–30)
+
+- **Vấn đề:** mặc định dữ liệu nằm trên virtual filesystem của container → **xóa container là mất sạch dữ liệu**.
+- **Giải pháp:** mount một thư mục trên host filesystem vào bên trong virtual filesystem của container.
+
+| Loại Volume | Lệnh gốc (`07 - Docker Handout.pdf` Slide 30) | Đặc điểm & Khi nào dùng |
+|---|---|---|
+| **Host Volume** *(Bind mount)* | `docker run -v /home/mount/data:/var/lib/mysql/data` | Bạn tự chỉ định đường dẫn cụ thể trên host |
+| **Anonymous Volume** | `docker run -v /var/lib/mysql/data` | Docker tự tạo thư mục dưới `/var/lib/docker/volumes/random-hash/_data` |
+| **Named Volume** | `docker run -v name:/var/lib/mysql/data` | Tham chiếu bằng **tên** — **nên dùng ở Production** |
+
+```mermaid
+flowchart LR
+  C["Container<br/>/var/lib/mysql/data"] <-->|"Mount"| H["Host / Docker Volume<br/>/home/mount/data hoặc<br/>/var/lib/docker/volumes/<name>/_data"]
+```
+
+---
+
+## 3. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
+
+- **CẦN KIỂM TRA:**
+  - Các slide ví dụ `docker-compose.yaml` (`mongo-docker-compose.yaml`) ở Slide 21 và Slide 31 là ảnh minh họa trong PDF; chi tiết YAML đầy đủ nằm trong `day-30.json` và `Docker+for+Beginners-Mumshad+Mannambeth.pdf` (slides 69–90).
+- **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài tài liệu.
+
+---
+
+## Tóm tắt nhanh & Checklist tự kiểm tra cuối buổi
+
+- [ ] Giải thích được lợi ích của **Docker Compose** và cách nó tạo network chung.
+- [ ] Phân biệt được **Host Volume**, **Anonymous Volume** và **Named Volume** (production).
