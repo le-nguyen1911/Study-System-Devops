@@ -94,24 +94,28 @@
   - `day-41-theory.md` (EC2 6 bước launch, Docker deploy, `.pem` `chmod 400`, Jenkins CD SSH Agent).
   - `day-42-theory.md` (Ôn tập Tuần 6 — tổng hợp Ngày 36–41, không thêm kiến thức mới).
   - `day-43-theory.md` (AWS CLI `aws <command> <subcommand>`, Terraform preview).
-- **M12 — Kubernetes & EKS (HOÀN THÀNH Ngày 44–49):** (`content/coverage/kubernetes-slide-map.md`)
+- **M12 — Kubernetes & EKS (HOÀN THÀNH Ngày 44–49):** commit `cc17d23` + `af102d3` (slide map, Day 37 Jenkinsfile, cleanup & deprecation callouts).
   - `day-44-theory.md` (8 core components, Control Plane & Worker Node, Minikube, `kubectl`, YAML manifest, ports).
   - `day-45-theory.md` (Namespaces, Services `ClusterIP`/Headless/Multi-Port/`NodePort`/`LoadBalancer`, Ingress).
   - `day-46-theory.md` (`PV`/`PVC`/`StorageClass`, `StatefulSet` vs `Deployment`, Helm Charts).
   - `day-47-theory.md` (`imagePullSecrets`, Operators/CRDs, RBAC/`ServiceAccount`, Microservices, Best Practices).
   - `day-48-theory.md` (`ECR`/`ECS`/`Fargate`/`EKS`, các bước tạo EKS, Jenkins CD → EKS, `AWS KMS`).
   - `day-49-theory.md` (Ôn tập Tuần 7 — tổng hợp Ngày 44–48, không thêm kiến thức mới).
+- **M13 — Terraform (HOÀN THÀNH Ngày 50–52):**
+  - `day-50-theory.md` (Terraform vs Ansible, state, workflow `Write→Plan→Apply`, commands, providers, data sources, variables).
+  - `day-51-theory.md` (`user_data` vs Provisioners, Terraform Modules).
+  - `day-52-theory.md` (Terraform + EKS, Remote State S3, State & Code Best Practices).
 
 ---
 
 ## 4. Đang làm
-- Chờ người dùng duyệt **M11 (Ngày 40–43)** và **M12 (Ngày 44–49)** trước khi bắt đầu **M13 — Terraform (Ngày 50–52)**.
+- **M14 — Prometheus & Grafana (Ngày 53–56):** đang viết tiếp ngay sau commit M13.
 
 ---
 
 ## 5. Chưa làm (theo thứ tự ưu tiên)
-1. **M13 — Terraform:** Ngày 50–52.
-2. **M14 — Prometheus & Grafana:** Ngày 53–56 (Ngày 56 ôn tập).
+1. **M14 — Prometheus & Grafana:** Ngày 53–56 (Ngày 56 ôn tập).
+2. **M15 — Mini-Projects Tuần 9:** Ngày 57–63 (Ngày 63 ôn tập).
 5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
 6. **M06 — Python & Automation:** Ngày 22–24.
 7. **M07 — Databases:** Ngày 25–26.
