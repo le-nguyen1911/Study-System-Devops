@@ -72,23 +72,28 @@
 - **M07 — Databases (HOÀN THÀNH Ngày 25–26):** commit `c9238fd`
   - `day-25-theory.md` (CRUD, Local vs Shared DB, externalize config/credentials, Production DB).
   - `day-26-theory.md` (6 loại DB, ACID, SQL vs NoSQL, Polyglot Persistence).
-- **M08 — Docker (HOÀN THÀNH Ngày 27–31):**
+- **M08 — Docker (HOÀN THÀNH Ngày 27–31):** commit `90b60fa` + `9d384e3` (bổ sung coverage gaps `Docker+for+Beginners` 138 slides).
   - `day-27-theory.md` + 2 ảnh WebP (`docker-architecture-1.webp` 71,8 KB, `docker-architecture-2.webp` 77,0 KB).
   - `day-28-theory.md` (Ôn tập Tuần 4 — tổng hợp Ngày 22–27, không thêm kiến thức mới).
-  - `day-29-theory.md` (`Dockerfile`, Image Layers, Build Context, 9 Docker Best Practices).
-  - `day-30-theory.md` (Docker Compose & 3 loại Volumes: Host, Anonymous, Named).
-  - `day-31-theory.md` (Public vs Private Registry: DockerHub, AWS ECR, Nexus).
+  - `day-29-theory.md` (`Dockerfile`, Image Layers, Build Context, `CMD` vs `ENTRYPOINT`, 9 Docker Best Practices).
+  - `day-30-theory.md` (Docker Compose, Networking/DNS `127.0.0.11`, 3 loại Volumes).
+  - `day-31-theory.md` (Public vs Private Registry: DockerHub, AWS ECR `523450290`, `registry:2`, Swarm overview).
+- **M09 — Build Tools & Nexus (HOÀN THÀNH Ngày 32–35):**
+  - `day-32-theory.md` (Maven vs Gradle, `pom.xml`/`build.gradle`, `java -jar`).
+  - `day-33-theory.md` (`npm`/`yarn`/`webpack`, build tools 7 ngôn ngữ, Dockerized artifacts).
+  - `day-34-theory.md` (Sonatype Nexus: Hosted/Proxy/Group, user `nexus`, port `8081`, REST API, Component vs Asset, Cleanup Policies).
+  - `day-35-theory.md` (Ôn tập Tuần 5 — tổng hợp Ngày 29–34, không thêm kiến thức mới).
 
 ---
 
 ## 4. Đang làm
-- Chờ người dùng duyệt **M07 (Ngày 25–26)** và **M08 (Ngày 27–31)** trước khi bắt đầu **M09 — Build Tools & Nexus (Ngày 32–35)**.
+- **M10 — Jenkins CI/CD (Ngày 36–39):** đang viết tiếp ngay sau commit M09.
 
 ---
 
 ## 5. Chưa làm (theo thứ tự ưu tiên)
-1. **M09 — Build Tools & Nexus:** Ngày 32–35 (Ngày 35 ôn tập).
-2. **M10 — Jenkins CI/CD:** Ngày 36–39.
+1. **M10 — Jenkins CI/CD:** Ngày 36–39.
+2. **M11 — Cloud & AWS:** Ngày 40–43 (Ngày 42 ôn tập).
 5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
 6. **M06 — Python & Automation:** Ngày 22–24.
 7. **M07 — Databases:** Ngày 25–26.
