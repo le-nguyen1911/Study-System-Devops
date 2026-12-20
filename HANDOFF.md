@@ -1,0 +1,96 @@
+# HANDOFF — DevOps 70 Ngày (Đưa tài liệu PDF vào Web)
+
+> **Tài liệu chuyển giao** để tiếp tục công việc mượt mà giữa các phiên. Luôn cập nhật file này **trong cùng commit** sau mỗi ngày hoặc module hoàn thành.
+
+---
+
+## 1. Mục tiêu
+Đưa toàn bộ kiến thức chi tiết từ **92 file PDF gốc** (2.019 trang/slide trong `d:\devops\`) vào thẳng từng trang bài học trên web (`DevOps 70 Ngày`), đầy đủ văn bản, bảng tham chiếu, lệnh/code, sơ đồ/hình ảnh WebP, để người học **không cần mở PDF song song với web**.
+
+---
+
+## 2. Quyết định đã chốt
+- **Nơi lưu nội dung lý thuyết chi tiết:** Tách file riêng tại `Study System/content/days/day-XX-theory.md`.
+  - `ContentSeeder.java` ưu tiên đọc `day-XX-theory.md` nếu file tồn tại; nếu không thì fallback về `theoryMd` trong `day-XX.json`.
+  - **Không đổi schema DB**, không tạo Flyway migration.
+  - Các trường khác (`objectives`, `prerequisites`, `walkthroughMd`, `lab`, `exercises`, `mindsetItems`, `quizQuestions`, `flashcards`, `interviewQuestions`, `summaryMd`, `nextDayNoteMd`, `resources`) giữ nguyên trong `day-XX.json`.
+- **Nơi lưu hình ảnh:** Trích từ PDF, nén định dạng **WebP** (tối ưu dung lượng), đặt tên rõ nghĩa tại `Study System/frontend/public/images/days/day-XX/<ten-anh>.webp`, chèn bằng Markdown kèm alt text tiếng Việt.
+- **Mẫu chuẩn:** **`content/days/day-03-theory.md`** (đã duyệt).
+  - Cấu trúc bắt buộc mỗi ngày:
+    1. **Bảng nguồn tài liệu** (mục kiến thức → PDF nguồn chính → trang/slide → tài liệu trùng & lý do chọn; ghi rõ trang trắng đã bỏ qua).
+    2. **Mục tiêu buổi học** (3–5 gạch đầu dòng).
+    3. **Nội dung đánh số chi tiết** (`## 1.`, `### 1.1.`...) theo đúng thứ tự và mức độ chi tiết của PDF.
+    4. **Code block** có gắn ngôn ngữ (`bash`, `yaml`, `text`, `mermaid`...), giữ nguyên 100% lệnh/đường dẫn/phiên bản gốc + output mẫu nếu PDF có.
+    5. **Bảng Markdown** cho bảng so sánh/tham chiếu (không biến thành đoạn văn).
+    6. **Hình/sơ đồ**: WebP nén nhẹ đúng vị trí (hoặc Mermaid cho sơ đồ đơn giản).
+    7. **Ghi chú trung thực**: chỗ chưa chắc ghi **`CẦN KIỂM TRA`**; phần bổ sung ngoài PDF tách khối riêng **`Bổ sung (ngoài tài liệu gốc)`**.
+    8. **Tóm tắt nhanh & Checklist tự đánh giá** (`- [ ]`).
+- **Quy tắc ôn tập:** Với ngày ôn tập (như Ngày 7, 14, 21...), chỉ tổng hợp lại từ các ngày trước, không bịa nội dung mới.
+- **Hạ tầng Production:** Backend trên Render free (512MB RAM, `JAVA_TOOL_OPTIONS=-Xmx350m -XX:+UseSerialGC -XX:TieredStopAtLevel=1`, `lazy-initialization=true`, Actuator `/actuator/health` không đánh thức Neon), DB trên Neon (host `-pooler`), Frontend trên Vercel (`https://study-system-devops.vercel.app`).
+- **Không tự chạy reseed lên Neon/production** — chỉ test ở local.
+
+---
+
+## 3. Đã xong
+- **Backend cold start & Neon/Actuator:** commit `293d0f3`.
+- **Frontend Mobile Drawer, Accordion & Scroll UX (`<= 768px`):** commit `6acc3b7`.
+- **Hạ tầng render nội dung chi tiết & TOC:**
+  - `ContentSeeder.java` đọc `day-XX-theory.md`.
+  - `MarkdownView.jsx` (heading IDs, `.table-scroll` cuộn ngang, `.md-img` responsive, Copy code).
+  - `DayPage.jsx` (Mục lục TOC tự động từ `##`/`###`, thu gọn được trên mobile).
+  - `styles.css` (CSS cho TOC, bảng cuộn ngang, ảnh responsive, `scroll-margin-top: 64px`).
+- **M02 — Ngày 3 (mẫu chuẩn):** `content/days/day-03-theory.md` + 3 ảnh WebP tại `frontend/public/images/days/day-03/` (64,2 KB).
+
+---
+
+## 4. Đang làm
+- **M01 — Ngày 1 (`day-01-theory.md`):** Chưa bắt đầu (sẽ làm ngay sau khi commit `HANDOFF.md`, xong dừng lại báo người dùng xem mẫu DevOps lý thuyết).
+
+---
+
+## 5. Chưa làm (theo thứ tự ưu tiên)
+1. **M01 — DevOps Fundamentals & Lab Setup:** Ngày 1 (dừng duyệt), Ngày 2 (commit M01).
+2. **M02 — Linux Server Administration & Shell Scripting:** Ngày 4, 5, 6, 7 (ôn tập), 8, 9, 10 (commit M02; Ngày 3 đã xong làm mẫu).
+3. **M03 — Vagrant:** Ngày 11–12.
+4. **M04 — Git & GitLab:** Ngày 13–15 (Ngày 14 ôn tập).
+5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
+6. **M06 — Python & Automation:** Ngày 22–24.
+7. **M07 — Databases:** Ngày 25–26.
+8. **M08 — Docker:** Ngày 27–31 (Ngày 28 ôn tập).
+9. **M09 — Build Tools & Nexus:** Ngày 32–35 (Ngày 35 ôn tập).
+10. **M10 — Jenkins CI/CD:** Ngày 36–39.
+11. **M11 — Cloud & AWS:** Ngày 40–43 (Ngày 42 ôn tập).
+12. **M12 — Kubernetes & EKS:** Ngày 44–49 (Ngày 49 ôn tập).
+13. **M13 — Terraform:** Ngày 50–52.
+14. **M14 — Prometheus & Grafana:** Ngày 53–56 (Ngày 56 ôn tập).
+15. **M15 — Mini-Projects Tuần 9:** Ngày 57–63 (Ngày 63 ôn tập).
+16. **M16 — Capstone & Thi cuối khóa Tuần 10:** Ngày 64–70.
+
+---
+
+## 6. Quy tắc chất lượng
+- Bám sát PDF gốc, không bịa kiến thức, không rút gọn qua loa.
+- Không sửa lệnh, đường dẫn, số phiên bản gốc.
+- Chỗ OCR/đọc PDF không chắc ghi **`CẦN KIỂM TRA`**.
+- Nội dung ngoài tài liệu gốc ghi rõ **`Bổ sung (ngoài tài liệu gốc)`**.
+- Không lấn phạm vi sang ngày khác; bỏ qua trang trắng/trang tiêu đề rỗng.
+- Mỗi module 1 commit riêng; chạy build/test (`mvn -q test`, `npm run build`) trước khi commit.
+- Giữ nguyên business logic, API, giao diện desktop (ngoài phần render Markdown/TOC), mobile drawer & logic cuộn.
+
+---
+
+## 7. Bẫy đã gặp
+- **Repo Git:** Thư mục `d:\devops` không phải git repo; git repo nằm ở **`d:\devops\Study System`**.
+- **PowerShell 5.1:** Không dùng `&&` hay `||`; dùng `;` và kiểm tra `$LASTEXITCODE` hoặc `$?`.
+- **JDK khi chạy Maven trên host:** Máy có JDK 11 mặc định hoặc nhiều JDK → cần set `$env:JAVA_HOME = "C:\Program Files\Java\jdk-25"` (hoặc JDK 21+) trước khi chạy `mvn`.
+- **Testcontainers trên Windows:** Khi chạy `StudyIntegrationTest` (`mvn verify`), thêm `"-Dapi.version=1.44" "-Duser.timezone=UTC"` để tránh lỗi API Docker Desktop và timezone `Asia/Saigon` của Postgres.
+- **Trích ảnh PDF bằng Python:** Máy host không có Python chuẩn sẵn → dùng Docker `python:3.11-slim` cài `pymupdf pillow` để trích text & chuyển ảnh sang WebP.
+- **File trùng lặp trong tài liệu gốc:** `Working-with-Files (1).pdf`, `Lesson 3/03.VmSetup/*`, `Lesson 7.Git/diagrams.zip`, `diagram.docx`, `color.ppt`, `Git.pdf` p.25–38 (trắng). Không tồn tại `Lesson 8`.
+- **Render + Neon:** File `Dockerfile.render` copy cả `content/` vào `/app/content`. Nếu trên Render đặt sai Root Directory hoặc dùng `backend/Dockerfile` thì bảng `days` trên Neon sẽ rỗng (`day 1 not found`).
+
+---
+
+## 8. Việc chờ người dùng duyệt / tự làm thủ công
+- Chờ duyệt mẫu **Ngày 1 (`day-01-theory.md`)** sau khi hoàn thành để xác nhận khuôn mẫu hợp với bài lý thuyết DevOps trước khi làm Ngày 2 và commit M01.
+- Khi sẵn sàng cập nhật production: tự push các commit lên GitHub và gọi reseed trên Render (chỉ khi cần; kiểm tra `GET /api/health` trả `totalDays: 70`).
+- *(Tùy chọn)* Cài monitor UptimeRobot/Cron-job.org ping `GET /actuator/health` mỗi 10–14 phút để Render Free không ngủ.
