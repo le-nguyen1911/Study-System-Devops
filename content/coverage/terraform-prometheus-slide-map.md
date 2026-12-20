@@ -28,7 +28,13 @@
 | 25–27 | Alerting rules, Alertmanager config & receivers (Email, PagerDuty, Slack) | Ngày 54 |
 | 28–31 | Giám sát 3rd-party (`redis-exporter` + `ServiceMonitor`) & app tự viết (`Node.js` client library + `ServiceMonitor` + Grafana) | Ngày 55 |
 
-## 3. `Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf` (slides 56–62)
-| Phạm vi slide | Chủ đề chính | Ngày học |
+## 3. `Lesson 9.Jenkins/DevOps_Introduction_Gradle_Jenkins.pdf` (slides 56–62 — đọc trực tiếp từ ảnh)
+| Slide | Nội dung chính đọc được từ ảnh | Ngày học |
 |---|---|---|
-| 56–62 | Monitoring với Prometheus, Grafana, Helm, `prom-client`, Alerting (slide dạng ảnh) | Ngày 53–55 |
+| 56 | `Monitoring`: định nghĩa; 2 loại dữ liệu (Infrastructure monitoring vs APM) | Ngày 53 |
+| 57 | `Monitoring`: 2 cách dùng dữ liệu (Aggregation vs Alerting) | Ngày 53 |
+| 58 | `Prometheus and Grafana`: Prometheus thu thập/lưu trữ/alert; Grafana hiển thị/dashboard | Ngày 53 |
+| 59 | `Helm Installation`: 5 bước cài Prometheus & Grafana (lưu ý `helm init` & `kubernetes/charts` thuộc Helm v2 cũ) | Ngày 54 |
+| 60 | `The Kubernetes All Nodes Dashboard`: community dashboard `https://grafana.com/dashboards/3131` | Ngày 54 |
+| 61 | `Getting Data from Applications`: Train Schedule (Node.js) dùng `prom-client`, `/metrics`, annotation `prometheus.io/scrape: 'true'` | Ngày 55 |
+| 62 | `Alerting`: email/Slack khi vượt ngưỡng response time; demo cấu hình trong Grafana (có thể làm cả ở Prometheus & Grafana) | Ngày 54 |

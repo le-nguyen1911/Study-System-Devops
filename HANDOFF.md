@@ -105,16 +105,16 @@
   - `day-50-theory.md` (Terraform vs Ansible, state, workflow `Write→Plan→Apply`, commands, providers, data sources, variables).
   - `day-51-theory.md` (`user_data` vs Provisioners, Terraform Modules).
   - `day-52-theory.md` (Terraform + EKS, Remote State S3, State & Code Best Practices).
-- **M14 — Prometheus & Grafana (HOÀN THÀNH Ngày 53–56):**
-  - `day-53-theory.md` (Architecture, Pull vs Push, Exporters, Pushgateway, Alertmanager, TSDB, PromQL, `prometheus.yml`, Federation).
-  - `day-54-theory.md` (Helm + Prometheus Operator stack, Grafana `Dashboard`/`Row`/`Panel`, Alerting 2 phần).
-  - `day-55-theory.md` (`redis-exporter` + `ServiceMonitor`, Node.js Client Library 4 metric types, Best Practices).
+- **M14 — Prometheus & Grafana (HOÀN THÀNH Ngày 53–56):** commit `7d9bd7c` + `fix(m13-m14)` (bổ sung ví dụ HCL/YAML/PromQL/ServiceMonitor hoàn chỉnh kèm nhãn Bổ sung, đọc trực tiếp ảnh `Lesson 9` slides 56–62, kiểm chứng `terraform fmt/validate` + `promtool check config/rules`).
+  - `day-53-theory.md` (Architecture, Pull vs Push, Exporters, Pushgateway, Alertmanager, TSDB, PromQL, `prometheus.yml`, Federation; L9 slides 56–58).
+  - `day-54-theory.md` (Helm + Prometheus Operator stack, Grafana `Dashboard`/`Row`/`Panel`, Alerting 2 phần; L9 slides 59–60, 62 + `alert_rules.yml`/`alertmanager.yml`).
+  - `day-55-theory.md` (`redis-exporter` + `ServiceMonitor`, Node.js Client Library 4 metric types, Best Practices; L9 slide 61 `prom-client` & annotation `prometheus.io/scrape`).
   - `day-56-theory.md` (Ôn tập Tuần 8 — tổng hợp Ngày 50–55, không thêm kiến thức mới).
 
 ---
 
 ## 4. Đang làm
-- Chờ người dùng duyệt **M13 (Ngày 50–52)** và **M14 (Ngày 53–56)** trước khi bắt đầu **Tuần 9–10 (M15–M16: Mini-Projects, Capstone & Thi cuối khóa)**.
+- Triển khai **M15 (Mini-Projects, Ngày 57–63)** và **M16 (Capstone & Exam, Ngày 64–70)** theo yêu cầu tổng hợp từ Ngày 1–56 (không có PDF riêng).
 
 ---
 
