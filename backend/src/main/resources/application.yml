@@ -1,10 +1,18 @@
 spring:
   application:
     name: devops-study-backend
+  main:
+    lazy-initialization: true
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/studysystem}
-    username: ${SPRING_DATASOURCE_USERNAME:studysystem}
-    password: ${SPRING_DATASOURCE_PASSWORD:studysystem}
+    url: ${DATABASE_URL:${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/studysystem}}
+    username: ${DB_USERNAME:${SPRING_DATASOURCE_USERNAME:studysystem}}
+    password: ${DB_PASSWORD:${SPRING_DATASOURCE_PASSWORD:studysystem}}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 0
+      max-lifetime: 240000
+      keepalive-time: 60000
+      connection-timeout: 10000
   jpa:
     open-in-view: false
     hibernate:
@@ -15,6 +23,18 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+  health:
+    db:
+      enabled: false
 
 app:
   content-dir: ${APP_CONTENT_DIR:../content}

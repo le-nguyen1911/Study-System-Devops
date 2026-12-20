@@ -8,9 +8,9 @@ spring:
     hikari:
       maximum-pool-size: 5
       minimum-idle: 0
-      connection-timeout: 20000
-      idle-timeout: 120000
-      max-lifetime: 300000
+      max-lifetime: 240000
+      keepalive-time: 60000
+      connection-timeout: 10000
 
 server:
   compression:

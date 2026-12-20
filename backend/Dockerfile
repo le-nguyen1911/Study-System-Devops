@@ -13,7 +13,8 @@ WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
 RUN chown -R appuser:appgroup /app
 USER appuser
+ENV JAVA_TOOL_OPTIONS="-Xmx350m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Djava.security.egd=file:/dev/./urandom"
 EXPOSE 8088
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
-    CMD curl -fsS http://127.0.0.1:8088/api/health || exit 1
-ENTRYPOINT ["sh", "-c", "exec java ${JAVA_OPTS:--XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/./urandom} -jar app.jar"]
+    CMD curl -fsS http://127.0.0.1:8088/actuator/health || exit 1
+ENTRYPOINT ["java", "-jar", "app.jar"]

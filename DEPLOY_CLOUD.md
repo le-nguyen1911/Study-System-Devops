@@ -23,12 +23,12 @@ Kiến trúc triển khai tách 3 tầng lên cloud (0 USD/tháng trên gói Fre
    postgresql://neondb_owner:npg_xxxx@ep-cool-sky-123456-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
    ```
 3. Ghi lại 3 giá trị cho Render:
-   - `SPRING_DATASOURCE_URL`: đổi đầu `postgresql://` thành `jdbc:postgresql://` và **bỏ phần `user:pass@`** (hoặc giữ nguyên host + db + `?sslmode=require`):
+   - `DATABASE_URL`: đổi đầu `postgresql://` thành `jdbc:postgresql://` và **bỏ phần `user:pass@`** (lưu ý host phải có `-pooler` của Neon):
      ```text
-     jdbc:postgresql://ep-cool-sky-123456-pooler.ap-southeast-1.aws.neon.tech:5432/neondb?sslmode=require
+     jdbc:postgresql://<host>-pooler.<region>.aws.neon.tech/<db>?sslmode=require
      ```
-   - `SPRING_DATASOURCE_USERNAME`: `neondb_owner` (user Neon cấp)
-   - `SPRING_DATASOURCE_PASSWORD`: `npg_xxxx` (password Neon cấp)
+   - `DB_USERNAME`: user Neon cấp
+   - `DB_PASSWORD`: password Neon cấp
 
 > **Lưu ý:** Khi Backend khởi động lần đầu, **Flyway** tự động tạo toàn bộ bảng + `unaccent` extension, và **ContentSeeder** tự động nạp đủ **70 ngày (962 bài tập, 1.410 câu trắc nghiệm, 352 flashcards)** vào Neon.
 
@@ -53,13 +53,14 @@ Bạn có thể chọn **Blueprint (tự động đọc `render.yaml`)** hoặc 
    - **Runtime**: `Docker`
    - **Dockerfile Path**: `./Dockerfile.render`
    - **Docker Build Context Directory**: `.`
-   - **Health Check Path**: `/api/health`
+   - **Health Check Path**: `/actuator/health`
 3. Thêm **Environment Variables**:
    - `SPRING_PROFILES_ACTIVE` = `prod`
    - `APP_CONTENT_DIR` = `/app/content`
-   - `SPRING_DATASOURCE_URL` = `jdbc:postgresql://<neon-host>:5432/neondb?sslmode=require`
-   - `SPRING_DATASOURCE_USERNAME` = `<neon-user>`
-   - `SPRING_DATASOURCE_PASSWORD` = `<neon-password>`
+   - `DATABASE_URL` = `jdbc:postgresql://<host>-pooler.<region>.aws.neon.tech/<db>?sslmode=require`
+   - `DB_USERNAME` = `<neon-user>`
+   - `DB_PASSWORD` = `<neon-password>`
+   - `JAVA_TOOL_OPTIONS` = `-Xmx350m -XX:+UseSerialGC -XX:TieredStopAtLevel=1`
    - `APP_CORS_ALLOWED_ORIGINS` = `https://study-system-devops.vercel.app,https://*.vercel.app,http://localhost:5173`
    - `SWAGGER_ENABLED` = `false`
 4. Sau khi deploy xong, kiểm tra URL backend (ví dụ `https://devops-study-backend.onrender.com/api/health`) trả về `{"status":"UP"}` và `/api/roadmap` trả về `totalDays: 70`.
