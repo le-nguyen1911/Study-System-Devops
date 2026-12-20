@@ -116,10 +116,14 @@
   - `day-60-theory.md`, `day-61-theory.md`, `day-62-theory.md` (Mini-Project 2: Terraform/AWS/LocalStack, K8s/Helm, Prometheus/Grafana/Boto3).
   - `day-63-theory.md` (Ôn tập Tuần 9 — hệ thống hóa 14 module, ma trận troubleshooting).
 
+- **M16 — Capstone & Thi cuối khóa Tuần 10 (HOÀN THÀNH Ngày 64–70):** (không có PDF riêng — chỉ tổng hợp liên kết Ngày 1–56 kèm nhãn Bổ sung cho khung tự soạn & cảnh báo chi phí/an toàn cloud)
+  - `day-64-theory.md` .. `day-69-theory.md` (Capstone 1/6–6/6: Terraform hạ tầng, Ansible/Vault/Git, Docker/Jenkins/ECR, Helm/EKS/RDS/Redis, Prometheus/Grafana/Boto3, Stress/Chaos/Runbook & dọn tài nguyên).
+  - `day-70-theory.md` (Thi cuối khóa bấm giờ 45 phút & tổng kết hành trình 70 ngày).
+
 ---
 
 ## 4. Đang làm
-- Triển khai **M16 (Capstone & Exam, Ngày 64–70)** theo yêu cầu tổng hợp từ Ngày 1–56 (không có PDF riêng).
+- **Đã hoàn thành toàn bộ 70/70 file `day-XX-theory.md` (M01–M16)!** Chờ người dùng duyệt M15–M16 và quyết định rà soát JSON cũ / reseed lên production.
 
 ---
 
