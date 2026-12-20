@@ -51,20 +51,24 @@
   - Ngày 7: `day-07-theory.md` (Ôn tập Tuần 1 — tổng hợp Ngày 1–6, không thêm kiến thức mới).
   - Ngày 8: `day-08-theory.md` (`rpm`/`yum` vs `dpkg`/`apt`/`apt-get`/`snap`, kiểm tra đĩa/RAM, tổng quan LVM).
   - Ngày 9: `day-09-theory.md` (Process, `systemd`/`systemctl`, `cron`, Linux Networking, `scp`/`sftp`).
-- **M03 — Vagrant (HOÀN THÀNH Ngày 11–12):**
+- **M03 — Vagrant (HOÀN THÀNH Ngày 11–12):** commit `8cdeb77`
   - Ngày 11: `day-11-theory.md` + 1 ảnh WebP (`vagrant-synced-folder.webp`, 40,6 KB).
   - Ngày 12: `day-12-theory.md` + 1 ảnh WebP (`vagrant-multi-vm.webp`, 37,7 KB). Phát hiện & ghi chú `CẦN KIỂM TRA` lỗi trùng IP `192.168.56.41` trong `8.MultiVM.zip`.
+- **M04 — Git & GitLab (HOÀN THÀNH Ngày 13–15):**
+  - Ngày 13: `day-13-theory.md` + 2 ảnh WebP (`git-local-remote.webp` 60,0 KB, `git-basics-cheatsheet.webp` 53,8 KB).
+  - Ngày 14: `day-14-theory.md` (Ôn tập Tuần 2 — tổng hợp từ Ngày 8–13 & 15, không thêm kiến thức mới).
+  - Ngày 15: `day-15-theory.md` (Tags, rebase, revert, gc, Remote/MR, Git cho DevOps, cài GitLab CE + SSL).
 
 ---
 
 ## 4. Đang làm
-- **M04 — Git & GitLab:** Ngày 13–15 (đang viết tiếp ngay sau commit M03).
+- Chờ người dùng duyệt **M03 (Ngày 11–12)** và **M04 (Ngày 13–15)** trước khi bắt đầu **M05 — Ansible (Ngày 16–21)**.
 
 ---
 
 ## 5. Chưa làm (theo thứ tự ưu tiên)
-1. **M04 — Git & GitLab:** Ngày 13–15 (Ngày 14 ôn tập).
-2. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
+1. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
+2. **M06 — Python & Automation:** Ngày 22–24.
 5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
 6. **M06 — Python & Automation:** Ngày 22–24.
 7. **M07 — Databases:** Ngày 25–26.
@@ -103,6 +107,6 @@
 ---
 
 ## 8. Việc chờ người dùng duyệt / tự làm thủ công
-- Chờ người dùng xem & duyệt **M02 (Ngày 4–10)** trước khi bắt đầu **M03 (Ngày 11–12)**.
+- Chờ người dùng xem & duyệt **M03 (Ngày 11–12)** và **M04 (Ngày 13–15)** trước khi bắt đầu **M05 — Ansible (Ngày 16–21)**.
 - Khi sẵn sàng cập nhật production: tự push các commit lên GitHub và gọi reseed trên Render (chỉ khi cần; kiểm tra `GET /api/health` trả `totalDays: 70`).
 - *(Tùy chọn)* Cài monitor UptimeRobot/Cron-job.org ping `GET /actuator/health` mỗi 10–14 phút để Render Free không ngủ.
