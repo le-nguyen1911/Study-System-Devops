@@ -78,22 +78,27 @@
   - `day-29-theory.md` (`Dockerfile`, Image Layers, Build Context, `CMD` vs `ENTRYPOINT`, 9 Docker Best Practices).
   - `day-30-theory.md` (Docker Compose, Networking/DNS `127.0.0.11`, 3 loại Volumes).
   - `day-31-theory.md` (Public vs Private Registry: DockerHub, AWS ECR `523450290`, `registry:2`, Swarm overview).
-- **M09 — Build Tools & Nexus (HOÀN THÀNH Ngày 32–35):**
+- **M09 — Build Tools & Nexus (HOÀN THÀNH Ngày 32–35):** commit `b4c2c25`
   - `day-32-theory.md` (Maven vs Gradle, `pom.xml`/`build.gradle`, `java -jar`).
   - `day-33-theory.md` (`npm`/`yarn`/`webpack`, build tools 7 ngôn ngữ, Dockerized artifacts).
   - `day-34-theory.md` (Sonatype Nexus: Hosted/Proxy/Group, user `nexus`, port `8081`, REST API, Component vs Asset, Cleanup Policies).
   - `day-35-theory.md` (Ôn tập Tuần 5 — tổng hợp Ngày 29–34, không thêm kiến thức mới).
+- **M10 — Jenkins CI/CD (HOÀN THÀNH Ngày 36–39):**
+  - `day-36-theory.md` (Build Automation, Plugins, Admin vs User, 5 thuật ngữ, cài đặt, Build Tools, Docker-in-Jenkins, Freestyle vs Pipeline).
+  - `day-37-theory.md` (Pipeline as Code, Declarative vs Scripted, `pipeline`/`agent`/`stages`/`stage`/`steps`, `post`, `tools`, `parameters`, best practices).
+  - `day-38-theory.md` (Multibranch Pipeline, Credentials 2 scopes & 6 types, Shared Library, 3 triggers & Webhooks).
+  - `day-39-theory.md` (Semantic Versioning `1.1.0-SNAPSHOT`, dynamic version increment, CI/CD end-to-end).
 
 ---
 
 ## 4. Đang làm
-- **M10 — Jenkins CI/CD (Ngày 36–39):** đang viết tiếp ngay sau commit M09.
+- Chờ người dùng duyệt **M09 (Ngày 32–35)** và **M10 (Ngày 36–39)** trước khi bắt đầu **M11 — Cloud & AWS (Ngày 40–43)**.
 
 ---
 
 ## 5. Chưa làm (theo thứ tự ưu tiên)
-1. **M10 — Jenkins CI/CD:** Ngày 36–39.
-2. **M11 — Cloud & AWS:** Ngày 40–43 (Ngày 42 ôn tập).
+1. **M11 — Cloud & AWS:** Ngày 40–43 (Ngày 42 ôn tập).
+2. **M12 — Kubernetes & EKS:** Ngày 44–49 (Ngày 49 ôn tập).
 5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
 6. **M06 — Python & Automation:** Ngày 22–24.
 7. **M07 — Databases:** Ngày 25–26.
@@ -141,6 +146,6 @@ Các trường trong `day-XX.json` (`walkthroughMd`, `lab`, `exercises`, `quizQu
 ---
 
 ## 9. Việc chờ người dùng duyệt / tự làm thủ công
-- Chờ người dùng xem & duyệt **M07 (Ngày 25–26)** và **M08 (Ngày 27–31)** trước khi bắt đầu **M09 — Build Tools & Nexus (Ngày 32–35)**.
+- Chờ người dùng xem & duyệt **M09 (Ngày 32–35)** và **M10 (Ngày 36–39)** trước khi bắt đầu **M11 — Cloud & AWS (Ngày 40–43)**.
 - Khi sẵn sàng cập nhật production: tự push các commit lên GitHub và gọi reseed trên Render (chỉ khi cần; kiểm tra `GET /api/health` trả `totalDays: 70`).
 - *(Tùy chọn)* Cài monitor UptimeRobot/Cron-job.org ping `GET /actuator/health` mỗi 10–14 phút để Render Free không ngủ.
