@@ -111,10 +111,15 @@
   - `day-55-theory.md` (`redis-exporter` + `ServiceMonitor`, Node.js Client Library 4 metric types, Best Practices; L9 slide 61 `prom-client` & annotation `prometheus.io/scrape`).
   - `day-56-theory.md` (Ôn tập Tuần 8 — tổng hợp Ngày 50–55, không thêm kiến thức mới).
 
+- **M15 — Mini-Projects Tuần 9 (HOÀN THÀNH Ngày 57–63):** (không có PDF riêng — chỉ tổng hợp liên kết Ngày 1–56 kèm nhãn Bổ sung cho phần khung tự soạn & cảnh báo chi phí cloud)
+  - `day-57-theory.md`, `day-58-theory.md`, `day-59-theory.md` (Mini-Project 1: On-Prem Multi-VM, Maven/Nexus/Docker, Jenkins CI/CD).
+  - `day-60-theory.md`, `day-61-theory.md`, `day-62-theory.md` (Mini-Project 2: Terraform/AWS/LocalStack, K8s/Helm, Prometheus/Grafana/Boto3).
+  - `day-63-theory.md` (Ôn tập Tuần 9 — hệ thống hóa 14 module, ma trận troubleshooting).
+
 ---
 
 ## 4. Đang làm
-- Triển khai **M15 (Mini-Projects, Ngày 57–63)** và **M16 (Capstone & Exam, Ngày 64–70)** theo yêu cầu tổng hợp từ Ngày 1–56 (không có PDF riêng).
+- Triển khai **M16 (Capstone & Exam, Ngày 64–70)** theo yêu cầu tổng hợp từ Ngày 1–56 (không có PDF riêng).
 
 ---
 
