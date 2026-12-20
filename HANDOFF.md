@@ -58,24 +58,28 @@
   - Ngày 13: `day-13-theory.md` + 2 ảnh WebP (`git-local-remote.webp` 60,0 KB, `git-basics-cheatsheet.webp` 53,8 KB).
   - Ngày 14: `day-14-theory.md` (Ôn tập Tuần 2 — tổng hợp từ Ngày 8–13 & 15, không thêm kiến thức mới).
   - Ngày 15: `day-15-theory.md` (Tags, rebase, revert, gc, Remote/MR, Git cho DevOps, cài GitLab CE + SSL).
-- **M05 — Ansible (HOÀN THÀNH Ngày 16–21):**
+- **M05 — Ansible (HOÀN THÀNH Ngày 16–21):** commit `fa9f1cb`
   - `day-16-theory.md` (Agentless, `ansible.cfg`, Inventory INI/YAML, Ad-hoc, `ansible-doc`).
   - `day-17-theory.md` (Playbook/Play/Task/Module, `web-server-install.yml` gốc, Ansible 2.9 vs 2.10+ Collections).
   - `day-18-theory.md` (Variables, `{{ }}`, `register`, Facts, `when`, Loops, Handlers).
   - `day-19-theory.md` (Jinja2 `template1.yml/.j2`, filter `filter1.yml`, Vault `create_user_with_vault.yml` gốc + cảnh báo `no_log`).
   - `day-20-theory.md` (Roles, Galaxy, Dynamic Inventory, Terraform + Ansible).
   - `day-21-theory.md` (Ôn tập Tuần 3 — tổng hợp Ngày 16–20, không thêm kiến thức mới).
+- **M06 — Python & Automation (HOÀN THÀNH Ngày 22–24):**
+  - `day-22-theory.md` (Cú pháp Python, functions, collections `list`/`set`/`dict`, OOP, PEP 8, DRY).
+  - `day-23-theory.md` (Modules, packages/`__init__.py`, PyPI/`pip`, REST APIs/`requests`, Boto3, Terraform vs Python).
+  - `day-24-theory.md` (7 demo automation AWS/monitoring, error handling & rollback/cleanup).
 
 ---
 
 ## 4. Đang làm
-- **M06 — Python & Automation (Ngày 22–24):** đang viết tiếp ngay sau commit M05.
+- Chờ người dùng duyệt **M05 (Ngày 16–21)** và **M06 (Ngày 22–24)** trước khi bắt đầu **M07 — Databases (Ngày 25–26)**.
 
 ---
 
 ## 5. Chưa làm (theo thứ tự ưu tiên)
-1. **M06 — Python & Automation:** Ngày 22–24.
-2. **M07 — Databases:** Ngày 25–26.
+1. **M07 — Databases:** Ngày 25–26.
+2. **M08 — Docker:** Ngày 27–31 (Ngày 28 ôn tập).
 5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
 6. **M06 — Python & Automation:** Ngày 22–24.
 7. **M07 — Databases:** Ngày 25–26.
@@ -114,6 +118,6 @@
 ---
 
 ## 8. Việc chờ người dùng duyệt / tự làm thủ công
-- Chờ người dùng xem & duyệt **M03 (Ngày 11–12)** và **M04 (Ngày 13–15)** trước khi bắt đầu **M05 — Ansible (Ngày 16–21)**.
+- Chờ người dùng xem & duyệt **M05 (Ngày 16–21)** và **M06 (Ngày 22–24)** trước khi bắt đầu **M07 — Databases (Ngày 25–26)**.
 - Khi sẵn sàng cập nhật production: tự push các commit lên GitHub và gọi reseed trên Render (chỉ khi cần; kiểm tra `GET /api/health` trả `totalDays: 70`).
 - *(Tùy chọn)* Cài monitor UptimeRobot/Cron-job.org ping `GET /actuator/health` mỗi 10–14 phút để Render Free không ngủ.
