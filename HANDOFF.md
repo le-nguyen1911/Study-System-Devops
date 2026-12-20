@@ -54,21 +54,28 @@
 - **M03 — Vagrant (HOÀN THÀNH Ngày 11–12):** commit `8cdeb77`
   - Ngày 11: `day-11-theory.md` + 1 ảnh WebP (`vagrant-synced-folder.webp`, 40,6 KB).
   - Ngày 12: `day-12-theory.md` + 1 ảnh WebP (`vagrant-multi-vm.webp`, 37,7 KB). Phát hiện & ghi chú `CẦN KIỂM TRA` lỗi trùng IP `192.168.56.41` trong `8.MultiVM.zip`.
-- **M04 — Git & GitLab (HOÀN THÀNH Ngày 13–15):**
+- **M04 — Git & GitLab (HOÀN THÀNH Ngày 13–15):** commit `8c3dd0d` + inline source-error callouts `92f4162`.
   - Ngày 13: `day-13-theory.md` + 2 ảnh WebP (`git-local-remote.webp` 60,0 KB, `git-basics-cheatsheet.webp` 53,8 KB).
   - Ngày 14: `day-14-theory.md` (Ôn tập Tuần 2 — tổng hợp từ Ngày 8–13 & 15, không thêm kiến thức mới).
   - Ngày 15: `day-15-theory.md` (Tags, rebase, revert, gc, Remote/MR, Git cho DevOps, cài GitLab CE + SSL).
+- **M05 — Ansible (HOÀN THÀNH Ngày 16–21):**
+  - `day-16-theory.md` (Agentless, `ansible.cfg`, Inventory INI/YAML, Ad-hoc, `ansible-doc`).
+  - `day-17-theory.md` (Playbook/Play/Task/Module, `web-server-install.yml` gốc, Ansible 2.9 vs 2.10+ Collections).
+  - `day-18-theory.md` (Variables, `{{ }}`, `register`, Facts, `when`, Loops, Handlers).
+  - `day-19-theory.md` (Jinja2 `template1.yml/.j2`, filter `filter1.yml`, Vault `create_user_with_vault.yml` gốc + cảnh báo `no_log`).
+  - `day-20-theory.md` (Roles, Galaxy, Dynamic Inventory, Terraform + Ansible).
+  - `day-21-theory.md` (Ôn tập Tuần 3 — tổng hợp Ngày 16–20, không thêm kiến thức mới).
 
 ---
 
 ## 4. Đang làm
-- Chờ người dùng duyệt **M03 (Ngày 11–12)** và **M04 (Ngày 13–15)** trước khi bắt đầu **M05 — Ansible (Ngày 16–21)**.
+- **M06 — Python & Automation (Ngày 22–24):** đang viết tiếp ngay sau commit M05.
 
 ---
 
 ## 5. Chưa làm (theo thứ tự ưu tiên)
-1. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
-2. **M06 — Python & Automation:** Ngày 22–24.
+1. **M06 — Python & Automation:** Ngày 22–24.
+2. **M07 — Databases:** Ngày 25–26.
 5. **M05 — Ansible:** Ngày 16–21 (Ngày 21 ôn tập).
 6. **M06 — Python & Automation:** Ngày 22–24.
 7. **M07 — Databases:** Ngày 25–26.
