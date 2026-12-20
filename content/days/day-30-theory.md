@@ -18,16 +18,48 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 
 ---
 
-## 1. Docker Compose (`07 - Docker Handout.pdf` Slides 20–21)
+## 1. Docker Compose (`07 - Docker Handout.pdf` Slides 20–21 & `Docker+for+Beginners` Slides 85–90)
 
-- **Docker Compose:** công cụ định nghĩa và chạy **nhiều Docker container** cùng lúc bằng 1 file YAML (`docker-compose.yaml`).
+- **Docker Compose:** công cụ định nghĩa và chạy **nhiều Docker container** cùng lúc bằng 1 file YAML (`docker-compose.yml` / `docker-compose.yaml`).
 - **Tự động tạo Network:** Compose tự tạo một **common docker network** cho mọi container khai báo bên trong (tương đương cờ `--net` khi dùng `docker run`).
-- Dễ bảo trì và cập nhật cấu hình hơn nhiều so với hàng loạt lệnh `docker run` rời rạc.
-- Ví dụ trong `07 -Docker Checklist.pdf` (p.5): thay vì tạo thủ công `mongo-network` rồi `docker run` cho `mongodb` và `mongo-express`, gom cả hai service vào 1 file `docker-compose`.
+- Ví dụ `docker-compose.yml` gốc (Slide 90 — Voting App tách `front-end` & `back-end` network, `version: 2`):
+```yaml
+version: 2
+services:
+  redis:
+    image: redis
+    networks:
+      - back-end
+  db:
+    image: postgres:9.4
+    networks:
+      - back-end
+  vote:
+    image: voting-app
+    networks:
+      - front-end
+      - back-end
+  result:
+    image: result
+    networks:
+      - front-end
+      - back-end
+networks:
+  front-end:
+  back-end:
+```
+*(Ghi chú: Slide 88 có ví dụ dùng `build: ./vote` và `links:` — slide gốc đánh dấu **Deprecation Warning** cho `--link`.)*
 
----
+## 2. Docker Networking (`Docker+for+Beginners` Slides 71–74)
+- **3 mạng mặc định:** `bridge` (`docker0`, mặc định `172.17.0.1`), `none` (`--network=none`), `host` (`--network=host`).
+- **User-defined network:**
+  ```bash
+  docker network create --driver bridge --subnet 182.18.0.0/16 custom-isolated-network
+  docker network ls
+  ```
+- **Embedded DNS:** container giao tiếp bằng tên service qua DNS nội bộ **`127.0.0.11`**.
 
-## 2. Docker Volumes — 3 loại lưu trữ bền vững (Slides 28–30)
+## 3. Docker Volumes & Storage Drivers (Slides 28–30 & `Docker+for+Beginners` Slides 77–82)
 
 - **Vấn đề:** mặc định dữ liệu nằm trên virtual filesystem của container → **xóa container là mất sạch dữ liệu**.
 - **Giải pháp:** mount một thư mục trên host filesystem vào bên trong virtual filesystem của container.

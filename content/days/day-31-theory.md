@@ -41,11 +41,22 @@ flowchart LR
 
 ---
 
-## 2. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
+## 2. Deploy Private Registry (`registry:2`) & Tổng quan Swarm (`Docker+for+Beginners` Slides 96, 124–125)
+
+```bash
+docker run -d -p 5000:5000 --name registry registry:2
+docker image tag my-image localhost:5000/my-image
+docker push localhost:5000/my-image
+docker pull localhost:5000/my-image
+docker pull 192.168.56.100:5000/my-image
+```
+
+> **Phạm vi Docker Swarm (Slides 124–125):** Khóa học 70 ngày tập trung điều phối bằng **Kubernetes (M12)**. Slide gốc chỉ nêu nhanh các lệnh khởi tạo Swarm để tham chiếu: `docker swarm init`, `docker swarm join --token <token>`, `docker service create --replicas=3 -p 8080:80 my-web-server`.
+
+## 3. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
 
 - **CẦN KIỂM TRA:**
-  - Ví dụ gốc dùng tag **`mongo:4.2`** (phiên bản cũ) và account ID mẫu **`523450290`** trên AWS ECR (`eu-central-1`). Giữ nguyên 100% theo tài liệu gốc.
-  - Phần **Docker Swarm** (`swarm init/join`, `service create`) và `registry:2` được trình bày trong `Docker+for+Beginners-Mumshad+Mannambeth.pdf` (slides 91–134) và `day-31.json`.
+  - Ví dụ gốc dùng tag **`mongo:4.2`** (phiên bản cũ) và account ID mẫu **`523450290`** trên AWS ECR (`eu-central-1`) — **chỉ là giá trị mẫu của tài liệu (AWS account ID thật có đúng 12 chữ số)**, không dùng thật.
   - **Cảnh báo chi phí:** khi tạo private registry thật trên AWS ECR, lưu trữ image tính phí theo GB/tháng.
 - **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài tài liệu.
 

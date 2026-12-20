@@ -126,7 +126,16 @@
 
 ---
 
-## 8. Việc chờ người dùng duyệt / tự làm thủ công
+## 8. Rà nội dung JSON cũ (cuối dự án)
+Các trường trong `day-XX.json` (`walkthroughMd`, `lab`, `exercises`, `quizQuestions`) được sinh ở giai đoạn trước khi tách `day-XX-theory.md`. Khi hoàn tất toàn bộ 70 ngày sẽ rà soát tổng thể các điểm sau:
+- `day-01.json`: Walkthrough DORA metrics & Blameless Postmortem (đã gắn nhãn bổ sung).
+- `day-24.json`: Code Boto3 & `paramiko` (đã gắn nhãn bổ sung + cảnh báo `delete_snapshot`).
+- Các file `day-XX.json` có mở rộng thêm lệnh/tool ngoài PDF ngắn (ví dụ: `day-10.json` SSH hardening/`set -euo pipefail`, `day-15.json` `stash`/`reset`/`cherry-pick`/`--amend`, `day-23.json` `venv`, `day-29..31.json` ví dụ nâng cao).
+- Chưa sửa hàng loạt các file JSON này để tránh ảnh hưởng tiến độ học (`order_index` / `ON DELETE CASCADE` khi reseed).
+
+---
+
+## 9. Việc chờ người dùng duyệt / tự làm thủ công
 - Chờ người dùng xem & duyệt **M07 (Ngày 25–26)** và **M08 (Ngày 27–31)** trước khi bắt đầu **M09 — Build Tools & Nexus (Ngày 32–35)**.
 - Khi sẵn sàng cập nhật production: tự push các commit lên GitHub và gọi reseed trên Render (chỉ khi cần; kiểm tra `GET /api/health` trả `totalDays: 70`).
 - *(Tùy chọn)* Cài monitor UptimeRobot/Cron-job.org ping `GET /actuator/health` mỗi 10–14 phút để Render Free không ngủ.

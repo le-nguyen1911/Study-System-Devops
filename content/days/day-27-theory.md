@@ -55,27 +55,61 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 
 ---
 
-## 3. Lệnh Docker cơ bản, Debug & Port Mapping (Slides 16–18)
+## 3. Lệnh Docker cơ bản, Debug & Port Mapping (Slides 16–18 & `Docker+for+Beginners` Slides 22–49)
 
 | Lệnh | Công dụng theo tài liệu gốc |
 |---|---|
 | `docker pull` | Tải image từ Docker repository |
-| `docker run` | Tạo & chạy container từ image (`-d` chạy nền detached, `-p` ánh xạ port) |
+| `docker run` | Tạo & chạy container từ image (`-d` chạy nền, `-i`/`-it` nhận stdin tương tác, `-p` ánh xạ port, `-v` volume, `-e` biến môi trường) |
+| `docker run redis:4.0` | Chạy image theo **tag** phiên bản cụ thể (mặc định là `latest`) |
+| `docker run ubuntu sleep 5` | Truyền thêm lệnh ghi đè khi chạy container |
 | `docker start` / `docker stop` | Khởi động / dừng container |
+| `docker rm <name>` / `docker rmi <image>` | Xóa container / xóa image *(phải xóa container phụ thuộc trước khi `rmi`)* |
 | `docker images` | Liệt kê các image đã lưu local |
 | `docker ps` / `docker ps -a` | Liệt kê container đang chạy / tất cả (cả exited) |
 | `docker logs` | Xem log của container |
-| `docker exec -it` | Mở phiên bash tương tác bên trong container để debug |
+| `docker exec -it` | Mở phiên tương tác / chạy lệnh bên trong container đang chạy |
+| `docker attach <id>` | Gắn terminal vào container đang chạy nền (`-d`) |
+| `docker inspect <name>` | Xem JSON chi tiết (`State`, `Mounts`, `Config.Env`, `Entrypoint`, `NetworkSettings`) |
 
 **Port Mapping (`host port : container port`):**
-- Vì nhiều container có thể dùng cùng một cổng nội bộ nhưng host chỉ có số cổng nhất định, ta ánh xạ cổng từ host vào container (ví dụ truy cập qua `localhost:3001`).
+- Ví dụ từ `Docker+for+Beginners` Slide 38: `docker run -p 80:5000 kodekloud/simple-webapp`, `docker run -p 8000:5000 ...`, `docker run -p 8306:3306 mysql`.
+
+## 4. Namespaces, cgroups & Remote Docker Engine (`Docker+for+Beginners` Slides 99–102)
+
+- **5 Linux Namespaces** cô lập container: **PID** (Process ID), **Network**, **Unix Timesharing (UTS)**, **InterProcess (IPC)**, **Mount**.
+- **cgroups (Control Groups)** giới hạn tài nguyên CPU/RAM:
+  ```bash
+  docker run --cpus=.5 ubuntu
+  docker run --memory=100m ubuntu
+  ```
+- **Remote Docker Engine (REST API):**
+  ```bash
+  docker -H=remote-docker-engine:2375
+  docker -H=10.123.2.1:2375 run nginx
+  ```
+
+## 5. Bảng đối chiếu `Docker+for+Beginners` (138 slides) → Ngày học
+
+| Phạm vi slide | Chủ đề chính | Đưa vào ngày / Lý do |
+|---|---|---|
+| 1–20 | Giới thiệu, Overview, Matrix from Hell, Container vs VM, Image vs Container, Editions | Ngày 27 (bỏ bìa/ngăn cách) |
+| 21–49 | CLI (`run`, `ps`, `stop`, `rm`, `images`, `rmi`, `pull`, `exec`, `attach`, `tag`, `-it`, `-p`, `-v`, `inspect`, `logs`, `-e`) | Ngày 27 |
+| 50–68 | `Dockerfile`, Layered Architecture, Build, `CMD` vs `ENTRYPOINT` | Ngày 29 |
+| 69–90 | Networking (`bridge`/`host`/`none`/custom/DNS `127.0.0.11`), Storage/CoW/Volumes/Drivers, `docker-compose.yml` (`v1/v2/v3`) | Ngày 30 |
+| 91–96 | Image naming, `docker login`, Private Registry, `registry:2` | Ngày 31 |
+| 97–102 | Remote Engine (`-H`), Namespaces (5 loại), `cgroups` (`--cpus`, `--memory`) | Ngày 27 |
+| 103–115 | Docker Toolbox / Desktop trên Windows & Mac (Windows Server 2016 / macOS 10.8–10.12) | Bỏ qua chi tiết cũ (chỉ tóm tắt ở Ngày 27) |
+| 116–125 | Container Orchestration & **Docker Swarm** (`swarm init`, `swarm join`, `service create --replicas`) | **Ngoài phạm vi trọng tâm K8s** (xem ghi chú ngắn ở Ngày 31) |
+| 126–138 | Giới thiệu **Kubernetes** (`kubectl`, Master/Worker, `etcd`) & kết thúc | Học sâu ở **M12 (Ngày 44–49)** |
 
 ---
 
-## 4. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
+## 6. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
 
 - **CẦN KIỂM TRA:**
-  - Các slide `Docker+for+Beginners-Mumshad+Mannambeth.pdf` (138 slides) có đi sâu **Namespaces/cgroups**, `docker inspect`, `docker attach`, `docker rm`/`rmi` — tra cứu thêm trong file PDF gốc và `day-27.json` khi thực hành lab.
+  - `Docker+for+Beginners` dùng một số ví dụ/phiên bản cũ (`redis:4.0`, `postgres:9.4`, `PYTHON_VERSION=3.6.6`, Docker Toolbox, Windows Server 2016) và dấu gạch ngang typographic (`–d`, `–p`, `–v`, `–H`) — đã chuẩn hóa dấu `-` để copy chạy được trên CLI.
+  - 18 diagram trong `diagrams.zip` / `diagrams.xml` là file draw.io XML trùng chủ đề với các slide minh họa của `Docker+for+Beginners` (flow, CLI, kernel, namespaces, Dockerfile, layers).
 - **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài tài liệu.
 
 ---

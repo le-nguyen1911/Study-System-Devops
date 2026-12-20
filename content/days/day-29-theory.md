@@ -34,7 +34,26 @@ flowchart LR
 
 ---
 
-## 2. 9 Docker Best Practices (`07 - Docker Handout.pdf` Slides 32–33)
+## 2. `CMD` vs `ENTRYPOINT` (`Docker+for+Beginners` Slides 53–68)
+
+**Ví dụ `Dockerfile` gốc (Slide 55):**
+```dockerfile
+FROM Ubuntu
+RUN apt-get update && apt-get -y install python
+RUN pip install flask flask-mysql
+COPY . /opt/source-code
+ENTRYPOINT FLASK_APP=/opt/source-code/app.py flask run
+```
+
+**So sánh `CMD` vs `ENTRYPOINT` (Slides 66–68):**
+
+| Chỉ thị | Ví dụ trong slide gốc | Hành vi khi chạy `docker run ubuntu-sleeper 10` |
+|---|---|---|
+| **`CMD`** | `CMD sleep 5` hoặc `CMD ["sleep", "5"]` | Tham số truyền vào **ghi đè toàn bộ** `CMD` |
+| **`ENTRYPOINT`** | `ENTRYPOINT ["sleep"]` | Tham số truyền vào được **nối thêm** → `sleep 10` *(chạy không tham số sẽ báo `sleep: missing operand`)* |
+| **`ENTRYPOINT` + `CMD`** | `ENTRYPOINT ["sleep"]` + `CMD ["5"]` | Mặc định chạy `sleep 5`; truyền `10` thì thành `sleep 10`; ghi đè entrypoint bằng `--entrypoint` (`docker run --entrypoint sleep2.0 ubuntu-sleeper 10`) |
+
+## 3. 9 Docker Best Practices (`07 - Docker Handout.pdf` Slides 32–33)
 
 | Nhóm mục tiêu | Best Practice trong tài liệu gốc |
 |---|---|
