@@ -1,0 +1,36 @@
+name: Keep Backend Alive
+
+on:
+  schedule:
+    # Ping mỗi 14 phút để giữ Render Free không ngủ (Render ngủ sau 15 phút rảnh)
+    - cron: "*/14 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    name: Ping /actuator/health
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      BACKEND_URL: ${{ vars.BACKEND_URL }}
+    steps:
+      - name: Ping Render health endpoint
+        run: |
+          if [ -z "$BACKEND_URL" ]; then
+            echo "SKIPPED: Chưa cấu hình Repository Variable BACKEND_URL."
+            echo "Vào Settings -> Secrets and variables -> Actions -> Variables -> thêm BACKEND_URL (vd: https://ten-service.onrender.com)."
+            exit 0
+          fi
+          TARGET="${BACKEND_URL%/}/actuator/health"
+          echo "Pinging $TARGET ..."
+          HTTP_CODE=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 45 "$TARGET" || echo "000")
+          echo "HTTP status: $HTTP_CODE"
+          cat /tmp/health.json || true
+          echo ""
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "WARNING: Ping trả mã $HTTP_CODE (có thể Render đang cold start)."
+            exit 1
+          fi
