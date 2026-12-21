@@ -48,12 +48,64 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 
 ---
 
-## 3. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
+## 3. Bổ sung (ngoài tài liệu gốc) — Ví dụ Playbook hoàn chỉnh (`day-18.json`)
 
-- **CẦN KIỂM TRA:**
-  - Bộ slide `3.writing-ansible-playbooks-slides.pdf` (68 slide) có đầy đủ ví dụ chi tiết cho `loop`, `when`, `handlers`, `block/rescue/always`, và `variable_precedence/*` trong thư mục `playbooks_section/`. Bạn có thể mở trực tiếp các file YAML mẫu đó khi làm bài tập `day-18.json` để xem cú pháp đầy đủ.
-  - Slide Red Hat dùng short module names (`yum`, `service`, `debug`, `set_fact`); giữ nguyên, không tự đổi sang FQCN.
-- **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài tài liệu.
+> **Bổ sung (ngoài tài liệu gốc):** Ví dụ dưới đây kết hợp `group_vars`, `loop`, `when` (Facts) và `handlers`/`notify` trích từ `day-18.json` để bạn xem trọn vẹn cú pháp ngay trong bài.
+
+```yaml
+# group_vars/all.yml
+web_port: 80
+web_users:
+  - webadmin
+  - deployer
+```
+
+```yaml
+# site.yml
+---
+- name: Cross-OS Web Setup
+  hosts: webservers
+  become: true
+  tasks:
+    - name: Ensure operational users exist
+      ansible.builtin.user:
+        name: "{{ item }}"
+        state: present
+      loop: "{{ web_users }}"
+
+    - name: Install Nginx on Debian/Ubuntu
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+        update_cache: true
+      when: ansible_facts['os_family'] == "Debian"
+
+    - name: Install Nginx on RedHat/Rocky
+      ansible.builtin.dnf:
+        name: nginx
+        state: present
+      when: ansible_facts['os_family'] == "RedHat"
+
+    - name: Update Nginx index page with host IP fact
+      ansible.builtin.copy:
+        content: "<h1>Host: {{ ansible_facts['hostname'] }} | IP: {{ ansible_facts['default_ipv4']['address'] }}</h1>\n"
+        dest: /usr/share/nginx/html/index.html
+      notify: Restart Nginx
+
+  handlers:
+    - name: Restart Nginx
+      ansible.builtin.systemd:
+        name: nginx
+        state: restarted
+        enabled: true
+```
+
+---
+
+## 4. Ghi chú CẦN KIỂM TRA
+
+- Bộ slide `3.writing-ansible-playbooks-slides.pdf` (68 slide) có đầy đủ ví dụ chi tiết cho `loop`, `when`, `handlers`, `block/rescue/always`, và `variable_precedence/*` trong thư mục `playbooks_section/`.
+- Slide Red Hat dùng short module names (`yum`, `service`, `debug`, `set_fact`); giữ nguyên trong ghi chú gốc. Ví dụ mục 3 ở trên dùng FQCN (`ansible.builtin.*`).
 
 ---
 

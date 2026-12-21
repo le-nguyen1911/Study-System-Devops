@@ -47,12 +47,28 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 
 ---
 
-## 3. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
+## 3. Bổ sung (ngoài tài liệu gốc) — Chạy Jenkins bằng Docker (`day-36.json`)
 
-- **CẦN KIỂM TRA:**
-  - Mật khẩu khởi tạo lần đầu (Slide 11) nằm trong container/server Jenkins — chỉ dùng để thiết lập lab, **không chia sẻ hoặc giữ mật khẩu mặc định**.
-  - `DevOps_Introduction_Gradle_Jenkins.pdf` slides 16–24 là slide dạng ảnh; chi tiết cài đặt `jenkins/jenkins:lts`, `docker.sock` và Freestyle lab nằm trong `day-36.json`.
-- **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài tài liệu.
+> **Bổ sung (ngoài tài liệu gốc):** Ví dụ khởi chạy container `jenkins/jenkins:lts-jdk17` có mount Docker socket từ host trích từ `day-36.json`. Mount `/var/run/docker.sock` cấp quyền rất lớn trong lab — không dùng cấu hình này nguyên xi cho môi trường production đa người dùng.
+
+```bash
+docker volume create jenkins_home
+docker run -d --name jenkins-lab \
+  -p 8089:8080 -p 50000:50000 \
+  -v jenkins_home:/var/jenkins_home \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  jenkins/jenkins:lts-jdk17
+
+# Lấy mật khẩu admin khởi tạo lần đầu (CHỈ dùng cho lab)
+docker exec jenkins-lab cat /var/jenkins_home/secrets/initialAdminPassword
+```
+
+---
+
+## 4. Ghi chú CẦN KIỂM TRA
+
+- Mật khẩu khởi tạo lần đầu (Slide 11) nằm trong container/server Jenkins — chỉ dùng để thiết lập lab, **không chia sẻ hoặc giữ mật khẩu mặc định**.
+- `DevOps_Introduction_Gradle_Jenkins.pdf` slides 16–24 là slide dạng ảnh; chi tiết Freestyle lab nằm trong `day-36.json`.
 
 ---
 

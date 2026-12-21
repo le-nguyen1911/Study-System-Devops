@@ -36,12 +36,40 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 
 ---
 
-## 3. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
+## 3. Bổ sung (ngoài tài liệu gốc) — Ví dụ lệnh AWS CLI thực tế (`day-43.json`)
 
-- **CẦN KIỂM TRA:**
-  - `09 - AWS Handout.pdf` trình bày AWS CLI ở mức tổng quan; các ví dụ lệnh `--query` / `--filter` và Project cuối M11 nằm trong `day-43.json`.
-  - **Cảnh báo:** mọi tài nguyên thật (EC2/NAT Gateway/EKS) cần được dọn sạch ngay sau khi thực hành.
-- **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài tài liệu.
+> **Bổ sung (ngoài tài liệu gốc) & CẢNH BÁO CHI PHÍ:** `09 - AWS Handout.pdf` trình bày AWS CLI ở mức tổng quan. Các lệnh dưới đây trích từ `day-43.json` (AMI/SG/Subnet là giá trị placeholder — thay bằng ID thật nếu chạy lab). Mọi EC2 tạo bằng `run-instances` đều tính phí; nhớ chạy **`terminate-instances`** ngay sau khi xong!
+
+```bash
+# Kiểm tra danh tính IAM hiện tại & liệt kê EC2 đang chạy dạng bảng
+aws sts get-caller-identity
+aws ec2 describe-instances \
+  --filters "Name=instance-state-name,Values=running" \
+  --query "Reservations[].Instances[].[InstanceId, State.Name, PublicIpAddress, Tags[?Key=='Name']|[0].Value]" \
+  --output table
+
+# Khởi chạy EC2 (placeholder ID) và dọn ngay sau lab
+INSTANCE_ID=$(aws ec2 run-instances \
+  --image-id <AMI_ID> \
+  --instance-type t3.micro \
+  --key-name <KEY_PAIR_NAME> \
+  --security-group-ids <SG_ID> \
+  --subnet-id <SUBNET_ID> \
+  --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=cli-demo}]' \
+  --query 'Instances[0].InstanceId' --output text)
+echo "Created: $INSTANCE_ID"
+aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
+
+# BẮT BUỘC dọn tài nguyên sau khi hoàn tất lab
+aws ec2 terminate-instances --instance-ids "$INSTANCE_ID"
+```
+
+---
+
+## 4. Ghi chú CẦN KIỂM TRA
+
+- `09 - AWS Handout.pdf` trình bày AWS CLI ở mức tổng quan; script `cleanup_ec2.sh` và Project cuối M11 nằm trong `day-43.json`.
+- **Cảnh báo:** mọi tài nguyên thật (EC2/NAT Gateway/Elastic IP/EKS) cần được dọn sạch ngay sau khi thực hành.
 
 ---
 

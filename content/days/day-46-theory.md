@@ -53,12 +53,29 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 
 ---
 
-## 4. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
+## 4. Bổ sung (ngoài tài liệu gốc) — Ví dụ lệnh Storage & Helm (`day-46.json`)
 
-- **CẦN KIỂM TRA:**
-  - `10 - Kubernetes Handout.pdf` Slide 58 nhắc *"Helm Hub"* (hiện đã chuyển sang **Artifact Hub**).
-  - Các ví dụ YAML `PV`/`PVC`/`StorageClass`/`StatefulSet` và `Helmfile` đầy đủ nằm trong `day-46.json`.
-- **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài tài liệu.
+> **Bổ sung (ngoài tài liệu gốc):** Ví dụ kiểm tra `StorageClass`/`PVC` và tạo/lint Helm Chart trích từ `day-46.json`.
+
+```bash
+# Kiểm tra StorageClass và PVC
+kubectl get storageclass
+kubectl apply -f pvc-demo.yaml
+kubectl get pvc
+# Kỳ vọng STATUS: Bound
+
+# Tạo, render thử và kiểm tra cú pháp Helm Chart
+helm create my-web-chart
+helm template my-release ./my-web-chart --set replicaCount=3 | head -n 40
+helm lint ./my-web-chart
+```
+
+---
+
+## 5. Ghi chú CẦN KIỂM TRA
+
+- `10 - Kubernetes Handout.pdf` Slide 58 nhắc *"Helm Hub"* (hiện đã chuyển sang **Artifact Hub**).
+- Các ví dụ YAML `PV`/`PVC`/`StorageClass`/`StatefulSet` đầy đủ nằm trong `day-46.json`.
 
 ---
 

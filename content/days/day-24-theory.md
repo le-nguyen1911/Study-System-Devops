@@ -46,13 +46,34 @@ Các lỗi thường gặp cần chủ động bắt trong script AWS/Boto3:
 
 ---
 
-## 3. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
+## 3. Bổ sung (ngoài tài liệu gốc) — Ví dụ Boto3 EBS Snapshot Cleanup (`day-24.json`)
 
-- **CẦN KIỂM TRA:**
-  - `14 - Automation Handout.pdf` trình bày kiến trúc/luồng 7 demo project ở mức khái niệm; phần code Python Boto3 cụ thể và Mini-Project M06 nằm trong `day-24.json`.
-  - **Cảnh báo chi phí:** Khi thực hành thật trên AWS (EC2/EBS Snapshot/EKS), nhớ xóa tài nguyên ngay sau khi hoàn tất để tránh phát sinh phí.
-- **Bổ sung (ngoài tài liệu gốc):**
-  - Toàn bộ đoạn code Python Boto3 & `paramiko` trong `day-24.json` (Walkthrough & Lab) là mã bổ sung có sẵn từ giai đoạn tạo nội dung JSON trước đây — **không có trong `14 - Automation Handout.pdf`**. Các thao tác `delete_snapshot` / restore đã được gắn cảnh báo chỉ chạy trên tài khoản lab / LocalStack / `moto`.
+> **Bổ sung (ngoài tài liệu gốc) & CẢNH BÁO AN TOÀN:** `14 - Automation Handout.pdf` chỉ trình bày luồng ở mức khái niệm. Đoạn mã Python Boto3 dưới đây trích từ `day-24.json` — lệnh `delete_snapshot` **XÓA THẬT** nếu chạy trên tài khoản AWS thật; **chỉ chạy với `--dry-run`, trên LocalStack (`AWS_ENDPOINT_URL`) hoặc tài khoản lab**.
+
+```python
+from operator import itemgetter
+import boto3
+
+def cleanup_old_snapshots(ec2_client, volume_id: str, keep: int = 2) -> list[str]:
+    snaps = ec2_client.describe_snapshots(
+        OwnerIds=["self"],
+        Filters=[{"Name": "volume-id", "Values": [volume_id]}],
+    )["Snapshots"]
+
+    sorted_snaps = sorted(snaps, key=itemgetter("StartTime"), reverse=True)
+    deleted = []
+    for snap in sorted_snaps[keep:]:
+        ec2_client.delete_snapshot(SnapshotId=snap["SnapshotId"])
+        deleted.append(snap["SnapshotId"])
+    return deleted
+```
+
+---
+
+## 4. Ghi chú CẦN KIỂM TRA
+
+- `14 - Automation Handout.pdf` trình bày kiến trúc/luồng 7 demo project ở mức khái niệm; đầy đủ script CLI có `--dry-run` và `paramiko` nằm trong `day-24.json`.
+- **Cảnh báo chi phí:** Khi thực hành thật trên AWS (EC2/EBS Snapshot/EKS), nhớ xóa tài nguyên ngay sau khi hoàn tất để tránh phát sinh phí.
 
 ---
 

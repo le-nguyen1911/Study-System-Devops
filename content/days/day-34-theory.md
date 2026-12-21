@@ -51,13 +51,38 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 
 ---
 
-## 4. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
+## 4. Bổ sung (ngoài tài liệu gốc) — Chạy Nexus bằng Docker & Cấu hình Maven (`day-34.json`)
 
-- **CẦN KIỂM TRA:**
-  - Slide 9 yêu cầu **Java 8** (bản Nexus Repository 3 mới đã yêu cầu **Java 11/17**). Giữ nguyên theo tài liệu gốc.
-  - Slide 17 ghi minh họa **`mvn publish ...`** (trong Maven lệnh đẩy lên repo là **`mvn deploy`**; `npm publish` mới dùng `publish`).
-  - Chi tiết cấu hình Nexus Docker Repository (`8083`, Docker Bearer Token Realm) và `pom.xml`/`settings.xml` nằm trong `day-34.json`.
-- **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài tài liệu.
+> **Bổ sung (ngoài tài liệu gốc):** Ví dụ chạy nhanh `sonatype/nexus3` trên máy local và cấu hình `distributionManagement` trong `pom.xml` trích từ `day-34.json`. Nhớ đổi mật khẩu `admin` ngay sau lần đăng nhập đầu tiên!
+
+```bash
+docker volume create nexus-data
+docker run -d --name nexus -p 8081:8081 -v nexus-data:/nexus-data sonatype/nexus3
+# Đợi 1-2 phút cho Nexus khởi động xong, lấy mật khẩu admin ban đầu:
+docker exec nexus cat /nexus-data/admin.password
+```
+
+```xml
+<!-- pom.xml -->
+<distributionManagement>
+  <repository>
+    <id>nexus-releases</id>
+    <url>http://localhost:8081/repository/maven-releases/</url>
+  </repository>
+  <snapshotRepository>
+    <id>nexus-snapshots</id>
+    <url>http://localhost:8081/repository/maven-snapshots/</url>
+  </snapshotRepository>
+</distributionManagement>
+```
+
+---
+
+## 5. Ghi chú CẦN KIỂM TRA
+
+- Slide 9 yêu cầu **Java 8** (bản Nexus Repository 3 mới đã yêu cầu **Java 11/17**). Giữ nguyên theo tài liệu gốc.
+- Slide 17 ghi minh họa **`mvn publish ...`** (trong Maven lệnh đẩy lên repo là **`mvn deploy`**; `npm publish` mới dùng `publish`).
+- Chi tiết cấu hình Nexus Docker Repository (`8083`, Docker Bearer Token Realm) và `~/.m2/settings.xml` nằm trong `day-34.json`.
 
 ---
 

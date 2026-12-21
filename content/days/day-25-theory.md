@@ -69,11 +69,33 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 
 ---
 
-## 5. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
+## 5. Bổ sung (ngoài tài liệu gốc) — Ví dụ PostgreSQL Docker & Biến môi trường (`day-25.json`)
 
-- **CẦN KIỂM TRA:**
-  - `Bonus - Databases Handout.pdf` (20 trang) có trang 11 trống; không mở rộng sang SQL nâng cao theo đúng phạm vi đã chốt.
-- **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức ngoài tài liệu.
+> **Bổ sung (ngoài tài liệu gốc):** `Bonus - Databases Handout.pdf` trình bày nguyên lý không gắn tên sản phẩm cụ thể ở phần cài đặt. Ví dụ dưới đây trích từ `day-25.json` minh họa truyền DB credentials qua biến môi trường khi chạy PostgreSQL local (mật khẩu `<DB_PASSWORD>` chỉ dùng lab).
+
+```bash
+docker run -d --name pg-day25 \
+  -e POSTGRES_USER=appuser \
+  -e POSTGRES_PASSWORD="<DB_PASSWORD>" \
+  -e POSTGRES_DB=ordersdb \
+  -p 5439:5432 \
+  postgres:16-alpine
+```
+
+```bash
+docker exec -i pg-day25 psql -U appuser -d ordersdb <<'SQL'
+CREATE TABLE orders (id SERIAL PRIMARY KEY, customer_email TEXT, total INT);
+INSERT INTO orders (customer_email, total) VALUES ('a@example.com', 100), ('b@example.com', 250);
+CREATE INDEX idx_orders_email ON orders(customer_email);
+SELECT * FROM orders;
+SQL
+```
+
+---
+
+## 6. Ghi chú CẦN KIỂM TRA
+
+- `Bonus - Databases Handout.pdf` (20 trang) có trang 11 trống; không mở rộng sang SQL nâng cao theo đúng phạm vi đã chốt.
 
 ---
 

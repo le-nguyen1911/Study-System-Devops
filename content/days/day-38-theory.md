@@ -56,11 +56,41 @@ Sau khi hoàn thành bài học hôm nay, bạn sẽ nắm vững:
 
 ---
 
-## 4. Ghi chú CẦN KIỂM TRA & Bổ sung ngoài tài liệu
+## 4. Bổ sung (ngoài tài liệu gốc) — Ví dụ Shared Library & `withCredentials` (`day-38.json`)
 
-- **CẦN KIỂM TRA:**
-  - Slides 31–33 (Shared Library) và Slide 35 (Webhook) chứa ảnh chụp giao diện Jenkins cũ; cấu trúc Groovy `vars/` chi tiết nằm trong `day-38.json`.
-- **Bổ sung (ngoài tài liệu gốc):** Không bổ sung kiến thức mới ngoài tài liệu.
+> **Bổ sung (ngoài tài liệu gốc):** Slides 31–33 & 35 là ảnh giao diện cũ; hai ví dụ Groovy trích từ `day-38.json` giúp bạn thấy cách viết `vars/*.groovy` và đăng nhập Registry an toàn bằng `withCredentials` (`--password-stdin`).
+
+```groovy
+// vars/notifyStatus.groovy
+def call(String status, String appName) {
+    echo "[${status}] Application: ${appName} | Build #${env.BUILD_NUMBER}"
+}
+```
+
+```groovy
+pipeline {
+    agent any
+    stages {
+        stage('Login Registry') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'nexus-docker-creds',
+                    usernameVariable: 'REG_USER',
+                    passwordVariable: 'REG_PASS'
+                )]) {
+                    sh 'echo "$REG_PASS" | docker login localhost:5050 -u "$REG_USER" --password-stdin'
+                }
+            }
+        }
+    }
+}
+```
+
+---
+
+## 5. Ghi chú CẦN KIỂM TRA
+
+- Slides 31–33 (Shared Library) và Slide 35 (Webhook) chứa ảnh chụp giao diện Jenkins cũ; cấu trúc lớp `src/com/example/Docker.groovy` chi tiết nằm trong `day-38.json`.
 
 ---
 
